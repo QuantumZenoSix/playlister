@@ -3,6 +3,7 @@
  * (free) Spotify developer app: no user login, no Premium needed for search.
  */
 import { norm } from './spotify.js';
+import { inOrder, sameLength, similar } from './match.js';
 import { coreTitle } from './files.js';
 import { HttpError, sleep } from './util.js';
 
@@ -123,31 +124,47 @@ export function rankSpotify(results, track) {
       (diff == null ? 0 : diff <= 3 ? 2 : diff <= 10 ? 1 : diff > 30 ? -2 : 0) -
       (variant ? 2 : 0) -
       0.2 * i;
-    ranked.push({ r, score, exact, artistHit, albumHit, diff, variant });
+    // "Very close": the title's words in order, the artist nearly right, and the same length.
+    const titleOrder = inOrder(coreWords, words(r.title));
+    const artistClose = artistHit || r.artists.some((a) => artistsN.some((x) => similar(a, x) >= 0.85));
+    const sameLen = sameLength(len, r.seconds);
+    ranked.push({ r, score, exact, artistHit, albumHit, diff, variant, titleOrder, artistClose, sameLen });
   });
   return ranked.sort((a, b) => b.score - a.score);
 }
 
 /** The result that's clearly the track (title, artist, version, length), or null. */
 export function bestSpotifyMatch(results, track) {
-  const [best] = rankSpotify(results, track);
-  return best && best.exact && best.artistHit && !best.variant && (best.diff == null || best.diff <= 5) ? best.r : null;
+  const v = judge(rankSpotify(results, track));
+  return v.kind === 'clear' || v.kind === 'veryclose' ? results.find((r) => r.id === v.candidates[0].id) : null;
 }
+
+const isClear = (x) => x.exact && x.artistHit && !x.variant && (x.diff == null || x.diff <= 5);
+const isVeryClose = (x) => !x.variant && x.sameLen && x.titleOrder >= 0.75 && x.artistClose;
 
 function judge(ranked) {
   if (!ranked.length) return { kind: 'none', candidates: [] };
 
-  const [best] = ranked;
-  const clear = best.exact && best.artistHit && !best.variant && (best.diff == null || best.diff <= 5);
+  let [best] = ranked;
+  let kind;
+  if (isClear(best)) kind = 'clear';
+  else {
+    const veryClose = ranked.find(isVeryClose);
+    if (veryClose) {
+      kind = 'veryclose';
+      ranked = [veryClose, ...ranked.filter((x) => x !== veryClose)];
+      best = veryClose;
+    } else kind = best.artistHit ? 'close' : 'weak';
+  }
   const why = (x) =>
     [
-      x.artistHit ? 'artist' : 'title only',
+      x.artistHit ? 'artist' : x.artistClose ? 'artist (nearly)' : 'title only',
       x.albumHit && 'album',
       x.diff != null && (x.diff <= 5 ? 'same length' : `${x.diff}s off`),
       x.variant && 'different version',
     ].filter(Boolean);
   return {
-    kind: clear ? 'clear' : best.artistHit ? 'close' : 'weak',
+    kind,
     candidates: ranked.slice(0, 4).map((x) => ({
       id: x.r.id,
       title: x.r.title,

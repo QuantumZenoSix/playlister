@@ -9,7 +9,7 @@
   const job = $derived(jobs.current);
   const running = $derived(job?.status === 'running');
   const pct = $derived(job?.total ? Math.round((job.done / job.total) * 100) : 100);
-  const found = $derived(job ? job.clear + job.close + job.weak : 0);
+  const found = $derived(job ? job.clear + (job.veryclose ?? 0) + job.close + job.weak : 0);
   const meta = $derived(sourceMeta(job?.source ?? 'youtube'));
 </script>
 
@@ -29,7 +29,9 @@
         {#if running}
           {fmtCount(job.done)} / {fmtCount(job.total)} searched · {fmtCount(found)} found{job.reused ? ` · ${fmtCount(job.reused)} from earlier searches` : ''}
         {:else}
-          {fmtCount(job.clear)} clear · {fmtCount(job.close + job.weak)} unsure{job.linked ? ` · ${fmtCount(job.linked)} linked` : ''}
+          {fmtCount(job.clear)} clear{job.veryclose ? ` · ${fmtCount(job.veryclose)} very close` : ''} · {fmtCount(job.close + job.weak)} unsure{job.linked
+            ? ` · ${fmtCount(job.linked)} linked`
+            : ''}
         {/if}
       </div>
       {#if running}<div class="bar"><i style:width="{pct}%"></i></div>{/if}

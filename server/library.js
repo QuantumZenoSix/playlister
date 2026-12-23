@@ -501,7 +501,7 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, spotif
   const covers = createArtCache(path.join(dataDir, '.cache', 'art')); // local files' cover art
   let job = null;
   const counts = (list) => {
-    const c = { clear: 0, close: 0, weak: 0 };
+    const c = { clear: 0, veryclose: 0, close: 0, weak: 0 };
     for (const p of list) if (!p.linked) c[p.kind]++;
     return c;
   };

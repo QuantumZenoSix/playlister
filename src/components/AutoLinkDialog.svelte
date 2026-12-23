@@ -6,6 +6,9 @@
   import { api } from '../lib/api.js';
   import { toast } from '../lib/toast.svelte.js';
   import { basename, dirname, fmtCount } from '../lib/util.js';
+  import { createTicker, isSelectAll, onControl } from '../lib/ticker.js';
+
+  const tickers = { clear: createTicker(), unsure: createTicker() };
 
   let dialog = $state();
   let result = $state.raw(null);
@@ -47,6 +50,8 @@
       const data = await api('/auto-link/preview', { method: 'POST', body: r.trackIds ? { trackIds: r.trackIds } : {} });
       if (id !== seq) return;
       result = data;
+      tickers.clear.reset();
+      tickers.unsure.reset();
       // Folder matches start ticked with their likeliest file; title-only matches start unticked.
       unsure = data.unsure.map((u) => ({ ...u, on: u.kind === 'close', local: u.candidates[0]?.local ?? '' }));
       tab = data.links.length || !data.unsure.length ? 'clear' : 'unsure';
@@ -59,12 +64,26 @@
 
   const close = () => (ui.autoLink = null);
 
+  /** true (all) | false (none) | 'invert' */
   function setAll(on) {
-    off = on ? {} : Object.fromEntries(links.map((l) => [l.id, true]));
+    if (on === 'invert') off = Object.fromEntries(links.filter((l) => !off[l.id]).map((l) => [l.id, true]));
+    else off = on ? {} : Object.fromEntries(links.map((l) => [l.id, true]));
   }
 
+  /** 'all' | 'none' | 'invert' | 'close' (folder matches only) */
   function setUnsure(which) {
-    for (const u of unsure) u.on = which === 'all' || (which === 'close' && u.kind === 'close');
+    for (const u of unsure) u.on = which === 'invert' ? !u.on : which === 'all' || (which === 'close' && u.kind === 'close');
+  }
+
+  /** Click a row to tick it; Shift-click ticks (or unticks) everything since the last click. */
+  const tickClear = (i, on, e) => tickers.clear.set(links, i, on, e, (l, v) => (off = { ...off, [l.id]: !v }));
+  const tickUnsure = (i, on, e) => tickers.unsure.set(unsure, i, on, e, (u, v) => (u.on = v));
+
+  function onkeydown(e) {
+    if (!isSelectAll(e) || !result) return;
+    e.preventDefault();
+    if (tab === 'clear') setAll(true);
+    else setUnsure('all');
   }
 
   async function link(list) {
@@ -109,6 +128,7 @@
   class="autolink"
   aria-label="Auto-link local files"
   onclose={close}
+  {onkeydown}
   onclick={(e) => e.target === dialog && close()}
 >
   {#if req}
@@ -155,13 +175,20 @@
             <div class="tools">
               <button class="btn ghost sm" onclick={() => setAll(true)}>Select all</button>
               <button class="btn ghost sm" onclick={() => setAll(false)}>Select none</button>
-              <span class="picked">{fmtCount(chosen.length)} selected</span>
+              <button class="btn ghost sm" onclick={() => setAll('invert')}>Invert</button>
+              <span class="picked">{fmtCount(chosen.length)} of {fmtCount(links.length)} selected</span>
+              <span class="how" title="Click a row to tick or untick it; Shift-click to do the same to every row since the last one you clicked; Ctrl/⌘+A ticks all">Shift-click: a range</span>
             </div>
             <ul class="matches">
-              {#each links as l (l.id)}
+              {#each links as l, i (l.id)}
                 <li>
-                  <label class={['match', { skip: off[l.id] }]}>
-                    <input type="checkbox" checked={!off[l.id]} onchange={(e) => (off[l.id] = !e.currentTarget.checked)} />
+                  <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+                  <div
+                    class={['match', { skip: off[l.id] }]}
+                    onclick={(e) => !onControl(e) && tickClear(i, Boolean(off[l.id]), e)}
+                    onmousedown={(e) => e.shiftKey && e.preventDefault()}
+                  >
+                    <input type="checkbox" checked={!off[l.id]} onclick={(e) => tickClear(i, e.currentTarget.checked, e)} aria-label="Link {l.title}" />
                     <span class="track">
                       <b>{l.title}</b>
                       <small>{[l.artist, l.album].filter(Boolean).join(' · ')}</small>
@@ -171,7 +198,7 @@
                       <b>{basename(l.local)}</b>
                       <small>{dirname(l.local) || '(top folder)'}</small>
                     </span>
-                  </label>
+                  </div>
                 </li>
               {/each}
             </ul>
@@ -187,15 +214,22 @@
           {#if unsure.length}
             <div class="tools">
               <button class="btn ghost sm" onclick={() => setUnsure('all')}>Select all</button>
-              <button class="btn ghost sm" onclick={() => setUnsure('close')}>Only folder matches ({fmtCount(closeCount)})</button>
               <button class="btn ghost sm" onclick={() => setUnsure('none')}>Select none</button>
-              <span class="picked">{fmtCount(unsureChosen.length)} selected</span>
+              <button class="btn ghost sm" onclick={() => setUnsure('invert')}>Invert</button>
+              <button class="btn ghost sm" onclick={() => setUnsure('close')}>Only folder matches ({fmtCount(closeCount)})</button>
+              <span class="picked">{fmtCount(unsureChosen.length)} of {fmtCount(unsure.length)} selected</span>
+              <span class="how" title="Click a row to tick or untick it; Shift-click to do the same to every row since the last one you clicked; Ctrl/⌘+A ticks all">Shift-click: a range</span>
             </div>
             <ul class="matches">
-              {#each unsure as u (u.id)}
+              {#each unsure as u, i (u.id)}
                 <li>
-                  <div class={['match', 'unsure', { skip: !u.on }]}>
-                    <input type="checkbox" bind:checked={u.on} aria-label="Link {u.title}" />
+                  <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+                  <div
+                    class={['match', 'unsure', { skip: !u.on }]}
+                    onclick={(e) => !onControl(e) && tickUnsure(i, !u.on, e)}
+                    onmousedown={(e) => e.shiftKey && e.preventDefault()}
+                  >
+                    <input type="checkbox" checked={u.on} onclick={(e) => tickUnsure(i, e.currentTarget.checked, e)} aria-label="Link {u.title}" />
                     <span class="track">
                       <b>{u.title}</b>
                       <small>{[u.artist, u.album].filter(Boolean).join(' · ')}</small>
@@ -397,6 +431,11 @@
     color: var(--text-2);
   }
 
+  .how {
+    color: var(--text-3);
+    font-size: 12px;
+    cursor: help;
+  }
   .tools {
     display: flex;
     align-items: center;

@@ -46,7 +46,8 @@ class Jobs {
     const label = sourceMeta(job.source).label;
     if (job.status === 'error') toast(job.error, 'error');
     else if (job.pending) {
-      toast(`${label} matches for ${job.label} are ready: ${job.clear} clear, ${job.close + job.weak} unsure`, 'info', {
+      const very = job.veryclose ? `, ${job.veryclose} very close` : '';
+      toast(`${label} matches for ${job.label} are ready: ${job.clear} clear${very}, ${job.close + job.weak} unsure`, 'info', {
         action: { label: 'Review', run: () => (ui.review = true) },
       });
     } else if (job.fine && !job.none) toast(`Every track checked in ${job.label} already plays on ${label}`);

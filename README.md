@@ -113,7 +113,11 @@ If a file or link is already in your library, you're offered that track instead 
   *Auto-link Spotify…* / *Auto-link YouTube…* searches the platform in the background for every
   track without that link (Spotify: and every track whose link Spotify won't play). When it's
   done, *Review* shows **Clear** matches and **Unsure** ones (with alternatives to choose from),
-  each with a cover/thumbnail you can preview. Nothing is
+  each with a cover/thumbnail you can preview. **Very close** ones (the title's words in the same
+  order, the artist nearly the same, allowing for spelling and word order, and the same length
+  within a few seconds) come first among the unsure ones, ticked. In both review windows (and the
+  local-files one) click a row to tick it, **Shift-click** to tick or untick everything since the
+  last row you clicked, use *Invert* or *Only …* to pick by kind, or Ctrl/⌘+A for all. Nothing is
   saved until you link it, and unreviewed matches survive a restart
   (`data/.cache/autolink-review.json`). One search runs at a time.
   - **Searches are remembered** (for 30 days, per platform and per track, until the track's
@@ -125,7 +129,9 @@ If a file or link is already in your library, you're offered that track instead 
     time, Playlister asks for it and walks you through getting one (see [Spotify API](#spotify-api)).
     About 0.1 s per track.
   - **YouTube:** clear = credited to the artist, an official upload (an "Artist - Topic" channel,
-    "Artist - Title" or the artist's own channel) and not a live/cover/remix version. No key needed;
+    "Artist - Title" or the artist's own channel), not a live/cover/remix version, and (when known)
+    the same length. A matching length also lifts a video in the ranking; a very different one
+    sinks it. No key needed;
     it uses YouTube's public search page, falling back to `yt-dlp` if that's installed. About a
     second per track.
 - **Source icons on each row:** colored = available, faded = missing (click to add), red dashed =

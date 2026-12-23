@@ -8,6 +8,12 @@
   import { toast } from '../lib/toast.svelte.js';
   import { sourceMeta, spotifyReason } from '../lib/sources.js';
   import { fmtCount, fmtTime } from '../lib/util.js';
+  import { createTicker, isSelectAll, onControl } from '../lib/ticker.js';
+
+  const KINDS = { veryclose: 'Very close', close: 'Artist match', weak: 'Title only' };
+  const ORDER = { veryclose: 0, close: 1, weak: 2 };
+  const ONLY = { veryclose: 'Only very close', close: 'Only artist matches', weak: 'Only title-only ones' };
+  const tickers = { clear: createTicker(), unsure: createTicker() };
 
   let dialog = $state();
   let clear = $state([]); // [{ ...proposal, on, pick }]
@@ -54,7 +60,9 @@
       job = data.job;
       const rows = data.proposals.map((p) => ({ ...p, pick: p.candidates[0]?.id, on: p.kind !== 'weak' }));
       clear = rows.filter((p) => p.kind === 'clear');
-      unsure = rows.filter((p) => p.kind !== 'clear');
+      unsure = rows.filter((p) => p.kind !== 'clear').sort((a, b) => (ORDER[a.kind] ?? 3) - (ORDER[b.kind] ?? 3)); // very close first
+      tickers.clear.reset();
+      tickers.unsure.reset();
       tab = clear.length || !unsure.length ? 'clear' : 'unsure';
     } catch (err) {
       error = err.message;
@@ -70,8 +78,21 @@
     close();
   }
 
+  /** 'all' | 'none' | 'invert' | a kind (select just those). */
   function setAll(list, which) {
-    for (const p of list) p.on = which === 'all' || (which === 'close' && p.kind === 'close');
+    for (const p of list) p.on = which === 'invert' ? !p.on : which === 'all' || p.kind === which;
+  }
+  const count = (list, kind) => list.filter((p) => p.kind === kind).length;
+
+  /** Click a row to tick it; Shift-click ticks (or unticks) everything since the last click. */
+  function tick(list, i, on, e) {
+    tickers[tab].set(list, i, on, e, (p, v) => (p.on = v));
+  }
+
+  function onkeydown(e) {
+    if (!isSelectAll(e)) return;
+    e.preventDefault();
+    setAll(tab === 'clear' ? clear : unsure, 'all');
   }
 
   async function link(list) {
@@ -143,14 +164,19 @@
 
 {#snippet rows(list)}
   <ul class="list">
-    {#each list as p (p.id)}
-      <li class={['row', { skip: !p.on }]}>
-        <input type="checkbox" bind:checked={p.on} aria-label="Link {p.title}" />
+    {#each list as p, i (p.id)}
+      <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
+      <li
+        class={['row', { skip: !p.on }]}
+        onclick={(e) => !onControl(e) && tick(list, i, !p.on, e)}
+        onmousedown={(e) => e.shiftKey && e.preventDefault()}
+      >
+        <input type="checkbox" checked={p.on} onclick={(e) => tick(list, i, e.currentTarget.checked, e)} aria-label="Link {p.title}" />
         <span class="track">
           <b>{p.title}</b>
           <small>{[p.artist, p.album].filter(Boolean).join(' · ')}</small>
           {#if p.kind !== 'clear'}
-            <span class={['kind', p.kind]}>{p.kind === 'close' ? 'Artist match' : 'Title only'}</span>
+            <span class={['kind', p.kind]}>{KINDS[p.kind] ?? p.kind}</span>
           {/if}
           {#if p.replaces}
             <span class="kind replaces" title="Its current Spotify link won’t play: {spotifyReason({ spotify_status: p.replaces })}">
@@ -165,7 +191,14 @@
 {/snippet}
 
 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
-<dialog bind:this={dialog} class="review" aria-label="Review {meta.label} matches" {onclose} onclick={(e) => e.target === dialog && close()}>
+<dialog
+  bind:this={dialog}
+  class="review"
+  aria-label="Review {meta.label} matches"
+  {onclose}
+  {onkeydown}
+  onclick={(e) => e.target === dialog && close()}
+>
   {#if open}
     <div class="wrap">
       <header>
@@ -211,7 +244,9 @@
               <div class="tools">
                 <button class="btn ghost sm" onclick={() => setAll(clear, 'all')}>Select all</button>
                 <button class="btn ghost sm" onclick={() => setAll(clear, 'none')}>Select none</button>
-                <span class="picked">{fmtCount(clearChosen.length)} selected</span>
+                <button class="btn ghost sm" onclick={() => setAll(clear, 'invert')}>Invert</button>
+                <span class="picked">{fmtCount(clearChosen.length)} of {fmtCount(clear.length)} selected</span>
+                <span class="how" title="Click a row to tick or untick it; Shift-click to do the same to every row since the last one you clicked; Ctrl/⌘+A ticks all">Shift-click: a range</span>
               </div>
               {@render rows(clear)}
             {:else if !clearDone}
@@ -219,16 +254,24 @@
             {/if}
           {:else}
             <p class="intro">
-              The best guess is picked for each; choose another from its list, or untick it. <b>Artist match</b> ones (the
-              artist matches but something else doesn’t, like the length or the version) start ticked; <b>title only</b> ones
-              don’t.
+              The best guess is picked for each; choose another from its list, or untick it. <b>Very close</b> ones (the title’s words
+              in order, the artist nearly the same, and the same length) come first; they and <b>artist match</b> ones (the artist
+              matches but something else doesn’t, like the length or the version) start ticked; <b>title only</b> ones don’t.
             </p>
             {#if unsure.length}
               <div class="tools">
                 <button class="btn ghost sm" onclick={() => setAll(unsure, 'all')}>Select all</button>
-                <button class="btn ghost sm" onclick={() => setAll(unsure, 'close')}>Only artist matches</button>
                 <button class="btn ghost sm" onclick={() => setAll(unsure, 'none')}>Select none</button>
-                <span class="picked">{fmtCount(unsureChosen.length)} selected</span>
+                <button class="btn ghost sm" onclick={() => setAll(unsure, 'invert')}>Invert</button>
+                {#each ['veryclose', 'close', 'weak'] as k (k)}
+                  {#if count(unsure, k)}
+                    <button class="btn ghost sm" onclick={() => setAll(unsure, k)} title="Select only these">
+                      {ONLY[k]} ({fmtCount(count(unsure, k))})
+                    </button>
+                  {/if}
+                {/each}
+                <span class="picked">{fmtCount(unsureChosen.length)} of {fmtCount(unsure.length)} selected</span>
+                <span class="how" title="Click a row to tick or untick it; Shift-click to do the same to every row since the last one you clicked; Ctrl/⌘+A ticks all">Shift-click: a range</span>
               </div>
               {@render rows(unsure)}
             {:else}
@@ -373,6 +416,11 @@
     color: #7fe0a6;
     font-size: 13px;
   }
+  .how {
+    color: var(--text-3);
+    font-size: 12px;
+    cursor: help;
+  }
   .tools {
     display: flex;
     flex-wrap: wrap;
@@ -453,6 +501,13 @@
   .kind.weak {
     background: rgb(245 181 68 / 0.12);
     color: var(--warn);
+  }
+  .kind.veryclose {
+    background: rgb(95 211 141 / 0.14);
+    color: #7fe0a6;
+  }
+  .row {
+    cursor: pointer;
   }
   .vid {
     display: flex;

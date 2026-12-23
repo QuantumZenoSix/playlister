@@ -6,6 +6,7 @@
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { norm } from './spotify.js';
+import { inOrder, sameLength, similar } from './match.js';
 import { coreTitle } from './files.js';
 import { HttpError } from './util.js';
 
@@ -177,7 +178,22 @@ export function rankVideos(results, track) {
     const ownSkip = SKIP.exec(own)?.[1];
     const variant = Boolean((skip && !own.includes(skip)) || (ownSkip && !title.includes(ownSkip)));
     if (variant) s -= 2.5; // outweighs "Artist - Title" naming: the right version comes first
-    out.push({ r, score: s, credited, official: topic || lead || ownChannel, variant });
+    // The length is a strong hint when we know it (a different length is usually a different version).
+    const len = Number(track.duration) || 0;
+    const sameLen = sameLength(len, r.seconds);
+    if (len && r.seconds) {
+      const d = Math.abs(r.seconds - len);
+      s += sameLen ? 1.5 : d <= 20 ? 0.5 : d > 90 ? -1 : 0;
+    }
+    // "Very close": the title's words in order, the artist (nearly) right, and the same length.
+    const titleOrder = inOrder(want, title.split(' '));
+    const lead2 = String(r.title).split(/\s[-–—]\s/)[0];
+    const artistName = artist.join(' ');
+    const artistClose =
+      credited ||
+      (artistName.length > 0 &&
+        (similar(channel.replace(/ (vevo|official|music|topic)$/, ''), artistName) >= 0.85 || similar(lead2, artistName) >= 0.85));
+    out.push({ r, score: s, credited, official: topic || lead || ownChannel, variant, sameLen, titleOrder, artistClose });
   });
   return out.sort((a, b) => b.score - a.score);
 }
@@ -200,12 +216,26 @@ export function judgeVideos(results, track) {
   const [best] = ranked;
   const len = Number(track.duration) || 0;
   const lengthOk = !len || !best.r.seconds || Math.abs(best.r.seconds - len) <= Math.max(15, len * 0.1);
-  const kind = best.credited && best.official && !best.variant && lengthOk ? 'clear' : best.credited ? 'close' : 'weak';
+  let kind;
+  let list = ranked;
+  if (best.credited && best.official && !best.variant && lengthOk) kind = 'clear';
+  else {
+    const veryClose = ranked.find((x) => !x.variant && x.sameLen && x.titleOrder >= 0.75 && x.artistClose);
+    if (veryClose) {
+      kind = 'veryclose';
+      list = [veryClose, ...ranked.filter((x) => x !== veryClose)];
+    } else kind = best.credited ? 'close' : 'weak';
+  }
   const why = (x) =>
-    [x.credited ? 'artist' : 'title only', x.official && 'official', x.variant && 'different version'].filter(Boolean);
+    [
+      x.credited ? 'artist' : x.artistClose ? 'artist (nearly)' : 'title only',
+      x.official && 'official',
+      x.sameLen && 'same length',
+      x.variant && 'different version',
+    ].filter(Boolean);
   return {
     kind,
-    candidates: ranked.slice(0, 4).map((x) => ({ id: x.r.id, title: x.r.title, channel: x.r.channel, seconds: x.r.seconds, by: why(x) })),
+    candidates: list.slice(0, 4).map((x) => ({ id: x.r.id, title: x.r.title, channel: x.r.channel, seconds: x.r.seconds, by: why(x) })),
   };
 }
 
