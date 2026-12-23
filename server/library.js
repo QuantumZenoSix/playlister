@@ -992,8 +992,10 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, spotif
       /** The cover to show: a saved one (Spotify/Bandcamp), the local file's, or the YouTube thumbnail. */
       const coverOf = (r, localStatus) => {
         if (r.art) return r.art;
-        if (r.local && localStatus === 'ok' && covers.known(files.resolveLocal(musicDir, r.local)) !== null) {
-          return `/api/art/${encodeURIComponent(r.id)}`;
+        if (r.local && localStatus === 'ok') {
+          // One URL per album folder: the browser fetches (and caches) it once for all its tracks.
+          const file = files.resolveLocal(musicDir, r.local);
+          if (covers.known(file) !== null) return `/api/art/${covers.key(file)}`;
         }
         const vid = r.youtube && videoId(r.youtube);
         return vid ? `https://i.ytimg.com/vi/${vid}/mqdefault.jpg` : '';
@@ -1281,12 +1283,12 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, spotif
       });
     },
 
-    /** A track's local cover ({ file, type }) or null; extracted from its folder/file on first ask. */
-    async localArt(id) {
-      const { musicDir } = await config();
-      const row = (await db.load())?.tracks.rows.find((t) => t.id === id);
-      if (!row?.local || (await files.localStatus(musicDir, row.local)) !== 'ok') return null;
-      return covers.get(files.resolveLocal(musicDir, row.local));
+    /**
+     * A local album folder's cover ({ file, type }) or null, by the key in a track's cover URL
+     * (only folders of tracks in the library have one); extracted on first ask.
+     */
+    async localArt(key) {
+      return /^[0-9a-f]{20}$/.test(String(key)) ? covers.byKey(String(key)) : null;
     },
 
     async localFile(id) {

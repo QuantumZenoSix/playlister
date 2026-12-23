@@ -1,6 +1,7 @@
 <script>
   import Icon from './Icon.svelte';
   import Cover from './Cover.svelte';
+  import PlaylistCover from './PlaylistCover.svelte';
   import { store } from '../lib/store.svelte.js';
   import { player, isPlayable } from '../lib/player.svelte.js';
   import { sourceMeta } from '../lib/sources.js';
@@ -71,7 +72,7 @@
 >
   <div class="top">
     {#if view.kind === 'playlist'}
-      <Cover name={store.viewTitle} size="lg" />
+      <PlaylistCover id={store.currentList?.id} name={store.viewTitle} size="lg" />
     {:else}
       <Cover size="lg" h={store.viewHue} icon="library" />
     {/if}

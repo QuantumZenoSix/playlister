@@ -17,6 +17,7 @@ const COVER_NAME = /^(cover|folder|front|album|albumart)\b/i;
 
 export function createArtCache(dir) {
   const known = new Map(); // folder key → { file, type } | null (none)
+  const sources = new Map(); // folder key → an audio file in it (to extract from)
   const inFlight = new Map();
   let queue = Promise.resolve(); // one extraction at a time: each holds a file thread for seconds
   const keyOf = (folder) => crypto.createHash('sha1').update(folder).digest('hex').slice(0, 20);
@@ -67,6 +68,21 @@ export function createArtCache(dir) {
 
     /** What's known about the cover for this audio file's folder: an entry, null (none) or undefined. */
     known: (audioFile) => known.get(keyOf(path.dirname(audioFile))),
+
+    /** The folder's key (the same for every track of an album), remembering the file to extract from. */
+    key(audioFile) {
+      const k = keyOf(path.dirname(audioFile));
+      sources.set(k, audioFile);
+      return k;
+    },
+
+    /** The cover for a folder key (from key()), extracting it if needed; null if none or unknown. */
+    async byKey(k) {
+      await ready;
+      if (known.has(k)) return known.get(k);
+      const file = sources.get(k);
+      return file ? this.get(file) : null;
+    },
 
     /** The cover for an audio file's folder ({ file, type } or null), extracting it if needed. */
     async get(audioFile) {

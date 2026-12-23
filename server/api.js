@@ -3,7 +3,7 @@
  *
  *   GET    /api/library                      everything the app shows
  *   GET    /api/local/:id                    stream a track's local file (Range supported)
- *   GET    /api/art/:id                      a track's local cover art (from its folder or file; cached)
+ *   GET    /api/art/:key                     a local album folder's cover art (folder image or embedded; cached)
  *
  *   GET    /api/spotify/inspect?path=        what a Spotify export contains
  *   POST   /api/setup                        { source: 'spotify', file, keepLinks?, reset? } | { source: 'empty', reset? }
@@ -168,8 +168,8 @@ export function createApi(options) {
   }
 
   /** A local file's cover art (images can't send the X-Playlister header either). */
-  async function sendArt(req, res, id) {
-    const art = await library.localArt(id);
+  async function sendArt(req, res, key) {
+    const art = await library.localArt(key);
     if (!art) throw new HttpError(404, 'No cover art for this track');
     const body = await fsp.readFile(art.file).catch(() => null);
     if (!body) throw new HttpError(404, 'No cover art for this track');

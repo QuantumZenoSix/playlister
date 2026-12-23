@@ -1,5 +1,6 @@
 import { api } from './api.js';
 import { hue } from './util.js';
+import { playlistCovers } from './covers.js';
 
 export function parseRoute(hash = location.hash) {
   const h = hash.replace(/^#\/?/, '');
@@ -78,6 +79,8 @@ class Store {
   listById = $derived(new Map(this.lists.map((l) => [l.id, l])));
 
   folderById = $derived(new Map(this.folders.map((f) => [f.id, f])));
+  /** Each playlist's first 4 different covers (its mosaic icon). */
+  listCovers = $derived(new Map(this.lists.map((l) => [l.id, playlistCovers(l.ids, this.byId)])));
   tree = $derived(buildTree(this.folders, this.lists));
   /** Every playlist in sidebar order, with its folder path. */
   playlists = $derived.by(() => {

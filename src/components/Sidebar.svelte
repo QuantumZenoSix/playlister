@@ -2,7 +2,7 @@
   import { onMount } from 'svelte';
   import { SvelteSet } from 'svelte/reactivity';
   import Icon from './Icon.svelte';
-  import Cover from './Cover.svelte';
+  import PlaylistCover from './PlaylistCover.svelte';
   import { store } from '../lib/store.svelte.js';
   import { drag, startDrag, endDrag, isExternalDrag } from '../lib/dnd.svelte.js';
   import {
@@ -366,7 +366,7 @@
             ondrop={(e) => onItemDrop(e, row)}
           >
             <span class="spacer-chev"></span>
-            <Cover name={row.name} size="xs" />
+            <PlaylistCover id={row.id} name={row.name} size="xs" />
             <span class="label">{row.name}</span>
             <span class="count">{row.count || ''}</span>
           </a>

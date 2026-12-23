@@ -132,6 +132,8 @@ If a file or link is already in your library, you're offered that track instead 
 - Each track shows its album cover: Spotify's (fetched along with its length and playability),
   the Bandcamp page's, the local file's (a cover/folder image in its folder, or the art embedded in
   the file), or else the YouTube thumbnail. The player shows it too.
+- A playlist's icon (sidebar and header) is a 2×2 grid of the first 4 different album covers in
+  it, in playlist order; with fewer, its first cover; with none yet, a generated gradient.
 - Local covers are read once per album folder (seconds each on a network share), in the background
   or when first shown, and kept in `data/.cache/art/`. That cache isn't in backups: it's rebuilt
   from your files when needed.
@@ -264,7 +266,8 @@ server/            Node side
   files.js         music folder: browse, index, tags, suggestions, auto-link, dropped files
   youtube.js       search, best-match picking, link details
   bandcamp.js      Bandcamp search + best-match picking (the in-page Find on Bandcamp window)
-  art.js           local files' cover art (folder image or embedded), cached per album folder
+  art.js           local files' cover art (folder image or embedded), cached per album folder;
+                   served at /api/art/<folder key>, one URL per album
   api.js           /api/* routes + range-request audio streaming
   plugin.js        mounts the API in `vite` and `vite preview`
 src/               Svelte app

@@ -1,6 +1,7 @@
 <script>
   import Icon from './Icon.svelte';
   import { hue } from '../lib/util.js';
+  import { coverSrc } from '../lib/covers.js';
 
   /**
    * A track's cover (album art from Spotify/Bandcamp, the local file's, or the YouTube thumbnail),
@@ -11,15 +12,7 @@
   let failed = $state('');
 
   const url = $derived(track?.cover ?? '');
-  const img = $derived.by(() => {
-    if (!url || failed === url) return null;
-    // Spotify serves the same cover at 64/300/640 px; Bandcamp at _3 (100 px), _9 (210 px), …
-    if (size <= 48 && url.includes('ab67616d00001e02')) {
-      return { src: url.replace('ab67616d00001e02', 'ab67616d00004851'), srcset: `${url.replace('ab67616d00001e02', 'ab67616d00004851')} 1x, ${url} 2x` };
-    }
-    if (size <= 48 && /bcbits\.com\/img\/a\d+_\d+\.jpg$/.test(url)) return { src: url.replace(/_\d+\.jpg$/, '_3.jpg') };
-    return { src: url };
-  });
+  const img = $derived(url && failed !== url ? coverSrc(url, size) : null);
 </script>
 
 <span class="art" style:--s="{size}px" style:--h={hue(track?.album || track?.title || '')} aria-hidden="true">
