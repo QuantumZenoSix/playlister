@@ -214,6 +214,7 @@
           <TrackRow
             track={row.t}
             pos={row.pos}
+            hits={row.hits}
             {showLists}
             selected={selection.has(row.pos)}
             dragging={Boolean(drag.item?.kind === 'tracks') && selection.has(row.pos)}

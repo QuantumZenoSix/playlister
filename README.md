@@ -33,8 +33,14 @@ Then set your **local music folder** (⚙ Settings), the folder holding your `Ar
 
 ### Selecting and organizing
 
+- **Find tracks** with the search box (`/`): it's fuzzy, so each word you type can be part of the
+  title, artist, album or a playlist name as typed ("love"), the starts of words ("rhcp" → Red Hot
+  Chili Peppers), its letters in order ("dglv" → Digital Love) or a typo in a longer word
+  ("nicholsa lens"). Case and accents don't count. The best matches come first (unless a column is
+  sorted) and the matched letters are highlighted.
 - **Select tracks** like in a file manager: click, Shift-click for a range, Ctrl/⌘-click to add or
-  remove, Ctrl/⌘+A for everything shown. A bar appears with *Add to playlist*, *Remove* and more.
+  remove, Ctrl/⌘+A for everything shown. A bar appears with how many are selected of those shown
+  ("5/123 selected"), *Add to playlist*, *Remove* and more.
 - **Right-click** anything for its options: tracks (one or a selection), playlists and folders in
   the sidebar, the sidebar's empty space, or the playlist header.
 - **Drag and drop:**
@@ -116,6 +122,11 @@ If a file or link is already in your library, you're offered that track instead 
   (the band vs the composer) on the same album with the same length. Only empty sources are filled;
   a Spotify link is only swapped when Spotify won't play it here and the other copy's does, and a
   link you removed from a track isn't brought back.
+- **Copies of the same track share their links:** tracks with an identical link (the same Spotify
+  track, YouTube video, Bandcamp track or file) and titles that agree are the same track, so each
+  fills the other's empty sources (and length, album, cover) in the background, whether or not it
+  plays already. (Titles have to agree so one full-album video linked to several songs doesn't
+  make them "the same".)
 - **Auto-link Spotify / YouTube:** playlist ⋯ (or a selection's menu, or the All tracks ⋯) →
   *Auto-link Spotify…* / *Auto-link YouTube…* searches the platform in the background for every
   track without that link (Spotify: and every track whose link Spotify won't play). When it's
@@ -124,7 +135,9 @@ If a file or link is already in your library, you're offered that track instead 
   order, the artist nearly the same, allowing for spelling and word order, and the same length
   within a few seconds) come first among the unsure ones, ticked. In both review windows (and the
   local-files one) click a row to tick it, **Shift-click** to tick or untick everything since the
-  last row you clicked, use *Invert* or *Only …* to pick by kind, or Ctrl/⌘+A for all. Nothing is
+  last row you clicked, use *Invert* or *Only …* to pick by kind, or Ctrl/⌘+A for all. A track
+  whose other copy in your library (identical link, or the same song as above) already has the
+  link gets that as a clear match, "another copy in your library", without searching. Nothing is
   saved until you link it, and unreviewed matches survive a restart
   (`data/.cache/autolink-review.json`). One search runs at a time.
   - **When a service says "too many requests"** (Spotify, YouTube and Bandcamp all do, now and
@@ -175,6 +188,10 @@ If a file or link is already in your library, you're offered that track instead 
   the file), or else the YouTube thumbnail. The player shows it too.
 - A playlist's icon (sidebar and header) is a 2×2 grid of the first 4 different album covers in
   it, in playlist order; with fewer, its first cover; with none yet, a generated gradient.
+- A cover already found for another track of the same album (same main artist and album name) is
+  used before fetching anything: no Spotify or Bandcamp page just for the cover, no slow read from
+  the music share. YouTube-only tracks get their album's cover this way instead of the video
+  thumbnail.
 - Local covers are read once per album folder (seconds each on a network share), in the background
   or when first shown, and kept in `data/.cache/art/`. That cache isn't in backups: it's rebuilt
   from your files when needed.

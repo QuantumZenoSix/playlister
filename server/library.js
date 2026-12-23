@@ -23,7 +23,7 @@ import {
   spotifyUrl,
 } from './links.js';
 import { ExportError, metaKey, norm, readSpotifyExport } from './spotify.js';
-import { sameSong } from './match.js';
+import { albumKey, sameSong, titlesAgree } from './match.js';
 import { bestSpotifyMatch, checkCredentials, findOnSpotify, searchSpotify } from './spotifyapi.js';
 import { judgeVideos, pickVideo, searchYouTube, videoId, watchUrl, youtubeLength } from './youtube.js';
 import { pickBandcamp, rankBandcamp, searchBandcamp } from './bandcamp.js';
@@ -83,6 +83,61 @@ function withoutUnlinked(verdict, row, source) {
   if (!candidates.length) return { kind: 'none', candidates: [] };
   const kind = verdict.kind === 'clear' && candidates[0].id !== verdict.candidates[0].id ? 'close' : verdict.kind;
   return { ...verdict, kind, candidates };
+}
+
+const TWIN_SOURCES = ['spotify', 'youtube', 'bandcamp', 'local']; // sources a copy of a track can share
+
+/**
+ * Other copies of tracks in the library. `same(r)`: tracks with an identical link (the same Spotify
+ * track, YouTube video, Bandcamp track or file) and a title that agrees, so certainly the same
+ * track, followed through (A shares a link with B, B another with C). `alike(r)`: the same song by
+ * title, length and artist (see sameSong), not already among `same`.
+ */
+function twinIndex(rows) {
+  const byLink = new Map();
+  const byTitle = new Map();
+  const push = (map, k, r) => (map.get(k) ?? map.set(k, []).get(k)).push(r);
+  for (const r of rows) {
+    for (const s of TWIN_SOURCES) {
+      const k = linkKey(s, r[s]);
+      if (k) push(byLink, k, r);
+    }
+    const k = norm(r.title);
+    if (k) push(byTitle, k, r);
+  }
+  const groups = new Map();
+  const groupOf = (r) => {
+    let group = groups.get(r);
+    if (group) return group;
+    group = [r];
+    const seen = new Set(group);
+    for (let i = 0; i < group.length; i++) {
+      for (const s of TWIN_SOURCES) {
+        for (const o of byLink.get(linkKey(s, group[i][s])) ?? []) {
+          if (!seen.has(o) && titlesAgree(group[i], o)) {
+            seen.add(o);
+            group.push(o);
+          }
+        }
+      }
+    }
+    for (const g of group) groups.set(g, group);
+    return group;
+  };
+  return {
+    same: (r) => groupOf(r).filter((o) => o !== r),
+    alike: (r) => {
+      const same = new Set(groupOf(r));
+      return (byTitle.get(norm(r.title)) ?? []).filter((o) => !same.has(o) && sameSong(r, o));
+    },
+  };
+}
+
+/** What the page shows as a track's cover after a patch, when that changes it (see coverOf). */
+function coverPatch(row, patch) {
+  if (patch.art) return { cover: patch.art };
+  if (patch.youtube && !row.art && !row.local) return { cover: `https://i.ytimg.com/vi/${videoId(row.youtube)}/mqdefault.jpg` };
+  return {};
 }
 
 function newId(taken, bytes = 6) {
@@ -527,6 +582,7 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, spotif
       error: job.error,
       waiting: waitingView(job.waiting),
       unsearched: job.unsearched ?? 0,
+      copies: job.copies ?? 0, // matches from other copies of the song in the library
       blocked: waitingView(job.blocked),
     };
 
@@ -841,15 +897,79 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, spotif
     fillTimer = setTimeout(() => runFill().catch(() => {}), delay);
   }
 
+  /**
+   * Before fetching anything: copies of the same track (identical links, see twinIndex) fill each
+   * other's empty sources, length, album and cover; and a track without a cover takes the one
+   * already found for another track of the same album (unless its folder has a cover of its own).
+   * Never replaces anything, nor brings back a link the user removed. → whether anything changed
+   */
+  async function shareBetweenCopies(rows, musicDir) {
+    const twins = twinIndex(rows);
+    const artByAlbum = new Map();
+    for (const r of rows) {
+      const k = r.art && albumKey(r);
+      if (k && !artByAlbum.has(k)) artByAlbum.set(k, r.art);
+    }
+    const plans = new Map();
+    for (const r of rows) {
+      const plan = {};
+      const copies = twins.same(r);
+      for (const source of TWIN_SOURCES) {
+        if (r[source] || removedBefore(r, source)) continue;
+        const o = copies.find((o) => o[source] && !isUnlinked(r, source, o[source]));
+        if (!o) continue;
+        plan[source] = o[source];
+        if (source === 'spotify') plan.spotify_status = o.spotify_status ?? '';
+      }
+      if (copies.length) {
+        if (!hasLength(r)) plan.duration = copies.find(hasLength)?.duration;
+        if (!r.album) plan.album = copies.find((o) => o.album)?.album;
+        if (!r.art) plan.art = copies.find((o) => o.art)?.art;
+      }
+      if (!r.art && !plan.art) {
+        const k = albumKey(r);
+        const file = r.local && files.resolveLocal(musicDir, r.local);
+        if (k && artByAlbum.has(k) && !(file && covers.known(file))) plan.art = artByAlbum.get(k);
+      }
+      for (const k of Object.keys(plan)) if (!plan[k] && k !== 'spotify_status') delete plan[k];
+      if (Object.keys(plan).some((k) => k !== 'spotify_status')) plans.set(r.id, plan);
+    }
+    if (!plans.size) return false;
+    // Only files that play here are worth copying.
+    for (const plan of plans.values()) {
+      if (plan.local && (await files.localStatus(musicDir, plan.local).catch(() => null)) !== 'ok') delete plan.local;
+    }
+    const patches = await db.mutate(['tracks'], (d) => {
+      const out = new Map();
+      for (const row of d.tracks.rows) {
+        const plan = plans.get(row.id);
+        if (!plan) continue;
+        const patch = {};
+        for (const [k, v] of Object.entries(plan)) {
+          if (k === 'spotify_status' || (k === 'duration' ? hasLength(row) : row[k])) continue; // (filled meanwhile)
+          patch[k] = row[k] = v;
+          if (k === 'spotify') patch.spotify_status = row.spotify_status = plan.spotify_status;
+        }
+        if (patch.local) patch.local_status = 'ok';
+        if (Object.keys(patch).length) out.set(row.id, { ...patch, ...coverPatch(row, patch) });
+      }
+      return out;
+    });
+    for (const [id, patch] of patches) publish(id, patch);
+    return patches.size > 0;
+  }
+
   async function runFill() {
     if (fill?.status === 'running') {
       fillAgain = true;
       return;
     }
-    const data = await db.load();
+    let data = await db.load();
     if (!data) return;
     tried ??= new Set(await fsp.readFile(triedFile, 'utf8').then(JSON.parse, () => []));
     const { musicDir } = await config();
+    // 0. What other copies of a track, or other tracks of its album, already have: no need to fetch it.
+    if (await shareBetweenCopies(data.tracks.rows, musicDir)) data = await db.load();
     const key = (r, source, value) => `${r.id}|${source}|${value}`;
     const fresh = (r, source, value) => !tried.has(key(r, source, value));
     const rows = data.tracks.rows;
@@ -1111,11 +1231,7 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, spotif
     if (!want.size) return new Set();
     const { musicDir } = await config();
     const data = await requireDb();
-    const byTitle = new Map();
-    for (const r of data.tracks.rows) {
-      const k = norm(r.title);
-      if (k) (byTitle.get(k) ?? byTitle.set(k, []).get(k)).push(r);
-    }
+    const twinsOf = twinIndex(data.tracks.rows);
     const localOk = new Map(); // path → plays here?
     const playsLocal = async (path) => {
       if (!localOk.has(path)) localOk.set(path, (await files.localStatus(musicDir, path).catch(() => null)) === 'ok');
@@ -1125,7 +1241,7 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, spotif
     const plans = new Map();
     for (const t of data.tracks.rows) {
       if (!want.has(t.id)) continue;
-      const twins = (byTitle.get(norm(t.title)) ?? []).filter((o) => o !== t && sameSong(t, o));
+      const twins = [...twinsOf.same(t), ...twinsOf.alike(t)]; // identical links first
       if (!twins.length) continue;
       const plan = {};
       for (const source of ['youtube', 'bandcamp', 'local']) {
@@ -1164,13 +1280,39 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, spotif
           }
         }
         if (!hasLength(row) && Number(Object.values(plan)[0].from.duration) > 0) patch.duration = row.duration = String(Object.values(plan)[0].from.duration);
-        if (Object.keys(patch).length) out.set(row.id, patch);
+        if (patch.local) patch.local_status = 'ok'; // (only files that play here are copied)
+        if (Object.keys(patch).length) out.set(row.id, { ...patch, ...coverPatch(row, patch) });
       }
       return out;
     });
     for (const [id, patch] of patches) publish(id, patch);
     if (patches.size) kickFill(); // covers and lengths for the new links
     return new Set(patches.keys());
+  }
+
+  /**
+   * Auto-link: another copy of the track in the library (identical links first, then the same song)
+   * with a `source` link it can use → a clear match for the review, else null. For Spotify, only
+   * for tracks without a link or whose link Spotify won't play (an unchecked one is checked first).
+   */
+  function copyVerdict(source, r, twins) {
+    if (!r) return null;
+    if (source === 'spotify' && r.spotify && (!r.spotify_status || r.spotify_status === 'ok')) return null; // plays, or is checked first
+    const by = ['another copy in your library'];
+    for (const o of [...twins.same(r), ...twins.alike(r)]) {
+      if (isUnlinked(r, source, o[source])) continue;
+      if (source === 'youtube') {
+        const id = videoId(o.youtube);
+        if (!id) continue;
+        const candidate = { id, title: o.title, sub: o.artist, seconds: Number(o.duration) || 0, thumb: `https://i.ytimg.com/vi/${id}/mqdefault.jpg`, by };
+        return { kind: 'clear', candidates: [candidate] };
+      }
+      const id = spotifyTrackId(o.spotify);
+      if (!id || o.spotify_status !== 'ok' || id === spotifyTrackId(r.spotify)) continue;
+      const sub = [o.artist, o.album].filter(Boolean).join(' · ');
+      return { kind: 'clear', candidates: [{ id, title: o.title, sub, seconds: Number(o.duration) || 0, thumb: o.art, playable: true, by }] };
+    }
+    return null;
   }
 
   /** Saves a quietly found YouTube video as the link (unless the track got one meanwhile). */
@@ -1220,7 +1362,7 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, spotif
       for (let i = 0; i < todo.length && !j.cancel; i++) {
         const t = todo[i];
         const known = j.fresh ? null : recall(j.source, t); // "search again" ignores earlier results
-        if (!known && j.blocked) {
+        if (!known && !t.fromCopy && j.blocked) {
           // The service asked for a long wait: don't search, just use what's remembered.
           j.unsearched = (j.unsearched ?? 0) + 1;
           j.done++;
@@ -1228,7 +1370,10 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, spotif
         }
         try {
           let verdict;
-          if (known) {
+          if (t.fromCopy) {
+            verdict = t.fromCopy; // another copy in the library has it: nothing to search
+            j.copies = (j.copies ?? 0) + 1;
+          } else if (known) {
             verdict = { kind: known.kind, candidates: known.candidates }; // searched before: no need to again
             j.reused = (j.reused ?? 0) + 1;
           } else {
@@ -1270,7 +1415,7 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, spotif
           await saveSpotifyChecks(statuses);
           statuses.clear();
         }
-        if (!known) await sleep(searcher.pause());
+        if (!known && !t.fromCopy) await sleep(searcher.pause());
       }
       j.status = j.cancel ? 'cancelled' : 'done';
     } catch (err) {
@@ -2116,6 +2261,13 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, spotif
       const todo = data.tracks.rows
         .filter((t) => (!want || want.has(t.id)) && needs(t) && t.title)
         .map((t) => ({ id: t.id, title: t.title, artist: t.artist, album: t.album, duration: t.duration, spotify: t.spotify, spotify_status: t.spotify_status, unlinked: t.unlinked }));
+      // Another copy of the song in the library already has the link: a clear match, no search.
+      const twins = twinIndex(data.tracks.rows);
+      const rowById = new Map(data.tracks.rows.map((r) => [r.id, r]));
+      for (const t of todo) {
+        const v = copyVerdict(source, rowById.get(t.id), twins);
+        if (v) t.fromCopy = v;
+      }
       if (source === 'spotify') await checkCredentials(creds); // fail now, not one track at a time
       job = {
         id: crypto.randomUUID(),

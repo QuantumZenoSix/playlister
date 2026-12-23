@@ -82,4 +82,27 @@ export function sameSong(a, b) {
   return sameAlbum && lengths;
 }
 
+const core = (title) =>
+  String(title ?? '')
+    .replace(/\s+[-–—]\s+.*$/, '')
+    .replace(/\s*[([][^)\]]*[)\]]/g, '')
+    .trim() || String(title ?? '');
+
+/**
+ * Whether two copies of a track have titles that agree ("Song" / "Song - 2011 Remaster" / "song"):
+ * a link shared by tracks whose titles don't (one full-album video for several songs) doesn't make
+ * them the same track.
+ */
+export function titlesAgree(a, b) {
+  const x = norm(core(a.title));
+  const y = norm(core(b.title));
+  return Boolean(x && y) && (x === y || similar(x, y) >= 0.8);
+}
+
+/** A track's album, for sharing its cover: main artist + album name (null without an album). */
+export function albumKey(t) {
+  const album = norm(t.album);
+  return album ? `${mainArtist(t.artist)}|${album}` : null;
+}
+
 export { words };

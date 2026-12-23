@@ -21,7 +21,20 @@
    * Clicks, right-clicks and drags are handled by TrackList (it knows the selection).
    * mark: 'before' | 'after' | null — where dragged rows would land.
    */
-  let { track, pos, showLists, selected = false, dragging = false, mark = null, onmenu } = $props();
+  let { track, pos, hits = null, showLists, selected = false, dragging = false, mark = null, onmenu } = $props();
+
+  /** `text` in runs, the letters a search matched (hits: indexes) marked: [{ text, on }]. */
+  function runs(text, idx) {
+    if (!idx?.length) return [{ text, on: false }];
+    const on = new Set(idx);
+    const out = [];
+    for (let i = 0; i < text.length; i++) {
+      const m = on.has(i);
+      if (out.at(-1)?.on === m) out.at(-1).text += text[i];
+      else out.push({ text: text[i], on: m });
+    }
+    return out;
+  }
   const spotifyPage = (kind) => `/api/go/spotify/${kind}/${encodeURIComponent(track.id)}`;
 
   const tags = $derived(showLists ? track.playlists.map((id) => ({ id, name: store.playlistName(id) })) : []);
@@ -46,6 +59,8 @@
     else chooseLocalFile(track);
   }
 </script>
+
+{#snippet marked(text, idx)}{#each runs(text, idx) as r, i (i)}{#if r.on}<mark>{r.text}</mark>{:else}{r.text}{/if}{/each}{/snippet}
 
 <!-- svelte-ignore a11y_no_static_element_interactions -->
 <div
@@ -76,9 +91,11 @@
   <div class="c-title">
     <TrackArt {track} size={40} />
     <div class="names">
-      <span class="title">{track.title || 'Untitled'}</span>
+      <span class="title">{#if track.title}{@render marked(track.title, hits?.title)}{:else}Untitled{/if}</span>
       {#if track.artist}
-        <a class="artist link" href={spotifyPage('artist')} {...linkProps} title="{track.artist} on Spotify">{track.artist}</a>
+        <a class="artist link" href={spotifyPage('artist')} {...linkProps} title="{track.artist} on Spotify"
+          >{@render marked(track.artist, hits?.artist)}</a
+        >
       {:else}
         <span class="artist">Unknown artist</span>
       {/if}
@@ -86,7 +103,9 @@
   </div>
 
   <div class="c-album">
-    {#if track.album}<a class="link" href={spotifyPage('album')} {...linkProps} title="{track.album} on Spotify">{track.album}</a>{/if}
+    {#if track.album}<a class="link" href={spotifyPage('album')} {...linkProps} title="{track.album} on Spotify"
+        >{@render marked(track.album, hits?.album)}</a
+      >{/if}
   </div>
 
   {#if showLists}
@@ -113,6 +132,12 @@
 </div>
 
 <style>
+  /* Letters a search matched. */
+  mark {
+    border-radius: 2px;
+    background: rgb(139 123 255 / 0.22);
+    color: inherit;
+  }
   .row {
     height: 60px;
     border-radius: 10px;

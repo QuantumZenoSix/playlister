@@ -1,6 +1,7 @@
 import { api } from './api.js';
 import { hue } from './util.js';
 import { playlistCovers } from './covers.js';
+import { fuzzyMatch, terms } from './fuzzy.js';
 
 export function parseRoute(hash = location.hash) {
   const h = hash.replace(/^#\/?/, '');
@@ -102,15 +103,29 @@ class Store {
     return (this.currentList?.ids ?? []).map((id) => this.byId.get(id)).filter(Boolean);
   });
 
-  /** Rows for the current view after search, source filters and sorting. `pos` is the position in the playlist. */
+  /**
+   * Rows for the current view after search, source filters and sorting. `pos` is the position in
+   * the playlist. Searching is fuzzy (see fuzzy.js): the best matches come first (unless a column
+   * is sorted), with `hits` saying which letters matched, for highlighting.
+   */
   visible = $derived.by(() => {
     let rows = this.baseTracks.map((t, i) => ({ t, pos: i + 1 }));
-    const terms = this.query.trim().toLowerCase().split(/\s+/).filter(Boolean);
-    if (terms.length) rows = rows.filter(({ t }) => terms.every((w) => t.hay.includes(w)));
+    const words = terms(this.query);
+    if (words.length) {
+      const found = [];
+      for (const r of rows) {
+        const m = fuzzyMatch(words, r.t);
+        if (m) found.push({ ...r, score: m.score, hits: m.hits });
+      }
+      rows = found;
+    }
     for (const [source, mode] of Object.entries(this.filters)) {
       rows = rows.filter(({ t }) => Boolean(t[source]) === (mode === 'has'));
     }
-    return this.sort ? sortRows(rows, this.sort) : rows;
+    if (this.sort) return sortRows(rows, this.sort);
+    // Best first, in steps (matches about as good keep the playlist's order).
+    if (words.length) rows.sort((a, b) => Math.round(b.score / 10) - Math.round(a.score / 10) || a.pos - b.pos);
+    return rows;
   });
 
   viewTitle = $derived(this.view.kind === 'playlist' ? (this.currentList?.name ?? 'Playlist') : 'All tracks');
@@ -130,7 +145,7 @@ class Store {
         const data = JSON.parse(body);
         const names = new Map(data.playlists.map((p) => [p.id, p.name]));
         for (const t of data.tracks) {
-          t.hay = [t.title, t.artist, t.album, ...t.playlists.map((id) => names.get(id))].join(' ').toLowerCase();
+          t.listNames = t.playlists.map((id) => names.get(id)).join(' · ');
         }
         this.tracks = data.tracks;
         this.lists = data.playlists;

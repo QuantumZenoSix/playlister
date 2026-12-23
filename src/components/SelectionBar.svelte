@@ -13,7 +13,9 @@
 
 {#if rows.length}
   <div class="bar" role="toolbar" aria-label="Selected tracks" transition:fly={{ y: 20, duration: 180 }}>
-    <span class="count"><b>{fmtCount(rows.length)}</b> selected</span>
+    <span class="count" title="{fmtCount(rows.length)} of the {fmtCount(store.visible.length)} tracks shown are selected"
+      ><b>{fmtCount(rows.length)}</b>/{fmtCount(store.visible.length)} selected</span
+    >
     <button class="btn ghost sm" onclick={(e) => openAddToPlaylistMenu(e.currentTarget, rows)}>
       <Icon name="list-plus" />Add to playlist
     </button>

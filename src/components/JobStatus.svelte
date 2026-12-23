@@ -34,7 +34,9 @@
             >{job.waiting.service} asked to slow down · resumes in {fmtWait(job.waiting.seconds)}</span
           >
         {:else if running}
-          {fmtCount(job.done)} / {fmtCount(job.total)} searched · {fmtCount(found)} found{job.reused ? ` · ${fmtCount(job.reused)} from earlier searches` : ''}
+          {fmtCount(job.done)} / {fmtCount(job.total)} searched · {fmtCount(found)} found{job.copies
+            ? ` · ${fmtCount(job.copies)} from other copies in your library`
+            : ''}{job.reused ? ` · ${fmtCount(job.reused)} from earlier searches` : ''}
         {:else}
           {fmtCount(job.clear)} clear{job.veryclose ? ` · ${fmtCount(job.veryclose)} very close` : ''} · {fmtCount(job.close + job.weak)} unsure{job.linked
             ? ` · ${fmtCount(job.linked)} linked`
