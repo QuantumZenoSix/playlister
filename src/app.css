@@ -344,10 +344,12 @@ button.src.blocked:hover {
   --cols: 48px minmax(0, 4fr) minmax(0, 2.6fr) minmax(0, 2.4fr) var(--len-w) var(--src-w) 40px;
 }
 .tracks .c-len {
+  text-align: right;
+}
+.tracks .row .c-len {
   color: var(--text-3);
   font-size: 13px;
   font-variant-numeric: tabular-nums;
-  text-align: right;
 }
 .tracks .list-head,
 .tracks .row {

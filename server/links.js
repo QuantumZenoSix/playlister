@@ -86,8 +86,8 @@ async function embedEntity(type, id) {
 
 /**
  * Whether a Spotify track can be played here (Spotify answers for the country this computer is in),
- * and its length. → { playable, reason, duration } with reason e.g. PLAYABLE, COUNTRY_RESTRICTED,
- * NOT_FOUND, and duration in seconds (0 if unknown). Lookups of the same track at the same time
+ * its length and album cover. → { playable, reason, duration, art } with reason e.g. PLAYABLE,
+ * COUNTRY_RESTRICTED, NOT_FOUND, duration in seconds (0 if unknown) and art an image URL ('' if none). Lookups of the same track at the same time
  * share one request.
  */
 const inFlight = new Map();
@@ -98,14 +98,18 @@ export function spotifyAvailability(id) {
     try {
       entity = await embedEntity('track', id);
     } catch (err) {
-      if (err.status === 404) return { playable: false, reason: 'NOT_FOUND', duration: 0 };
+      if (err.status === 404) return { playable: false, reason: 'NOT_FOUND', duration: 0, art: '' };
       throw err;
     }
     const playable = entity.isPlayable !== false;
+    // The album cover: the ~300 px one (64 and 640 px versions come along too).
+    const images = (entity.visualIdentity?.image ?? []).filter((i) => i?.url);
+    const art = (images.find((i) => i.maxWidth === 300) ?? images.sort((a, b) => b.maxWidth - a.maxWidth)[0])?.url ?? '';
     return {
       playable,
       reason: entity.playabilityReason || (playable ? 'PLAYABLE' : 'UNAVAILABLE'),
       duration: Math.round((Number(entity.duration) || 0) / 1000),
+      art,
     };
   })().finally(() => inFlight.delete(id));
   inFlight.set(id, p);
@@ -187,6 +191,7 @@ export async function bandcampDetails(value) {
           album: tidy(data.inAlbum?.name),
           duration: fromIso(data.duration),
           bandcamp: link,
+          art: String([data.image].flat()[0] ?? ''),
         },
       ],
     };

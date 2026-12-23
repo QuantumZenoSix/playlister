@@ -3,6 +3,7 @@
  *
  *   GET    /api/library                      everything the app shows
  *   GET    /api/local/:id                    stream a track's local file (Range supported)
+ *   GET    /api/art/:id                      a track's local cover art (from its folder or file; cached)
  *
  *   GET    /api/spotify/inspect?path=        what a Spotify export contains
  *   POST   /api/setup                        { source: 'spotify', file, keepLinks?, reset? } | { source: 'empty', reset? }
@@ -55,7 +56,7 @@
  *   GET    /api/browse?scope=&path=&show=    folder listing for the picker
  *   GET    /api/local-files?q=               search the music folder
  *
- * Every request except audio streaming must send `X-Playlister: 1`. Browsers can't add custom
+ * Every request except audio streaming and cover art must send `X-Playlister: 1`. Browsers can't add custom
  * headers to cross-site requests without a CORS preflight, so other websites can't read your
  * folders or change your library.
  */
@@ -144,8 +145,9 @@ export function createApi(options) {
     }
     const reading = req.method === 'GET' || req.method === 'HEAD';
 
-    // <audio> elements can't send headers; this route only serves files tracks point to.
+    // <audio> and <img> elements can't send headers; these only serve what tracks point to.
     if (parts[0] === 'local' && parts.length === 2 && reading) return streamLocal(req, res, parts[1]);
+    if (parts[0] === 'art' && parts.length === 2 && reading) return sendArt(req, res, parts[1]);
     if (req.headers['x-playlister'] !== '1') throw new HttpError(403, 'Missing X-Playlister header');
 
     const found = match(req.method, parts);
@@ -163,6 +165,16 @@ export function createApi(options) {
       'Cache-Control': 'no-store',
     });
     res.end(Buffer.from(zip.buffer, zip.byteOffset, zip.byteLength));
+  }
+
+  /** A local file's cover art (images can't send the X-Playlister header either). */
+  async function sendArt(req, res, id) {
+    const art = await library.localArt(id);
+    if (!art) throw new HttpError(404, 'No cover art for this track');
+    const body = await fsp.readFile(art.file).catch(() => null);
+    if (!body) throw new HttpError(404, 'No cover art for this track');
+    res.writeHead(200, { 'Content-Type': art.type, 'Content-Length': body.length, 'Cache-Control': 'private, max-age=604800' });
+    res.end(req.method === 'HEAD' ? undefined : body);
   }
 
   async function streamLocal(req, res, id) {

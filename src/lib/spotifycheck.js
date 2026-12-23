@@ -2,8 +2,8 @@ import { api } from './api.js';
 import { store } from './store.svelte.js';
 
 /**
- * Finds out (lazily, for the rows on screen) whether Spotify will play tracks' links here. Results
- * are saved on the server (spotify_status), so each link is only checked once.
+ * Finds out (lazily, for the rows on screen) whether Spotify will play tracks' links here, and their
+ * length and album cover. Results are saved on the server, so each link is only checked once.
  */
 const asked = new Set(); // `${trackId} ${link}`: a changed link gets checked again
 const queue = [];
@@ -11,7 +11,9 @@ const key = (t) => `${t.id} ${t.spotify}`;
 let timer = 0;
 let running = false;
 
-const unchecked = (t) => t?.spotify && !t.spotify_status;
+/** A Spotify cover (or Bandcamp one) rather than a local/YouTube stand-in. */
+const hasSavedCover = (t) => /^https:\/\//.test(t?.cover ?? '') && !t.cover.includes('ytimg.com');
+const unchecked = (t) => t?.spotify && (!t.spotify_status || !hasSavedCover(t));
 
 /** Queues tracks whose Spotify link hasn't been checked yet. */
 export function checkSpotify(tracks) {
@@ -30,9 +32,12 @@ export function checkSpotify(tracks) {
 }
 
 async function send(ids) {
-  const { statuses, durations } = await api('/spotify/check', { method: 'POST', body: { trackIds: ids } });
+  const { statuses, durations, covers } = await api('/spotify/check', { method: 'POST', body: { trackIds: ids } });
   store.patchSpotify(statuses);
-  store.patchTracks(Object.fromEntries(Object.entries(durations ?? {}).filter(([id]) => !(Number(store.byId.get(id)?.duration) > 0)).map(([id, d]) => [id, { duration: d }])));
+  const extra = {};
+  for (const [id, d] of Object.entries(durations ?? {})) if (!(Number(store.byId.get(id)?.duration) > 0)) extra[id] = { duration: d };
+  for (const [id, cover] of Object.entries(covers ?? {})) if (!hasSavedCover(store.byId.get(id))) extra[id] = { ...extra[id], cover };
+  store.patchTracks(extra);
   return statuses;
 }
 
@@ -55,7 +60,7 @@ async function drain() {
 
 /** Checks one track right away (before playing it from Spotify). → its status, or '' if unknown. */
 export async function spotifyStatusNow(t) {
-  if (!unchecked(t)) return t?.spotify_status ?? '';
+  if (!t?.spotify || t.spotify_status) return t?.spotify_status ?? '';
   try {
     asked.add(key(t));
     return (await send([t.id]))[t.id] ?? '';

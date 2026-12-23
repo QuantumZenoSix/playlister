@@ -1,14 +1,15 @@
 /**
  * The library database: three CSV files in the data folder.
  *
- *   tracks.csv           id,title,artist,album,duration,origin,spotify,spotify_status,local,youtube,bandcamp,added_at
+ *   tracks.csv           id,title,artist,album,duration,origin,spotify,spotify_status,local,youtube,bandcamp,art,added_at
  *   playlists.csv        id,name,description,folder_id,position,created_at
  *   playlist_tracks.csv  playlist_id,track_id,added_at     (row order = playlist order)
  *   folders.csv          id,name,parent_id,position,created_at
  *
  * `origin` is how a track got here: spotify (the export; details locked), local, youtube,
  * bandcamp, spotify_link or manual. `spotify_status` is blank (not checked yet), `ok`, or why Spotify
- * won't play it here (e.g. COUNTRY_RESTRICTED). Folders nest; folders and playlists that share a parent are
+ * won't play it here (e.g. COUNTRY_RESTRICTED). `art` is a cover image URL (from Spotify/Bandcamp).
+ * Folders nest; folders and playlists that share a parent are
  * ordered together by `position`.
  * Extra columns added by hand are kept; link columns like `soundcloud` show up as sources.
  */
@@ -20,7 +21,7 @@ import { HttpError, fileSig, writeAtomic } from './util.js';
 export const TABLES = {
   tracks: {
     file: 'tracks.csv',
-    columns: ['id', 'title', 'artist', 'album', 'duration', 'origin', 'spotify', 'spotify_status', 'local', 'youtube', 'bandcamp', 'added_at'],
+    columns: ['id', 'title', 'artist', 'album', 'duration', 'origin', 'spotify', 'spotify_status', 'local', 'youtube', 'bandcamp', 'art', 'added_at'],
   },
   playlists: { file: 'playlists.csv', columns: ['id', 'name', 'description', 'folder_id', 'position', 'created_at'] },
   entries: { file: 'playlist_tracks.csv', columns: ['playlist_id', 'track_id', 'added_at'] },

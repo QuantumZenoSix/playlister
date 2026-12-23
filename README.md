@@ -127,6 +127,15 @@ If a file or link is already in your library, you're offered that track instead 
   opens it on the platform instead. The source a track is playing from pulses in its color. The
   source pills under the title filter to *has it* → *missing it* → *all*.
 
+### Covers
+
+- Each track shows its album cover: Spotify's (fetched along with its length and playability),
+  the Bandcamp page's, the local file's (a cover/folder image in its folder, or the art embedded in
+  the file), or else the YouTube thumbnail. The player shows it too.
+- Local covers are read once per album folder (seconds each on a network share), in the background
+  or when first shown, and kept in `data/.cache/art/`. That cache isn't in backups: it's rebuilt
+  from your files when needed.
+
 ### Lengths
 
 - Every track list has a sortable **Length** column, and the playlist header shows the total.
@@ -184,7 +193,7 @@ The page picks them up when you switch back to the tab.
 
 | File                       | What's in it                                                                      |
 | -------------------------- | --------------------------------------------------------------------------------- |
-| `tracks.csv`               | `id,title,artist,album,duration,origin,spotify,spotify_status,local,youtube,bandcamp,added_at` |
+| `tracks.csv`               | `id,title,artist,album,duration,origin,spotify,spotify_status,local,youtube,bandcamp,art,added_at` |
 | `playlists.csv`            | `id,name,description,folder_id,position,created_at`                               |
 | `playlist_tracks.csv`      | `playlist_id,track_id,added_at`; row order is playlist order                      |
 | `folders.csv`              | `id,name,parent_id,position,created_at`                                           |
@@ -193,9 +202,10 @@ The page picks them up when you switch back to the tab.
 | `.cache/music-index.json`  | The list of audio files in the local music folder (rebuilt in the background)      |
 | `.cache/autolink-review.json`, `.cache/autolink-memory.json` | Auto-link matches waiting for review; remembered search results |
 | `.cache/fill-tried.json`   | Length lookups that found nothing (not retried)                                    |
+| `.cache/art/`              | Local files' covers, one per album folder                                        |
 
 - `spotify_status` is blank (not checked yet), `ok`, or why Spotify won't play the link here
-  (`COUNTRY_RESTRICTED`, `NOT_FOUND`, …).
+  (`COUNTRY_RESTRICTED`, `NOT_FOUND`, …). `art` is a cover image URL from Spotify or Bandcamp.
 - `origin` is how a track got here: `spotify` (the export; details locked), `local`, `youtube`,
   `bandcamp`, `spotify_link` or `manual`.
 - Folders and playlists that share a parent are ordered together by `position`.
@@ -254,6 +264,7 @@ server/            Node side
   files.js         music folder: browse, index, tags, suggestions, auto-link, dropped files
   youtube.js       search, best-match picking, link details
   bandcamp.js      Bandcamp search + best-match picking (the in-page Find on Bandcamp window)
+  art.js           local files' cover art (folder image or embedded), cached per album folder
   api.js           /api/* routes + range-request audio streaming
   plugin.js        mounts the API in `vite` and `vite preview`
 src/               Svelte app

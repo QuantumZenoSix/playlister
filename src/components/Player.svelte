@@ -1,6 +1,7 @@
 <script>
   import Icon from './Icon.svelte';
   import Cover from './Cover.svelte';
+  import TrackArt from './TrackArt.svelte';
   import { player } from '../lib/player.svelte.js';
   import { sourceMeta } from '../lib/sources.js';
   import { fmtTime } from '../lib/util.js';
@@ -18,7 +19,7 @@
 <footer class={['player', { show: player.currentId }]} aria-label="Player">
   {#if track}
     <div class="np">
-      <Cover name={track.album || track.title} size="sm" />
+      {#if track.cover}<TrackArt {track} size={52} />{:else}<Cover name={track.album || track.title} size="sm" />{/if}
       <div class="np-text">
         <div class="np-title">{track.title}</div>
         <div class="np-artist">{track.artist || 'Unknown artist'}</div>

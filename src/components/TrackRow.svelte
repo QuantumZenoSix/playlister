@@ -1,6 +1,7 @@
 <script>
   import Icon from './Icon.svelte';
   import SourcePill from './SourcePill.svelte';
+  import TrackArt from './TrackArt.svelte';
   import { store } from '../lib/store.svelte.js';
   import { player, isPlayable } from '../lib/player.svelte.js';
   import { sourceHref, sourceMeta } from '../lib/sources.js';
@@ -63,8 +64,11 @@
   </div>
 
   <div class="c-title">
-    <span class="title">{track.title || 'Untitled'}</span>
-    <span class="artist">{track.artist || 'Unknown artist'}</span>
+    <TrackArt {track} size={40} />
+    <div class="names">
+      <span class="title">{track.title || 'Untitled'}</span>
+      <span class="artist">{track.artist || 'Unknown artist'}</span>
+    </div>
   </div>
 
   <div class="c-album">{track.album}</div>
@@ -200,6 +204,12 @@
   }
 
   .c-title {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    min-width: 0;
+  }
+  .names {
     display: flex;
     flex-direction: column;
     gap: 1px;
