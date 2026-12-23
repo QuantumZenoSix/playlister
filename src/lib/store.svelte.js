@@ -146,6 +146,13 @@ class Store {
       if (body !== this.#lastBody) {
         const data = JSON.parse(body);
         const names = new Map(data.playlists.map((p) => [p.id, p.name]));
+        // (Not sent, to keep the response small: which playlists each track is in, and `locked`.)
+        const byId = new Map(data.tracks.map((t) => [t.id, t]));
+        for (const t of data.tracks) {
+          t.playlists = [];
+          t.locked = t.origin === 'spotify';
+        }
+        for (const p of data.playlists) for (const id of new Set(p.ids)) byId.get(id)?.playlists.push(p.id);
         for (const t of data.tracks) {
           t.listNames = t.playlists.map((id) => names.get(id)).join(' · ');
         }

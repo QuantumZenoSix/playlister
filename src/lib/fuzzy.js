@@ -42,8 +42,19 @@ function wordsOf(f) {
   return out;
 }
 
-const isWordChar = (c) => /[\p{L}\p{N}]/u.test(c);
-const wordStart = (f, i) => i === 0 || !isWordChar(f[i - 1]);
+// Where each folded text's words start (a flag per character), kept like fold()'s results: asking a
+// regex about every character on every keystroke adds up over thousands of tracks.
+const startLists = new Map();
+function startsOf(f) {
+  let out = startLists.get(f);
+  if (!out) {
+    out = new Uint8Array(f.length);
+    for (const [, at] of wordsOf(f)) out[at] = 1;
+    if (startLists.size > 50_000) startLists.clear();
+    startLists.set(f, out);
+  }
+  return out;
+}
 
 function distance(a, b) {
   let prev = Array.from({ length: b.length + 1 }, (_, j) => j);
@@ -59,6 +70,8 @@ const range = (from, n) => Array.from({ length: n }, (_, k) => from + k);
 
 /** How well the word `w` matches the folded text `f`: { score, hits } or null. */
 function matchIn(w, f) {
+  const starts = startsOf(f);
+  const wordStart = (_, i) => starts[i] === 1;
   // As typed (best at the start of a word).
   const at = f.indexOf(w);
   if (at >= 0) {
@@ -82,8 +95,8 @@ function matchIn(w, f) {
     if (hits.length < w.length) break; // later starts won't fit either
     const span = hits.at(-1) - s + 1;
     if (span > w.length * 2 + 3) continue; // too spread out to mean anything
-    const starts = hits.filter((i) => wordStart(f, i)).length;
-    const score = 60 - (span - w.length) * 3 + starts * 3;
+    const onStarts = hits.filter((i) => wordStart(f, i)).length;
+    const score = 60 - (span - w.length) * 3 + onStarts * 3;
     if (!best || score > best.score) best = { score, hits };
   }
   if (best) return best;

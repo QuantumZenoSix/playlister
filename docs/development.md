@@ -6,6 +6,7 @@ How Playlister is built and how to work on it.
 - [Running it](#running-it)
 - [Project layout](#project-layout)
 - [How it fits together](#how-it-fits-together)
+- [Keeping it quick](#keeping-it-quick)
 - [Ground rules](#ground-rules)
 - [Checking your work](#checking-your-work)
 
@@ -94,9 +95,12 @@ src/                the page (Svelte 5)
 
 - **Reads** go through `db.load()`, which caches the tables and re-reads them when a file changes
   on disk (so hand edits are picked up).
-- **Writes** go through `db.mutate(tables, fn)`: one at a time, each re-reads everything, lets `fn`
-  change the rows, then atomically rewrites only the named tables.
+- **Writes** go through `db.mutate(tables, fn)`: one at a time; `fn` changes a copy (of the tables in
+  memory when the files haven't changed on disk, else freshly read), then only the named tables are
+  rewritten, atomically, and the result stays in memory, so the next read needn't parse anything.
 - The page loads the whole library once (`GET /api/library`) and refreshes after its own writes.
+  To keep that quick on big libraries, tracks leave out empty fields, and the page works out
+  `playlists` (which playlists a track is in) and `locked` itself.
 - **Changes made in the background** (a length found, a quiet YouTube link, a cover shared) are
   published to a **changes feed**: `publish(trackId, patch)` on the server, `GET
   /api/changes?since=<cursor>` from the page, which patches those tracks in place
@@ -152,6 +156,21 @@ both are inferred from its position and duration updates.
 Routes are in `server/api.js`, and its header comment lists them all. Every request needs the header
 `X-Playlister: 1`, which other websites can't send. The only exceptions are audio streams, local
 covers and the Spotify artist/album redirects, which the page loads as plain URLs.
+
+## Keeping it quick
+
+Measured on a library of 5,344 tracks and 73 playlists:
+- the library response is about 2 MB and builds in 10–20 ms; a write takes a few ms on the server;
+- CSV parsing copies runs of text rather than characters (`csv.js`), about 8 ms for a 1.2 MB
+  `tracks.csv`;
+- link parsers in the page remember their answers (`sources.js`): which source a track can play
+  from is asked about every track of a list on every update;
+- fuzzy search keeps each text's folded form and word starts (`fuzzy.js`), about 20 ms a
+  keystroke over the whole library;
+- the track list only renders the rows on screen, and measures itself at most once a frame.
+
+To measure, profile in a browser against a scratch copy of a real library (see
+[Checking your work](#checking-your-work)).
 
 ## Ground rules
 

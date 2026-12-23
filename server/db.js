@@ -106,17 +106,28 @@ export function createDb(dataDir) {
     return cache.db;
   }
 
-  /** Runs `fn` on a fresh copy (writes are serialized), then saves the named tables. */
+  /** A copy `fn` can change freely: readers of the current one keep theirs as it was. */
+  const copyOf = (db) => Object.fromEntries(Object.entries(db).map(([n, t]) => [n, { columns: [...t.columns], rows: t.rows.map((r) => ({ ...r })) }]));
+
+  /**
+   * Runs `fn` on a copy (writes are serialized), then saves the named tables. The copy comes from
+   * the one in memory when the files haven't changed (parsing them all again costs tens of ms on a
+   * big library), and what was saved stays in memory, so the next read needn't parse it either.
+   */
   function mutate(names, fn, { create = false } = {}) {
     const run = queue.then(async () => {
-      let db = await readAll();
+      const current = await load(); // (re-read if anything changed on disk, hand edits included)
+      let db = current ? copyOf(current) : null;
       if (!db) {
         if (!create) throw new HttpError(409, 'Set up your library first');
         db = emptyDb();
       }
       const result = await fn(db);
       for (const n of names) await writeAtomic(fileOf(n), tableText(db[n]));
-      cache = null;
+      // In memory now: the tables just saved, and the rest as they are on disk (unchanged).
+      const next = Object.fromEntries(NAMES.map((n) => [n, names.includes(n) || !current ? db[n] : current[n]]));
+      const sig = (await Promise.all(NAMES.map((n) => fileSig(fileOf(n))))).join('|');
+      cache = next.tracks && next.playlists ? { sig, db: next } : null;
       return result;
     });
     queue = run.catch(() => {});

@@ -33,11 +33,17 @@
     const scroller = body?.closest('main');
     if (!scroller) return;
     measure();
-    scroller.addEventListener('scroll', measure, { passive: true });
+    // (At most once a frame: scroll events can come faster, and each measure asks for layout.)
+    let frame = 0;
+    const onscroll = () => {
+      if (!frame) frame = requestAnimationFrame(() => ((frame = 0), measure()));
+    };
+    scroller.addEventListener('scroll', onscroll, { passive: true });
     const ro = new ResizeObserver(measure);
     ro.observe(scroller);
     return () => {
-      scroller.removeEventListener('scroll', measure);
+      cancelAnimationFrame(frame);
+      scroller.removeEventListener('scroll', onscroll);
       ro.disconnect();
     };
   });

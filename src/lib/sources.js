@@ -80,9 +80,28 @@ export function searchUrl(key, { title = '', artist = '' } = {}) {
   return meta?.search && q ? meta.search(encodeURIComponent(q)) : null;
 }
 
+/**
+ * Remembers what a link parser said about each link: they're asked about every track in a list on
+ * every update (what can play, from where), and parsing a URL, or failing to parse an empty one,
+ * adds up over thousands of tracks. Empty values are answered at once.
+ */
+function remembered(parse) {
+  const known = new Map();
+  return (value) => {
+    const v = String(value ?? '').trim();
+    if (!v) return null;
+    let r = known.get(v);
+    if (r === undefined) {
+      r = parse(v);
+      if (known.size > 50_000) known.clear();
+      known.set(v, r);
+    }
+    return r;
+  };
+}
+
 /** YouTube video id from a link (or a bare id), else null. */
-export function youtubeId(value) {
-  const v = String(value ?? '').trim();
+export const youtubeId = remembered((v) => {
   if (/^[\w-]{11}$/.test(v)) return v;
   let url;
   try {
@@ -98,26 +117,24 @@ export function youtubeId(value) {
         ? (url.searchParams.get('v') ?? /^\/(?:shorts|embed|live|v)\/([\w-]{11})/.exec(url.pathname)?.[1])
         : null;
   return id && /^[\w-]{11}$/.test(id) ? id : null;
-}
+});
 
 /** Spotify track id from a link or URI, else null. */
-export function spotifyTrackId(value) {
-  const v = String(value ?? '').trim();
-  return (
+export const spotifyTrackId = remembered(
+  (v) =>
     /^(?:spotify:track:|https?:\/\/open\.spotify\.com\/(?:intl-[\w-]+\/)?(?:embed\/)?track\/)([0-9A-Za-z]{22})/.exec(v)?.[1] ??
-    (/^[0-9A-Za-z]{22}$/.test(v) ? v : null)
-  );
-}
+    (/^[0-9A-Za-z]{22}$/.test(v) ? v : null),
+);
 
 /** Bandcamp *track* page (albums can't be played as one track), else null. */
-export function bandcampTrack(value) {
+export const bandcampTrack = remembered((v) => {
   try {
-    const url = new URL(String(value ?? '').trim());
+    const url = new URL(v);
     return /^https?:$/.test(url.protocol) && /^\/track\//.test(url.pathname) ? url.href : null;
   } catch {
     return null;
   }
-}
+});
 
 /** Spotify has the track but won't play it here (checked, and not 'ok'). */
 export const spotifyBlocked = (t) => Boolean(t?.spotify && t.spotify_status && t.spotify_status !== 'ok');

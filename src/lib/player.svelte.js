@@ -527,7 +527,7 @@ class Player {
         this.source === 'youtube' && track
           ? stalled
             ? { label: 'Watch on YouTube', run: () => window.open(`https://www.youtube.com/watch?v=${youtubeId(track.youtube)}`, '_blank', 'noopener') }
-            : { label: 'Find another video', run: () => import('./actions.js').then((m) => m.findOnYouTube(track)) }
+            : { label: 'Find another video', run: () => playerHooks.findOnYouTube?.(track) }
           : null;
       toast(`Couldn’t play “${track?.title ?? 'this track'}” from ${label}: ${message}`, 'error', { action, duration: action ? 10_000 : 0 });
       this.loading = false;
@@ -541,5 +541,8 @@ class Player {
   }
 
 }
+
+/** What the player offers that lives in actions.js (which imports the player): set there. */
+export const playerHooks = { findOnYouTube: null };
 
 export const player = new Player();

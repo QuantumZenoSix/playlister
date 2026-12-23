@@ -1621,14 +1621,9 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, spotif
         ids: [],
       }));
       const listById = new Map(lists.map((l) => [l.id, l]));
-      const member = new Map();
       for (const e of data.entries.rows) {
         const l = listById.get(e.playlist_id);
-        if (!l || !known.has(e.track_id)) continue;
-        l.ids.push(e.track_id);
-        let set = member.get(e.track_id);
-        if (!set) member.set(e.track_id, (set = new Set()));
-        set.add(l.id);
+        if (l && known.has(e.track_id)) l.ids.push(e.track_id);
       }
       const folders = data.folders.rows.map((f) => ({
         id: f.id,
@@ -1645,6 +1640,8 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, spotif
       const coverOf = (r, localStatus) => shownCover(r, localStatus, musicDir);
       const tracks = await Promise.all(
         data.tracks.rows.map(async (r) => {
+          // Only what a track has: empty links, statuses and flags are left out, and the page works
+          // out `locked` and `playlists` itself (a big library's response is a third smaller).
           const t = {
             id: r.id,
             title: r.title,
@@ -1652,20 +1649,25 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, spotif
             album: r.album,
             duration: r.duration,
             origin: r.origin || 'manual',
-            locked: r.origin === 'spotify',
-            spotify_status: r.spotify_status,
-            spotify: r.spotify,
-            local: r.local,
             added_at: r.added_at,
-            playlists: [...(member.get(r.id) ?? [])],
           };
-          for (const c of links) t[c] = r[c];
-          t.local_status = r.local ? await files.localStatus(musicDir, r.local) : null;
-          t.local_copy = Boolean(r.local) && copies.has(r.local); // a copy on this computer (network folders)
-          if (t.local_copy && t.local_status !== 'ok') t.local_status = 'ok'; // (plays even while the share is away)
-          t.cover = coverOf(r, t.local_status);
-          t.coverChosen = Boolean(r.chosen_cover);
-          t.youtube_status = r.youtube_status;
+          const put = (k, v) => {
+            if (v) t[k] = v;
+          };
+          put('spotify', r.spotify);
+          put('spotify_status', r.spotify_status);
+          for (const c of links) put(c, r[c]);
+          put('youtube_status', r.youtube_status);
+          if (r.local) {
+            t.local = r.local;
+            t.local_status = await files.localStatus(musicDir, r.local);
+            if (copies.has(r.local)) {
+              t.local_copy = true; // a copy on this computer (network folders)
+              t.local_status = 'ok'; // (plays even while the share is away)
+            }
+          }
+          put('cover', coverOf(r, t.local_status));
+          if (r.chosen_cover) t.coverChosen = true;
           return t;
         }),
       );

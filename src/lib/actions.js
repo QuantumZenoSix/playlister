@@ -1,5 +1,5 @@
 import { store } from './store.svelte.js';
-import { player, canPlayFrom, isPlayable, playableSources, spotifyPlayback } from './player.svelte.js';
+import { player, playerHooks, canPlayFrom, isPlayable, playableSources, spotifyPlayback } from './player.svelte.js';
 import { jobs } from './jobs.svelte.js';
 import { selection } from './selection.svelte.js';
 import { ui, ask, openMenu, pickPath, searchLinks, searchOnYouTube } from './ui.svelte.js';
@@ -184,6 +184,7 @@ async function findOn(source, track) {
 }
 
 export const findOnYouTube = (track) => findOn('youtube', track);
+playerHooks.findOnYouTube = findOnYouTube; // (the player's "Find another video")
 export const findOnBandcamp = (track) => findOn('bandcamp', track);
 export const findOnSpotify = (track) => withSpotifyKey(() => findOn('spotify', track));
 
