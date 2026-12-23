@@ -1,7 +1,7 @@
 /**
  * The library database: CSV files in the data folder.
  *
- *   tracks.csv           id,title,artist,album,duration,origin,spotify,spotify_status,local,youtube,bandcamp,art,unlinked,added_at
+ *   tracks.csv           id,title,artist,album,duration,origin,spotify,spotify_status,local,youtube,bandcamp,art,chosen_cover,unlinked,added_at
  *   playlists.csv        id,name,description,folder_id,position,created_at,export_name
  *   playlist_tracks.csv  playlist_id,track_id,added_at     (row order = playlist order)
  *   folders.csv          id,name,parent_id,position,created_at
@@ -13,7 +13,8 @@
  *
  * `origin` is how a track got here: spotify (the export; details locked), local, youtube,
  * bandcamp, spotify_link or manual. `spotify_status` is blank (not checked yet), `ok`, or why Spotify
- * won't play it here (e.g. COUNTRY_RESTRICTED). `art` is a cover image URL (from Spotify/Bandcamp).
+ * won't play it here (e.g. COUNTRY_RESTRICTED). `art` is a cover image URL (from Spotify/Bandcamp);
+ * `chosen_cover` is one the user picked ("Choose cover…"), shown instead and never replaced.
  * `unlinked` lists links the user removed ("youtube:<id> local:<path>…"), never suggested again.
  * Folders nest; folders and playlists that share a parent are
  * ordered together by `position`.

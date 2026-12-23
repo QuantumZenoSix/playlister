@@ -1,0 +1,173 @@
+# Development
+
+How Playlister is built and how to work on it.
+
+- [Stack](#stack)
+- [Running it](#running-it)
+- [Project layout](#project-layout)
+- [How it fits together](#how-it-fits-together)
+- [Ground rules](#ground-rules)
+- [Checking your work](#checking-your-work)
+
+## Stack
+
+- **Svelte 5** (runes: `$state`, `$derived`, `$effect`) for the page, built by **Vite 8**.
+- **Node ≥ 20.19** for the server side, which runs *inside* Vite: `server/plugin.js` is a Vite
+  plugin that mounts the API on both `vite` (dev) and `vite preview`, so one command runs
+  everything.
+- Two runtime dependencies: `fflate` (backup zips) and `music-metadata` (audio tags and embedded
+  covers). Everything else (CSV, matching, the players, HTTP to Spotify/YouTube/Bandcamp) is in the
+  repo.
+- No database: the library is a set of CSV files (see [Your data](data-and-privacy.md#the-csv-files)).
+
+## Running it
+
+```sh
+npm install
+npm run dev      # dev server with hot reload: http://localhost:5173
+npm run check    # svelte-check (types and Svelte warnings)
+npm run build    # production build
+npm start        # build, then serve it: http://localhost:4173
+```
+
+Changing a file under `server/` restarts the server side (Vite reloads its config); the page
+reconnects by itself.
+
+**Never experiment on your real library.** Run a second copy against a scratch copy of your data:
+
+```sh
+cp -r data /tmp/scratch-data
+DATA_DIR=/tmp/scratch-data npx vite --port 5199 --strictPort --bypass-lock
+```
+
+`--bypass-lock` is Vite's own flag: without it, Vite refuses to start a second dev server for the
+same project. Note that the copy you normally use (`npm run dev`) also picks up code changes as you
+save them, so background work you change runs against your real library right away.
+
+## Project layout
+
+```
+server/             Node side (runs inside Vite)
+  plugin.js         mounts the API in `vite` and `vite preview`; disposes it on restart
+  api.js            /api/* routes (the header comment lists them all), range-request audio streaming
+  db.js             the CSV tables: cached loads, serialized atomic writes, hand edits picked up
+  csv.js            CSV parsing and writing
+  library.js        everything the API does: setup/import, tracks, playlists, folders, links, backups,
+                    covers, the changes feed, and the background work (fill, quiet linking, auto-link)
+  spotify.js        reads Playlist1.json (the Spotify export); name normalizing
+  links.js          details from Spotify/Bandcamp/YouTube links, Spotify playability, Bandcamp streams
+  spotifyapi.js     Spotify Web API search (tracks and albums) and match scoring
+  spotifyuser.js    your Spotify account: sign-in, what you're playing / played last
+  youtube.js        YouTube search, best-match picking, video lengths, link details
+  bandcamp.js       Bandcamp search and best-match picking
+  coversearch.js    album covers from Apple Music, Spotify and Bandcamp ("Choose cover…")
+  match.js          shared matching: words in order, similar names, same length, same song, albums
+  limits.js         rate limits: who asked us to wait, shared pacing, waits that outlast a restart
+  files.js          the local music folder: browsing, index, tags, matching, dropped files
+  art.js            local covers (folder image or embedded), cached per album folder
+  util.js           small helpers (HttpError, atomic writes, paths)
+src/                the page (Svelte 5)
+  App.svelte        layout, keyboard shortcuts, dialogs
+  lib/
+    store.svelte.js     the library in the page: tracks, playlists, views, search, writes
+    player.svelte.js    playback: source choice and fallback, queue, Spotify preview detection
+    engines.js          the players: <audio>, YouTube's and Spotify's embedded players
+    actions.js          what menus and buttons do (most user flows live here)
+    ui.svelte.js        open dialogs, menus, prompts, the sidebar
+    quiet.svelte.js     quiet linking for the open playlist
+    jobs.svelte.js      the auto-link job (progress chip, review)
+    spotifycheck.js     on-screen Spotify playability checks
+    spotifynow.svelte.js  what you're playing on Spotify
+    fuzzy.js            fuzzy track search
+    covers.js           cover sizes and playlist mosaics
+    sources.js          source names, colors, link parsing
+    selection, dnd, undo, toast, ticker, api, icons, util
+  components/       Sidebar, Hero (playlist header), TrackList/TrackRow, SearchBox, Player,
+                    PlayerDock, QueuePanel, SelectionBar, JobStatus, and the dialogs
+```
+
+## How it fits together
+
+### The library
+
+- **Reads** go through `db.load()`, which caches the tables and re-reads them when a file changes
+  on disk (so hand edits are picked up).
+- **Writes** go through `db.mutate(tables, fn)`: one at a time, each re-reads everything, lets `fn`
+  change the rows, then atomically rewrites only the named tables.
+- The page loads the whole library once (`GET /api/library`) and refreshes after its own writes.
+- **Changes made in the background** (a length found, a quiet YouTube link, a cover shared) are
+  published to a **changes feed**: `publish(trackId, patch)` on the server, `GET
+  /api/changes?since=<cursor>` from the page, which patches those tracks in place
+  (`store.followChanges()`) instead of reloading everything.
+
+### Background work (all in `library.js`)
+
+- **The fill** finds what tracks are missing, gently, in passes:
+  1. sharing between copies of a track and between tracks of an album (no network);
+  2. Spotify playability, length and cover;
+  3. local file tags;
+  4. Bandcamp and YouTube lengths;
+  5. albums for Spotify links;
+  6. local covers.
+
+  Lookups that found nothing aren't retried (`.cache/fill-tried.json`).
+- **Quiet linking** runs for the open playlist: other copies first (`copyFromTwins`), then YouTube
+  searches, linking only clear matches.
+- **Auto-link jobs** (one at a time) search Spotify or YouTube for many tracks and keep the matches
+  for review (`.cache/autolink-review.json`). Every search result is remembered for 30 days
+  (`.cache/autolink-memory.json`, merged on save so a restarting server never loses results).
+- **Rate limits** (`limits.js`): every call to an outside service goes through `whenReady(key)`
+  (wait, or fail fast, while the service asked us to wait), `noteLimit(key, ms)` on a "429", and
+  `pace(key, gap)` to space requests out. Background work pauses on a limit and carries on with the
+  same track; waits over half an hour stop it cleanly instead.
+
+### Matching
+
+Deciding whether a search result, a file or another track is *the same song* is spread over a few
+places, sharing `match.js`:
+
+- `spotifyapi.js` (`rankSpotify`, `judge`) and `youtube.js` (`rankVideos`, `judgeVideos`) sort
+  results into clear, very close, close and weak;
+- `files.js` matches local files to tracks;
+- `match.js` has the shared pieces: `inOrder` (title words in order), `similar` (names, allowing
+  spelling and word order), `sameLength`, `sameSong` (another track in the library is the same
+  recording), `titlesAgree` and `albumKey`.
+
+### Playback
+
+`player.svelte.js` picks a source for each track (`playableSources`, in `playOrder()`), falls back
+to the next one when a source fails, and drives one engine per kind from `engines.js`: an `<audio>`
+element (local files and Bandcamp), YouTube's IFrame API and Spotify's iFrame API (both in the dock,
+bottom right). Spotify's player doesn't report whether it plays a preview or when a track ends, so
+both are inferred from its position and duration updates.
+
+### The API
+
+Routes are in `server/api.js`, and its header comment lists them all. Every request needs the header
+`X-Playlister: 1`, which other websites can't send. The only exceptions are audio streams, local
+covers and the Spotify artist/album redirects, which the page loads as plain URLs.
+
+## Ground rules
+
+- **Never lose or overwrite the user's data.** Automatic work only fills empty fields; it never
+  replaces a link, a cover the user chose (`chosen_cover`) or anything they typed. Links the user
+  removed (`unlinked`) are never suggested or added again.
+- **Keep the CSV format compatible.** New columns go in `TABLES` in `db.js` (older files gain them
+  as empty columns); unknown columns are kept.
+- **Be gentle with outside services.** Go through `limits.js`, remember results instead of asking
+  again, and do slow work in the background with visible progress.
+- **Say what's happening.** If something is slow, paused or skipped, the page says why, in plain
+  words.
+- **Svelte 5 style:** runes, snippets and attachments; no `{@const}`.
+- Comments explain *why*; user-facing text is plain and specific.
+
+## Checking your work
+
+- `npm run check` must report 0 errors and 0 warnings, and `npm run build` must succeed.
+- There's no automated test suite yet. Changes are checked in a real browser against a **scratch
+  copy** of a library (see [Running it](#running-it)), for example with Puppeteer driving a headless
+  Chromium-based browser.
+- To test without touching real services, start the scratch server with a stand-in for `fetch`:
+  `NODE_OPTIONS="--import ./stand-in.mjs"`, where the module replaces `globalThis.fetch` and answers
+  the requests you care about (a search, a "429") itself. `yt-dlp` runs as a separate program, so
+  put a fake one first on `PATH` too.

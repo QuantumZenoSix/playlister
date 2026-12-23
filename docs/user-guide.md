@@ -1,0 +1,196 @@
+# User guide
+
+Everyday use of Playlister: finding and organizing tracks, adding them, covers, lengths, the queue,
+and keeping your library (imports, backups, moving playlists elsewhere). How tracks get their
+sources and how playback works is in [Sources and playback](sources-and-playback.md).
+
+- [Finding and selecting tracks](#finding-and-selecting-tracks)
+- [Organizing](#organizing)
+- [Adding tracks](#adding-tracks)
+- [Covers](#covers)
+- [Lengths](#lengths)
+- [The queue](#the-queue)
+- [Importing a newer Spotify export](#importing-a-newer-spotify-export)
+- [Backups and starting over](#backups-and-starting-over)
+- [Moving playlists to another service (TuneMyMusic)](#moving-playlists-to-another-service-tunemymusic)
+- [Keyboard shortcuts](#keyboard-shortcuts)
+
+## Finding and selecting tracks
+
+- **Find tracks** with the search box next to *Add track* (`/` from anywhere). It's fuzzy: each
+  word you type can be part of the title, artist, album or a playlist name
+  - as typed ("love"),
+  - the starts of words ("rhcp" → Red Hot Chili Peppers),
+  - its letters in order ("dglv" → Digital Love),
+  - or with a typo in a longer word ("nicholsa lens").
+
+  Case and accents don't count. The best matches come first (unless a column is sorted), the
+  matched letters are highlighted, and the box says how many match of the tracks here ("5/123").
+  Esc clears it.
+- **Select tracks** like in a file manager: click, Shift-click for a range, Ctrl/⌘-click to add or
+  remove, Ctrl/⌘+A for everything shown. A bar appears with how many are selected of those shown
+  ("5/123 selected"), *Add to playlist*, *Remove* and more.
+- **Right-click** anything for its options: tracks (one or a selection), playlists and folders in
+  the sidebar, the sidebar's empty space, or the playlist header.
+- **Filter by source:** the pills under a playlist's title (Spotify, YouTube, Bandcamp, Local)
+  cycle through *has it* → *missing it* → *all*.
+- **Sort** by clicking a column header; click again to reverse, a third time to go back to the
+  playlist's own order.
+
+## Organizing
+
+- **Drag and drop:**
+  - tracks onto a playlist in the sidebar to add them (or onto the empty space below the list to
+    make a new playlist with them);
+  - tracks up and down to reorder a playlist (when it isn't sorted or filtered);
+  - playlists and folders in the sidebar to reorder them or move them into folders (hovering a
+    closed folder opens it);
+  - audio files from your file manager (they must be inside your local music folder) or a Spotify,
+    YouTube or Bandcamp link from another tab, anywhere on the page.
+- **Folders:** the folder button next to **+** in the sidebar makes one; folders can hold playlists
+  and other folders. Ctrl/⌘- or Shift-click several playlists, then right-click → *New folder with
+  these…* to group them in one go. *Sort A–Z* tidies a folder.
+- **Which playlists is a track in?** Right-click it → *In N playlists*: click one to go there, or
+  its **✕** to take the track out of that playlist.
+- **Undo:** removing, reordering and adding tracks to a playlist, removing links and changing covers
+  can be undone from the notification or with Ctrl/⌘+Z.
+- **The sidebar:** drag its right edge to resize it (double-click the edge to reset). Hide it with
+  the button at the top left, or Ctrl/⌘+B, to give the list the whole width; it's remembered, and
+  comes back at the width you gave it. On a phone the same button slides it out.
+
+## Adding tracks
+
+*Add track* on a playlist (or on *All tracks*) offers:
+
+- **What you're playing on Spotify** (first, once your [Spotify account is
+  connected](spotify.md#your-spotify-account)): *Add "Song" to this playlist* adds the song playing
+  on Spotify right now, or the last one you played. It only shows when that song isn't in the
+  playlist yet.
+- **Search YouTube / Spotify / Bandcamp** without leaving the page, with a preview player, and add
+  what you pick; its details are filled in for you to check, then **Save**. (Spotify needs the
+  [Spotify API key](spotify.md#the-spotify-api-key).)
+- **Local files:** pick one or several files (Shift for a range, *Select all* for a whole album).
+  Title, artist, album and length are filled in from each file's tags (or its folders and name);
+  change anything, then **Save**.
+- **A Spotify / YouTube / Bandcamp link:** paste it and the details are filled in from the page (a
+  Spotify track's album too). Spotify albums and playlists and Bandcamp albums add every track, in
+  a review table where you can edit rows or set the artist/album for all of them. Albums a Spotify
+  playlist didn't name are filled in later, in the background.
+- **Type in the details** for anything else, and link sources to it afterwards.
+
+If a file or link is already in your library, you're offered that track instead of a duplicate.
+
+Tracks imported from Spotify are **locked**: their title, artist and album stay as Spotify has them,
+but all their links can be changed (add a local file or YouTube/Bandcamp links; change or remove the
+Spotify link too). Tracks you add yourself are fully editable (right-click → *Edit details…*).
+
+**Artist and album names** open their page on Spotify in a new tab (for tracks without a Spotify
+link, a Spotify search for them).
+
+## Covers
+
+- Each track shows its album cover: Spotify's (found along with its length and playability), the
+  Bandcamp page's, the local file's (a cover/folder image in its folder, or the art embedded in the
+  file), or else the YouTube thumbnail. The player shows it too.
+- A cover already found for another track of the same album (same main artist and album name) is
+  used before fetching anything, so tracks of one album look alike; YouTube-only tracks get their
+  album's cover this way instead of the video thumbnail.
+- **Choose cover…** (right-click a track) shows:
+  - the covers its own links have (Spotify, Bandcamp, its music folder, the YouTube video);
+  - the ones other tracks of its album, or other copies of it, show;
+  - album covers found on Apple Music, Spotify (with the API key) and Bandcamp (change the search
+    words if they're off);
+  - and a box to paste any image link.
+
+  Use it for that track or every track of its album. *Automatic* goes back to the cover Playlister
+  finds by itself, and Undo works. A cover you chose is never replaced automatically, and tracks of
+  that album added later get it too.
+- A playlist's icon (sidebar and header) is a 2×2 grid of the covers of the first 4 different albums
+  in it, in playlist order; with fewer than 4 different images, its first cover; with none yet, a
+  generated gradient.
+
+## Lengths
+
+- Every track list has a sortable **Length** column, and the playlist header shows the total.
+- Missing lengths are filled in once, in the background: from Spotify for tracks with a Spotify link
+  (the same small lookup also tells whether Spotify plays it here), and for the rest from the local
+  file's tags, the Bandcamp page or YouTube. New links bring their length with them. Settings →
+  Library shows the progress.
+
+## The queue
+
+Like Spotify's: right-click tracks (or a playlist's ⋯) → **Add to queue**, or **Play next** to put
+them right after what's playing; tracks dragged onto the queue panel are queued too. Queued tracks
+play first, then the list you started from carries on, whatever service each track plays from.
+
+- The **queue button** in the player (with how many are queued) opens the panel: *Now playing*,
+  *Next in queue* (drag to reorder, ✕ to remove, *Clear queue*) and *Next from: <playlist>*. Click
+  any track there to play it now. Esc closes it.
+- **Previous** goes back through what actually played (a queued track you go back from is queued
+  again); a few seconds into a track, it restarts it instead.
+- Starting a new list keeps your queue; closing the player clears it.
+
+## Importing a newer Spotify export
+
+Kept adding to your playlists on Spotify? **Settings → Library → Import a newer Spotify export…**
+(or the *All tracks* ⋯) reads a fresh `Playlist1.json` and only **adds**; nothing in Playlister is
+removed or changed:
+
+- playlists that aren't in Playlister yet are added, with their tracks;
+- playlists you have get the tracks they're missing, at the end. Playlists match by the name they
+  had in the export, so renaming one in Playlister doesn't break that;
+- tracks you **removed** from a playlist (or deleted from your library), and playlists you
+  **deleted**, are listed in a separate step, unticked: tick the ones you want back.
+
+A backup is saved before anything changes.
+
+## Backups and starting over
+
+- **Settings → Download backup** saves a `.zip` of everything, so a backup restored on a fresh
+  install (the welcome screen's *Restore a backup*) puts you exactly where you were: the library,
+  your settings (local music folder, the Spotify API key unless you untick *Include the Spotify API
+  key*), unreviewed auto-link matches and remembered searches, the music-folder scan, and the
+  page's own layout (sidebar width, open folders, volume). Details in [Your data and
+  privacy](data-and-privacy.md#backups).
+- **Restore from backup…** loads one. If the backup's local music folder doesn't exist on this
+  computer, you're told so; choose it in Settings and your local links work again.
+- **Settings → Start over…** erases the library and sets it up again from a new Spotify export or
+  empty. You can download a backup first, and choose to keep local-file and YouTube links for
+  tracks that are also in the new export.
+- Before any restore, import or start over, the current library is saved automatically to
+  `data/backups/`.
+
+## Moving playlists to another service (TuneMyMusic)
+
+[TuneMyMusic](https://www.tunemymusic.com/) can read a file of playlists and recreate them on
+Spotify, Apple Music, YouTube Music, Tidal, Deezer and others, so your playlists, including tracks
+you added in Playlister, aren't stuck here.
+
+- **Export:** a playlist's or folder's ⋯ → *Export for TuneMyMusic*; several selected in the sidebar
+  → right-click → *Export for TuneMyMusic*; or everything: *All tracks* ⋯ / Settings → *Export for
+  TuneMyMusic*.
+- **Import there:** choose **Upload file** as the source, pick the `.csv`, select the playlists you
+  want, then the destination service.
+- The file is a CSV in the layout of TuneMyMusic's own CSV export, one row per track:
+  `Track name, Artist name, Album, Playlist name, Type, ISRC` (ISRC is left empty; TuneMyMusic
+  matches by title, artist and album). One file can hold many playlists; two playlists with the
+  same name get their folder path added so they stay separate. UTF-8, no byte-order mark.
+- TuneMyMusic doesn't document its upload format, so try one small playlist first. Tracks the
+  destination doesn't have (often the reason they were in Playlister) won't be found there.
+
+## Keyboard shortcuts
+
+| Key | What it does |
+| --- | --- |
+| `/` | Find in this playlist (from anywhere) |
+| `Esc` | Clear the search, the selection, or close a panel |
+| `Space` | Play / pause |
+| `Enter` | Play the selected tracks |
+| `Delete` | Remove the selection from the playlist (from the library in *All tracks*) |
+| Ctrl/⌘+A | Select everything shown (also in the review windows) |
+| Ctrl/⌘+Z | Undo the last change |
+| Ctrl/⌘+B | Hide or show the sidebar |
+| Double-click a row | Play it (or choose its file, if it has nothing to play) |
+| Shift-click | Select a range (in review windows: tick or untick everything since the last row) |
+
+Media keys (play/pause, next, previous) work too.

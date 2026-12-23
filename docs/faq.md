@@ -1,0 +1,84 @@
+# FAQ
+
+### Is Playlister a replacement for Spotify? Should I cancel my subscription?
+
+No. Playlister isn't a streaming service and doesn't try to be one. It's an **extension** of the
+services you use: a place where your playlists can also hold what those services can't (tracks
+that aren't on Spotify, videos that aren't on YouTube Music, your own files) and where you choose
+which service plays each track. Spotify tracks play through Spotify, under your Spotify account; if
+you rely on Spotify's full tracks, you still need Spotify Premium.
+
+### Will it help me find new music?
+
+No, and that's on purpose. Playlister is for playing the music you already know you want: your
+playlists, unified across Spotify, YouTube, Bandcamp and your own files. There are no
+recommendations, charts or radio; your streaming services are much better at discovery.
+
+### Do I need Spotify Premium?
+
+Only to hear **full** tracks from Spotify: that's Spotify's rule for its embedded player. Without
+Premium, Spotify plays short previews; Playlister notices that and plays the track's YouTube,
+Bandcamp or local version first instead, and looks for YouTube versions of tracks that only have
+Spotify. See [Full tracks or previews](spotify.md#full-tracks-or-previews).
+
+### Does Playlister remove ads or unlock paid features?
+
+No. Spotify and YouTube play in their own official players, which behave exactly as they do
+anywhere else: YouTube may show ads, Spotify gives previews without Premium. Playlister doesn't
+block, skip or work around any of that.
+
+### Does it download music?
+
+No. Nothing is downloaded, ripped or converted. Spotify and YouTube stream in their own players,
+Bandcamp streams come from Bandcamp, and local files are your own files, played from your disk.
+
+### Can I use it without Spotify at all?
+
+Yes. Start from scratch on the welcome screen and build playlists from your own files, YouTube and
+Bandcamp. Spotify is just one of the sources.
+
+### What happens when a song disappears from Spotify, or isn't available in my country?
+
+Its Spotify icon is struck through (hover for the reason) and it plays from its other sources. If it
+has none, opening its playlist looks for it on YouTube, and you can find another Spotify version
+with *Find a playable version on Spotify…*. The original link is kept.
+
+### Why YouTube, and not YouTube Music?
+
+YouTube has everything YouTube Music has, plus what it doesn't: live recordings, fan uploads, rare
+and out-of-print records, full-album videos. Any YouTube video can be a track's source. (If you
+want YouTube Music links too, add a `youtube_music` column to `tracks.csv`; they open in YouTube
+Music.)
+
+### Does it work with Apple Music, Tidal, Deezer or SoundCloud?
+
+Not as a player. You can keep their links on tracks (add a column of that name to `tracks.csv`;
+they open on that service), and you can send your playlists to any of them through
+[TuneMyMusic](user-guide.md#moving-playlists-to-another-service-tunemymusic).
+
+### Do changes in Playlister go back to my Spotify playlists?
+
+No. Playlister never changes anything in your Spotify account (when you connect it, it can only see
+what you're playing). To take playlists back to Spotify or elsewhere, use
+[TuneMyMusic](user-guide.md#moving-playlists-to-another-service-tunemymusic). To bring in
+playlists you've added to on Spotify since, [import a newer
+export](user-guide.md#importing-a-newer-spotify-export): it only adds.
+
+### Can I use it on my phone?
+
+It has a phone-friendly layout, but it runs on your computer and only accepts connections from it
+by default. Opening it up to your network has security implications; read
+[Security](data-and-privacy.md#security) first. Spotify's player also tends to give previews on
+phones.
+
+### Where's my data, and who can see it?
+
+In the `data/` folder, as plain CSV files on your computer. There's no account and no server of
+ours. What Playlister sends to Spotify, YouTube, Bandcamp and Apple Music, and when, is listed in
+[What leaves your computer](data-and-privacy.md#what-leaves-your-computer).
+
+### Why is something slow, or "waiting"?
+
+Services sometimes ask apps to slow down. Playlister then waits, says so ("YouTube asked to slow
+down · resumes in 20 s") and carries on by itself. See [When a service says "too many
+requests"](sources-and-playback.md#when-a-service-says-too-many-requests).

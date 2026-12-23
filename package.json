@@ -2,7 +2,7 @@
   "name": "playlister",
   "private": true,
   "version": "0.1.0",
-  "description": "A sleek, CSV-backed playlist manager that links tracks to Spotify, YouTube and local files.",
+  "description": "A playlist manager that extends your streaming services: one playlist, tracks from Spotify, YouTube, Bandcamp and your own files, and you choose where each plays.",
   "type": "module",
   "scripts": {
     "dev": "vite",

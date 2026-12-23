@@ -1,0 +1,126 @@
+# Your data and privacy
+
+Playlister has no account and no server of its own: your library is a handful of files on your
+computer, and the app runs on your computer. This page says where everything is, what it looks
+like, and exactly what Playlister sends to other services.
+
+- [Where everything is stored](#where-everything-is-stored)
+- [The CSV files](#the-csv-files)
+- [Backups](#backups)
+- [What leaves your computer](#what-leaves-your-computer)
+- [Security](#security)
+- [Configuration](#configuration)
+
+## Where everything is stored
+
+Everything lives in `data/` (or wherever `DATA_DIR` points).
+
+| File | What's in it |
+| --- | --- |
+| `tracks.csv` | Every track and its links |
+| `playlists.csv` | Playlists |
+| `playlist_tracks.csv` | Which tracks are in which playlist; row order is playlist order |
+| `folders.csv` | Sidebar folders |
+| `removed.csv` | Tracks you took out of playlists and playlists you deleted (a newer Spotify import asks before bringing them back) |
+| `settings.json` | Local music folder, how the library was set up, the Spotify API key and account sign-in (if added) |
+| `backups/` | Automatic backups (zip), made before any import, restore or start over |
+| `.cache/music-index.json` | The list of audio files in your local music folder (rebuilt in the background) |
+| `.cache/autolink-review.json` | Auto-link matches waiting for review |
+| `.cache/autolink-memory.json` | Remembered search results (30 days) |
+| `.cache/fill-tried.json` | Length and cover lookups that found nothing (not retried) |
+| `.cache/limits.json` | Waits a service asked for that outlast a restart |
+| `.cache/art/` | Local files' covers, one per album folder |
+| `.cache/spotify-pages.json` | Spotify artist/album pages looked up for the clickable names |
+
+A few things live in the browser instead (per browser, not in backups unless noted): the sidebar's
+width and whether it's hidden, open folders, volume, which embedded players are shown, and whether
+Spotify gives full tracks or previews there.
+
+## The CSV files
+
+They're plain CSV, so **hand edits are fine**: the page picks them up when you switch back to its
+tab. Make a backup first if you're doing something big.
+
+| File | Columns |
+| --- | --- |
+| `tracks.csv` | `id, title, artist, album, duration, origin, spotify, spotify_status, local, youtube, bandcamp, art, chosen_cover, unlinked, added_at` |
+| `playlists.csv` | `id, name, description, folder_id, position, created_at, export_name` |
+| `playlist_tracks.csv` | `playlist_id, track_id, added_at` |
+| `folders.csv` | `id, name, parent_id, position, created_at` |
+| `removed.csv` | `kind, playlist_id, track_id, name, removed_at` |
+
+About `tracks.csv`:
+
+- `origin` is how a track got here: `spotify` (the export; title/artist/album locked), `local`,
+  `youtube`, `bandcamp`, `spotify_link` or `manual`.
+- `duration` is in seconds.
+- `local` is relative to your local music folder (`Artist/Album/01 - Song.flac`), so you can move
+  the folder and just update the setting. Absolute, `~/…` and `file://` paths work too.
+- `spotify_status` is blank (not checked yet), `ok`, or why Spotify won't play the link here
+  (`COUNTRY_RESTRICTED`, `NOT_FOUND`, …).
+- `art` is the cover image found for the track (Spotify or Bandcamp); `chosen_cover` is one you
+  picked with *Choose cover…*, which is shown instead.
+- `unlinked` lists links you removed (`youtube:<id> local:<path> …`), which auto-link and quiet
+  linking won't suggest again.
+- Extra columns are kept. A `soundcloud`, `apple_music`, `tidal`, `deezer` or `youtube_music`
+  column gives that platform its own icon and field.
+
+In `playlists.csv`, `export_name` is the playlist's name in the Spotify export (so a newer import
+still finds it after you rename it). Folders and playlists that share a parent are ordered together
+by `position`.
+
+## Backups
+
+**Settings → Download backup** saves a `.zip` with:
+
+- the library: `tracks.csv`, `playlists.csv`, `playlist_tracks.csv`, `folders.csv`, `removed.csv`;
+- `settings.json`: the local music folder, how the library was set up, and the Spotify API key and
+  account sign-in (untick *Include the Spotify API key* before sharing a backup with anyone);
+- unreviewed auto-link matches, remembered search results and the music-folder scan;
+- the page's own layout (sidebar width, open folders, volume).
+
+The cover cache isn't included: it's rebuilt from your files when needed. Restoring a backup (on the
+welcome screen, or **Settings → Restore from backup…**) saves the current library to `backups/`
+first.
+
+## What leaves your computer
+
+Playlister sends nothing anywhere on its own: no analytics, no tracking, no account. It only talks
+to a service when a feature needs it, and only sends what that feature needs:
+
+| Service | When | What's sent |
+| --- | --- | --- |
+| **Spotify** (open.spotify.com) | Playing a Spotify track; checking whether Spotify plays a link, its length and cover; filling in an album; opening an artist or album name | The Spotify track ID |
+| **Spotify Web API** (api.spotify.com, accounts.spotify.com) | Only with your API key: searching Spotify, *Auto-link Spotify*, cover search; with your account connected: *Add what you're playing* | Search words (artist, title, album); your app's key; your account's sign-in |
+| **YouTube** (youtube.com, youtube-nocookie.com) | Playing a YouTube track; searching YouTube (the Find window, quiet linking, *Auto-link YouTube*); looking up a video's length or a pasted link | Search words (artist and title); the video ID |
+| **`yt-dlp`** (if installed) | When YouTube's search page doesn't answer | The same search words, to YouTube |
+| **Bandcamp** | Playing a Bandcamp track; searching Bandcamp; reading a pasted link or a track's page | Search words; the Bandcamp link |
+| **Apple Music** (itunes.apple.com) | Only when you open *Choose cover…* | The artist and album name |
+| **Cover images** | Showing covers | Your browser loads them from Spotify's, Bandcamp's, YouTube's or Apple's image servers, or from a link you pasted |
+
+Your music files, your local file paths, your playlists as a whole and the CSV files are never
+sent anywhere. TuneMyMusic only gets a file if you upload one yourself.
+
+The embedded Spotify and YouTube players are those services' own players, so they follow those
+services' own privacy policies (YouTube's is loaded in its privacy-enhanced "nocookie" mode).
+
+## Security
+
+- The server listens on this computer only (`127.0.0.1`) and has **no authentication**. The folder
+  picker can list any folder your user can read, so don't expose it on a network (`--host`) unless
+  you trust that network.
+- API requests need a custom header that other websites can't send.
+- Audio streaming only serves files your tracks point to, and only audio/video types.
+- The Spotify client secret and account sign-in stay on the server: they're never sent to the page.
+
+## Configuration
+
+Optional defaults go in `.env` (copy `.env.example`). The local music folder set in the app wins
+over `MUSIC_DIR`.
+
+```sh
+MUSIC_DIR=/mnt/media/music   # folder with your Artist/Album folders
+DATA_DIR=data                # where the library lives
+SPOTIFY_CLIENT_ID=…          # optional, for searching Spotify (or set it in Settings)
+SPOTIFY_CLIENT_SECRET=…
+```

@@ -1,0 +1,207 @@
+# Sources and playback
+
+The idea at the heart of Playlister: **a track is the song, not a link.** Each track can have up to
+four *sources* (places it can be played from), and you decide, or let Playlister decide, which one
+plays. That's what lets one playlist hold a Spotify track, a YouTube-only live recording, a
+Bandcamp release and a file from your own collection, and play them one after another.
+
+- [The four sources](#the-four-sources)
+- [How a source is chosen](#how-a-source-is-chosen)
+- [Each service, and its limits](#each-service-and-its-limits)
+- [Giving tracks more sources](#giving-tracks-more-sources)
+- [Auto-link Spotify / YouTube](#auto-link-spotify--youtube)
+- [Removing a link](#removing-a-link)
+- [When a service says "too many requests"](#when-a-service-says-too-many-requests)
+
+## The four sources
+
+| Source | Plays in | Needs |
+| --- | --- | --- |
+| **Spotify** | Spotify's embedded player | A Spotify login in this browser; **Premium** for full tracks (otherwise short previews) |
+| **YouTube** | YouTube's embedded player | Nothing (YouTube may show its ads) |
+| **Bandcamp** | The page itself, streamed from Bandcamp | The artist allowing the track to be streamed |
+| **Local file** | The page itself, streamed from your disk | The file being in your local music folder |
+
+Each row shows its sources as icons in the **Sources** column:
+
+- **colored**: available; click it to **play from that source** (Ctrl/⌘-click opens it on the
+  platform instead). The source a track is playing from pulses in its color.
+- **faded**: missing; click it to add one (it opens a search, or the file picker).
+- **red dashed**: the linked file wasn't found.
+- **struck through**: Spotify has the track but won't play it here (pulled for licensing, not
+  available in your country, removed; hover for the reason). Click it to find a version that does
+  play, paste a link, or open it on Spotify.
+
+You can add more platforms by hand: a `soundcloud`, `apple_music`, `tidal`, `deezer` or
+`youtube_music` column in `tracks.csv` gets its own icon and field (links only; they open on that
+platform).
+
+## How a source is chosen
+
+- A track plays from the first source it has, in the order of the Sources column: **Spotify,
+  YouTube, Bandcamp, local file**. Pressing play again on a paused track resumes from the source it
+  was using.
+- **Fallback:** if a source fails (a pulled Spotify track, a removed video, a missing file), the
+  next one is tried, with a note saying why.
+- **Choosing yourself:** click a colored source icon, or right-click a track → *Play from ▸*.
+- **Spotify only gives previews here?** (No Premium, or not logged in to Spotify in this browser.)
+  Spotify's player doesn't say, but the length it reports does: half a minute or less for a track
+  that's minutes long. Playlister notices, the track carries on from its YouTube, Bandcamp or local
+  version, and from then on those come **before** Spotify; opening a playlist also looks for YouTube
+  versions of tracks that only have Spotify. A track only Spotify has still plays its preview, then
+  the next track starts. A Spotify track that plays in full switches this back. It's remembered per
+  browser, shown in **Settings → Spotify playback**, and can be set there by hand.
+- Playback carries on through the list you started from, and the [queue](user-guide.md#the-queue),
+  whatever service each track plays from. Media keys work.
+
+## Each service, and its limits
+
+### Spotify
+
+- Plays in Spotify's embedded player: **full tracks if you're logged in to Spotify with Premium**
+  in the same browser and the player can see that login; short previews otherwise. See
+  [Spotify](spotify.md#full-tracks-or-previews) for how to get full tracks (Brave, for instance,
+  needs one setting).
+- **Playability** is checked once per link, for the rows you look at (and just before playing an
+  unchecked one), and saved. Tracks Spotify won't play skip it and play from their other sources;
+  the original link is kept, but you can link another version (*Find a playable version on
+  Spotify…*).
+- Its player sits bottom right, hidden by default: **click the cover in the player bar** to show or
+  hide it. It has no volume control here.
+
+### YouTube
+
+- Plays in YouTube's embedded player (bottom right, shown by default; the cover in the player bar
+  hides it, and it keeps playing). Your choice is remembered.
+- YouTube decides whether to show ads, as it does on its own site.
+- Any video works: official uploads, "Topic" channels, live recordings, fan uploads, full-album
+  videos. That's what makes it useful for music YouTube Music doesn't carry.
+
+### Bandcamp
+
+- **Track** links stream directly in the page (only tracks the artist allows to be streamed);
+  **album** links open on Bandcamp instead.
+
+### Local files
+
+- mp3, m4a/aac, flac, wav, ogg/opus, webm and mp4, streamed from your local music folder (set in
+  Settings). Links are stored relative to that folder, so you can move it and just update the
+  setting.
+- **Network shares** work. Scanning a big folder over a share takes a while (about 40 s for 21k
+  files over SMB); it runs in the background and is saved, so a restart within 10 minutes reuses
+  it. Reading a file's tags over a share takes seconds, so lengths come from Spotify where possible.
+
+## Giving tracks more sources
+
+### Local files
+
+- **Auto-link local files…** (a playlist's ⋯ or the *All tracks* ⋯) proposes a file for every track
+  with one clear match: the title is in the file name, the artist or album is in its folder or
+  name, and no other file fits as well. Remixes, live and cover versions are never auto-linked. You
+  review the list before anything is saved.
+- Its **Unsure** tab lists the rest that have candidates, with the likeliest file preselected and
+  the others in a dropdown, so they can be linked in one go too. *Folder match* ones (a file in the
+  artist's or album's folder) start ticked; *title only* ones don't.
+- For anything else, click a track's faded drive icon. The file picker opens in the best-matching
+  `Artist/Album` folder with likely files on top; its search box covers the whole music folder.
+
+### Find it on YouTube, Bandcamp or Spotify, in the page
+
+The *Find* button next to a track's link, a track's faded YouTube/Bandcamp icon, or ⋯ → *Find on
+YouTube…* / *Find on Bandcamp…* / *Find on Spotify…* opens a search window: each result's title,
+channel or artist/album, length and cover, a preview player, and the best match for the track
+preselected. *Use this video* / *Use this track* links it. (Spotify needs the [API
+key](spotify.md#the-spotify-api-key).)
+
+### Quietly, when you open a playlist
+
+Opening a playlist looks after its tracks with **nothing to play** (including ones whose only link
+is a Spotify one that Spotify won't play here, or, when Spotify only gives previews, any track only
+Spotify has):
+
+1. **Another copy of the same song in your library** is checked first, and its links are used:
+   another playlist may have the album version, or a copy you added from YouTube, Bandcamp or a file.
+2. The rest are **searched on YouTube** in the background, and **clear** matches are linked straight
+   away: no prompts, nothing to review, just a one-line note under the source pills.
+
+Each track is only searched once; its unsure matches wait for *Auto-link YouTube…*, which reuses
+them.
+
+**"The same song" is strict**, so a studio link never lands on a live recording: the same title,
+lengths that agree (or the same album when a length is missing), not a live album unless both are
+from it, and the same artist, or a different credit (the band vs the composer) on the same album
+with the same length. Only empty sources are filled; a Spotify link is only swapped when Spotify
+won't play it here and the other copy's does; and a link you removed from a track isn't brought
+back.
+
+### Copies of the same track share their links
+
+Tracks with an **identical link** (the same Spotify track, YouTube video, Bandcamp track or file)
+and titles that agree are the same track, so each fills the other's empty sources, length, album
+and cover, in the background, whether or not it plays already. (The titles have to agree so that one
+full-album video linked to several songs doesn't make them "the same".)
+
+## Auto-link Spotify / YouTube
+
+A playlist's ⋯ (or a selection's menu, or the *All tracks* ⋯) → **Auto-link Spotify…** /
+**Auto-link YouTube…** searches that service in the background for every track without a link there
+(Spotify: also every track whose link Spotify won't play here). A chip shows the progress; you can
+keep working.
+
+When it's done, **Review** shows:
+
+- **Clear** matches, ticked;
+- **Very close** ones (the title's words in the same order, the artist nearly the same, allowing for
+  spelling and word order, and the same length within a few seconds), ticked;
+- **Unsure** ones, with alternatives to choose from, unticked;
+- each with a cover or thumbnail you can preview.
+
+Click a row to tick it, **Shift-click** to tick or untick everything since the last row you clicked,
+use *Invert* or *Only …* to pick by kind, or Ctrl/⌘+A for all. **Nothing is saved until you link
+it.** A track whose other copy in your library already has the link gets that as a clear match
+("another copy in your library"), without searching.
+
+What counts as clear:
+
+- **Spotify:** the same title and artist, the same version (not a live, remix or cover one) and,
+  when the length is known, the same length. Proposed versions are checked to actually play here.
+  Needs the [Spotify API key](spotify.md#the-spotify-api-key); Playlister asks for it the first
+  time.
+- **YouTube:** credited to the artist, an official upload (an "Artist - Topic" channel, "Artist -
+  Title", or the artist's own channel), not a live, cover or remix version, and (when known) the
+  same length. A matching length also lifts a video in the ranking; a very different one sinks it.
+  No key needed: it uses YouTube's public search page, falling back to `yt-dlp` if that's
+  installed. About a second per track.
+
+Good to know:
+
+- **Searches are remembered** for 30 days, per service and per track (until the track's
+  title/artist/album change). Auto-linking the same tracks again asks first: *Review them* if matches
+  are still waiting, or *Use previous results* (instant) / *Search again* if they were searched
+  before.
+- **Closing the chip (✕) only hides it**: the matches stay (⋯ → *Review … matches*), and they
+  survive a restart. *Discard* in the review window drops them.
+- One search runs at a time.
+
+## Removing a link
+
+Right-click a source icon → *Remove … link* (or *Unlink local file*), or right-click tracks →
+*Remove link ▸* for several at once (with Undo). This works for the Spotify link of a track imported
+from Spotify too.
+
+Removed links are remembered: auto-link never suggests them again, and once you've removed a track's
+YouTube link, quiet linking leaves that track alone. Adding the same link back yourself forgets that.
+
+## When a service says "too many requests"
+
+Spotify, YouTube and Bandcamp all ask apps to slow down now and then. Playlister keeps one record of
+when each service asked to wait, and everything that talks to that service waits until it's allowed
+again instead of asking over and over (which only makes the wait longer):
+
+- auto-link, quiet linking and the background length/cover fill **pause and carry on by
+  themselves**; the progress chip says so ("YouTube asked to slow down · resumes in 20 s");
+- a search you're waiting on waits up to 30 seconds; longer waits say how long;
+- anything you're waiting on that takes more than a few seconds shows a "Still working…" note with
+  the reason.
+
+Spotify can ask for a wait of up to a day; see [Spotify's rate limits](spotify.md#rate-limits).
