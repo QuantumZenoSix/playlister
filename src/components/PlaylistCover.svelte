@@ -4,15 +4,16 @@
   import { coverSrc } from '../lib/covers.js';
 
   /**
-   * A playlist's icon: a 2×2 grid of the first 4 different album covers in it, one cover if it has
-   * fewer, or the generated gradient if it has none yet.
+   * A playlist's icon: a 2×2 grid of covers from its first 4 different albums (other images fill
+   * in when it has fewer albums), one cover if it has fewer than 4 images, or the generated
+   * gradient if it has none yet. An image that doesn't load is replaced by the next one.
    */
   let { id, name = '', size = 'xs' } = $props();
   const PX = { xs: 32, sm: 52, lg: 200 };
   let failed = $state([]);
 
   const all = $derived((store.listCovers.get(id) ?? []).filter((c) => !failed.includes(c)));
-  const shown = $derived(all.length >= 4 ? all.slice(0, 4) : all.slice(0, 1));
+  const shown = $derived(all.length >= 4 ? all.slice(0, 4) : all.slice(0, 1)); // best first
   const px = $derived(shown.length === 4 ? PX[size] / 2 : PX[size]);
   const images = $derived(shown.map((url) => ({ url, ...coverSrc(url, px) })));
 </script>

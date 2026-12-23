@@ -79,7 +79,7 @@ class Store {
   listById = $derived(new Map(this.lists.map((l) => [l.id, l])));
 
   folderById = $derived(new Map(this.folders.map((f) => [f.id, f])));
-  /** Each playlist's first 4 different covers (its mosaic icon). */
+  /** Each playlist's mosaic covers: one per album first, in playlist order (with spares). */
   listCovers = $derived(new Map(this.lists.map((l) => [l.id, playlistCovers(l.ids, this.byId)])));
   tree = $derived(buildTree(this.folders, this.lists));
   /** Every playlist in sidebar order, with its folder path. */
