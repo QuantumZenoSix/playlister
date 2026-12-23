@@ -198,6 +198,7 @@
                       <b>{basename(l.local)}</b>
                       <small>{dirname(l.local) || '(top folder)'}</small>
                     </span>
+                    {#if l.copied}<span class="kind close here" title="Already copied to this computer: it plays straight away">On this computer</span>{/if}
                   </div>
                 </li>
               {/each}

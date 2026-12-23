@@ -1765,6 +1765,9 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, spotif
       if (quiet) quiet.cancel = true;
       if (fill) fill.cancel = true;
       const backup = current ? await saveBackup('before-start-over') : null;
+      // Local copies (a network music folder): kept for the new library if asked (as spares until a
+      // track links their file again; local auto-link prefers them), else those no track links go.
+      if (input.keepCopies === true) await copies.keepAsSpares();
       await db.replace(next);
       // Matches and search results belonged to the old library.
       job = null;
@@ -2226,6 +2229,7 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, spotif
       }
       if (input.paused !== undefined) copies.setPaused(Boolean(input.paused));
       if (input.remove === true) await copies.removeAll();
+      if (input.removeSpares === true) await copies.removeSpares();
       await syncCopies();
       return this.localCopies();
     },
@@ -2488,7 +2492,12 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, spotif
         if (r.local && (await files.localStatus(musicDir, r.local)) === 'ok') continue;
         rows.push(r);
       }
-      const result = await files.autoLink(musicDir, rows);
+      await copies.ready;
+      const result = await files.autoLink(musicDir, rows, { prefer: (rel) => copies.has(rel) });
+      // Files already on this computer first (kept through a Start over).
+      const copiedFirst = (a, b) => Number(Boolean(b.copied ?? b.candidates?.[0]?.copied)) - Number(Boolean(a.copied ?? a.candidates?.[0]?.copied));
+      result.links.sort(copiedFirst);
+      result.unsure.sort(copiedFirst);
       const byId = new Map(rows.map((r) => [r.id, r]));
       // Never suggest a file the user unlinked from that track.
       result.links = result.links.filter((l) => !isUnlinked(byId.get(l.id), 'local', l.local));

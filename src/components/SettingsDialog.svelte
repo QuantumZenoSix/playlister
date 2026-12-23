@@ -343,7 +343,14 @@
         {/if}
       </p>
     {/if}
-    <div class="copy-tools">
+    {#if v.spares}
+    <p class="note">
+      {fmtCount(v.spares)} {v.spares === 1 ? 'copy' : 'copies'} ({gb(v.sparesBytes)}) kept from before you started over, not linked to a track
+      yet: auto-linking local files uses them first.
+      <button type="button" class="linklike" onclick={() => copies.set({ removeSpares: true })}>Remove them</button>
+    </p>
+  {/if}
+  <div class="copy-tools">
       <label class="mode">
         Copies on this computer
         <select class="input" value={v.mode} onchange={(e) => copies.set({ mode: e.currentTarget.value })}>

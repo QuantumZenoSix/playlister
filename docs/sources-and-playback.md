@@ -111,7 +111,8 @@ platform).
   from the share, copying waits, and that track is saved as it streams. A copy is checked against
   the share now and then, and copied again if the file there changed. The sidebar shows the
   progress; **Settings → Local music folder** shows the details and lets you pause, remove the copies,
-  or set copies to *Always* or *Off*.
+  or set copies to *Always* or *Off*. *Start over* can keep them for the new library (local auto-link
+  then uses them first).
 
 ## Giving tracks more sources
 

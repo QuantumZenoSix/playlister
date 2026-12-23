@@ -7,6 +7,7 @@
   import { player } from '../lib/player.svelte.js';
   import { toast } from '../lib/toast.svelte.js';
   import { fmtCount } from '../lib/util.js';
+  import { copies, gb } from '../lib/copies.svelte.js';
   import { chooseSpotifyExport, downloadBackup } from '../lib/actions.js';
 
   const PHRASE = 'start over';
@@ -15,6 +16,10 @@
   let mode = $state('spotify');
   let picked = $state.raw(null); // { file, summary }
   let keepLinks = $state(false);
+  let keepCopies = $state(true); // the local files already copied to this computer (a network music folder)
+  // Copies on this computer (linked now, or kept from an earlier Start over).
+  const copied = $derived(copies.view ? copies.view.copied + (copies.view.spares ?? 0) : 0);
+  const copiedBytes = $derived(copies.view ? copies.view.bytesCopied + (copies.view.sparesBytes ?? 0) : 0);
   let typed = $state('');
   let backedUp = $state(false);
   let busy = $state(false);
@@ -32,6 +37,8 @@
       mode = 'spotify';
       picked = null;
       keepLinks = false;
+      keepCopies = true;
+      copies.refresh();
       typed = '';
       backedUp = false;
       busy = false;
@@ -61,7 +68,9 @@
     error = '';
     try {
       const r = await store.setup(
-        mode === 'spotify' ? { source: 'spotify', file: picked.file, keepLinks, reset: true } : { source: 'empty', reset: true },
+        mode === 'spotify'
+          ? { source: 'spotify', file: picked.file, keepLinks, keepCopies: keepCopies && copied > 0, reset: true }
+          : { source: 'empty', keepCopies: keepCopies && copied > 0, reset: true },
       );
       player.close();
       location.hash = '#/';
@@ -137,6 +146,16 @@
             <span class="text"><b>An empty library</b><small>Build playlists from scratch</small></span>
           </label>
         </div>
+        {#if copied}
+          <label class="keep copies">
+            <input type="checkbox" bind:checked={keepCopies} />
+            <span>
+              Keep the {fmtCount(copied)} local {copied === 1 ? 'file' : 'files'} already copied to this computer ({gb(copiedBytes)}):
+              when you auto-link local files in the new library, these are used first, and play straight away, without copying
+              them from the share again
+            </span>
+          </label>
+        {/if}
 
         <h3><span class="num">3</span>Confirm</h3>
         <div class="step">
@@ -282,6 +301,17 @@
     color: var(--text-3);
     font-size: 12px;
     line-height: 1.5;
+  }
+  /* For either choice: keep the copies of local files made on this computer. */
+  .keep.copies {
+    align-items: flex-start;
+    margin: 12px 0 4px 30px;
+    padding: 10px 12px;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+  }
+  .keep.copies input {
+    margin-top: 2px;
   }
   .keep {
     display: flex;

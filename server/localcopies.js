@@ -9,6 +9,10 @@
  * isn't read twice. A copy is checked against the share now and then when it's played, and copied
  * again if the file changed. Copies aren't in backups: they're made again from the share.
  *
+ * Copies can be kept through a Start over ("spare": kept although no track links to them yet);
+ * when a track links one of those files again, its copy is used as it is (and local auto-link
+ * prefers them: they were linked before).
+ *
  * Only one copier works on a data folder at a time (a lock file, refreshed while it works), each
  * writes its own temporary files, and a copy only counts if it hasn't changed since it was
  * recorded: two Playlisters on one data folder, or a dev-server reload, can't spoil a copy.
@@ -162,8 +166,13 @@ export function createLocalCopies({ dir, onCopied = () => {}, busy = () => false
     state.on = on;
     state.share = share;
     state.wanted = wanted;
-    for (const key of Object.keys(index)) {
-      if (!wanted.has(key)) {
+    for (const [key, e] of Object.entries(index)) {
+      if (wanted.has(key)) {
+        if (e.spare) {
+          delete e.spare; // linked again: an ordinary copy now
+          save();
+        }
+      } else if (!e.spare) {
         delete index[key];
         await fsp.rm(copyPath(key), { force: true }).catch(() => {});
         save();
@@ -407,6 +416,23 @@ export function createLocalCopies({ dir, onCopied = () => {}, busy = () => false
     await unlock().catch(() => {});
   }
 
+  /** Start over, keeping the copies: they stay (as spares) until a track links their file again. */
+  async function keepAsSpares() {
+    await ready;
+    for (const e of Object.values(index)) e.spare = true;
+    await writeAtomic(indexFile, JSON.stringify({ files: index })).catch(() => {});
+  }
+
+  /** Removes the copies no track links to (kept through a Start over). */
+  async function removeSpares() {
+    for (const [key, e] of Object.entries(index)) {
+      if (!e.spare) continue;
+      delete index[key];
+      await fsp.rm(copyPath(key), { force: true }).catch(() => {});
+    }
+    save();
+  }
+
   function setPaused(paused) {
     state.paused = paused;
     if (!paused) work();
@@ -438,6 +464,7 @@ export function createLocalCopies({ dir, onCopied = () => {}, busy = () => false
       }
     }
     if (state.current) bytesCopied += state.current.done;
+    const spare = Object.values(index).filter((e) => e.spare);
     const left = bytes - bytesCopied;
     const status = !state.on
       ? 'off'
@@ -465,8 +492,10 @@ export function createLocalCopies({ dir, onCopied = () => {}, busy = () => false
       speed: Math.round(state.speed),
       eta: state.speed > 0 && status === 'copying' ? Math.round(left / state.speed) : null,
       error: state.error,
+      spares: spare.length, // kept through a Start over, not linked again yet
+      sparesBytes: spare.reduce((n, e) => n + e.size, 0),
     };
   }
 
-  return { ready, sync, prioritize, playable, has, streaming, verify, setPaused, removeAll, stop, view, copyPath };
+  return { ready, sync, prioritize, playable, has, streaming, verify, setPaused, removeAll, keepAsSpares, removeSpares, stop, view, copyPath };
 }

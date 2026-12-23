@@ -114,7 +114,8 @@ link, a Spotify search for them).
   that album added later get it too.
 - A playlist's icon (sidebar and header) is a 2×2 grid of the covers of the first 4 different albums
   in it, in playlist order; with fewer than 4 different images, its first cover; with none yet, a
-  generated gradient.
+  generated gradient. In the playlist header, **click a cover to play that album**: its first track
+  in the playlist (or its first that can play), and the playlist carries on from there.
 
 ## Lengths
 
@@ -176,7 +177,10 @@ A backup is saved before anything changes.
   computer, you're told so; choose it in Settings and your local links work again.
 - **Settings → Start over…** erases the library and sets it up again from a new Spotify export or
   empty. You can download a backup first, and choose to keep local-file and YouTube links for
-  tracks that are also in the new export.
+  tracks that are also in the new export. If your music folder is on a network share, you can also
+  keep the local files already copied to this computer: when you then auto-link local files, those
+  are used first (marked *On this computer*) and play straight away, without being copied again.
+  Settings → Local music folder shows how many are still waiting to be linked, and can remove them.
 - Before any restore, import or start over, the current library is saved automatically to
   `data/backups/`.
 

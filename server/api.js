@@ -7,7 +7,7 @@
  *   POST   /api/tracks/cover                 { changes: [{ id, url }] }: the cover you chose ('' = automatic)
  *   POST   /api/tracks/youtube-check         { id }: ask YouTube now whether its video may play here → { status }
  *   GET    /api/local-copies                 copies of local files on this computer (network music folders): progress
- *   POST   /api/local-copies                 { mode?: auto|always|off, paused?, remove? }
+ *   POST   /api/local-copies                 { mode?: auto|always|off, paused?, remove?, removeSpares? }
  *   POST   /api/local-copies/prioritize      { trackIds, priority }: copy these first (playing, coming up, on screen)
  *   GET    /api/art/:key                     a local album folder's cover art (folder image or embedded; cached)
  *   GET    /api/go/spotify/(artist|album)/:id  redirects to the track's artist/album page on Spotify (or a search)

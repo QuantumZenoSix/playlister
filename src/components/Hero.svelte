@@ -12,6 +12,8 @@
   import { openAddMenu, openLibraryMenu, openPlaylistMenu, saveName } from '../lib/actions.js';
   import { ui } from '../lib/ui.svelte.js';
   import { quiet } from '../lib/quiet.svelte.js';
+  import { albumOf } from '../lib/covers.js';
+  import { toast } from '../lib/toast.svelte.js';
   import { copies } from '../lib/copies.svelte.js';
   import { spotifyNow } from '../lib/spotifynow.svelte.js';
 
@@ -51,6 +53,28 @@
     copiesAsked = list.id;
     untrack(() => copies.prioritize(list.ids.map((id) => store.byId.get(id)), 1));
   });
+  // The covers in the header: each plays the first track of its album in this playlist (or the
+  // album's first that can play), and the playlist carries on from there.
+  const firstOfAlbum = (url) => {
+    const tracks = store.baseTracks;
+    const t = tracks.find((x) => x.cover === url);
+    if (!t) return -1;
+    const key = albumOf(t);
+    return key ? tracks.findIndex((x) => albumOf(x) === key) : tracks.indexOf(t);
+  };
+  function playCover(url) {
+    const tracks = store.baseTracks;
+    const first = firstOfAlbum(url);
+    if (first < 0) return;
+    const key = albumOf(tracks[first]);
+    const at = tracks.findIndex((x, i) => i >= first && (key ? albumOf(x) === key : i === first) && isPlayable(x));
+    if (at < 0) return toast(`Nothing to play for “${tracks[first].album || tracks[first].title}” yet: add a local file or a link`, 'error');
+    player.play(tracks[at], tracks, { index: at, label: store.currentList.name, playlistId: store.currentList.id });
+  }
+  function coverTip(url) {
+    const t = store.baseTracks[firstOfAlbum(url)];
+    return t ? `Play ${t.album ? `“${t.album}”` : 'this'} from “${t.title}”` : '';
+  }
   const q = $derived(quiet.progress?.playlistId === store.currentList?.id ? quiet.progress : null);
   let hidden = $state(null); // a finished run's note fades after a while
   $effect(() => {
@@ -88,7 +112,7 @@
 >
   <div class="top">
     {#if view.kind === 'playlist'}
-      <PlaylistCover id={store.currentList?.id} name={store.viewTitle} size="lg" />
+      <PlaylistCover id={store.currentList?.id} name={store.viewTitle} size="lg" onpick={store.currentList ? playCover : null} tip={coverTip} />
     {:else}
       <Cover size="lg" h={store.viewHue} icon="library" />
     {/if}

@@ -31,7 +31,7 @@ const EDITION_SUFFIX = /\s+-\s+[^-]*\b(deluxe|remaster(ed)?|edition|expanded|ann
 const plain = (s) => s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
 
 /** Which album a track is from (its main artist + album name), or null when it has no album. */
-function albumOf(t) {
+export function albumOf(t) {
   const raw = String(t.album ?? '').trim();
   // (An album called "+" or "…" is still an album.)
   const album = plain(raw.replace(EDITION, '').replace(EDITION_SUFFIX, '')) || raw.toLowerCase();

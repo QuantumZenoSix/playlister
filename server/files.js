@@ -314,12 +314,16 @@ export async function suggestFiles(dir, track) {
  * Proposes a file for each track — but only when there's one clear winner whose folder (or file
  * name) also matches the artist or album. Everything else is left for a human.
  */
-export async function autoLink(dir, tracks) {
+/**
+ * `prefer(rel)`: files to prefer (already copied to this computer, kept through a Start over: they
+ * were linked before). Among a track's likely files, one of those wins, and they come first.
+ */
+export async function autoLink(dir, tracks, { prefer = () => false } = {}) {
   const idx = await fileIndex(dir);
   const links = [];
   const unsure = [];
   let none = 0;
-  const view = (s) => ({ local: s.f.rel, by: reasons(s) });
+  const view = (s) => (prefer(s.f.rel) ? { local: s.f.rel, by: [...reasons(s), 'already on this computer'], copied: true } : { local: s.f.rel, by: reasons(s) });
   for (const t of tracks) {
     const all = ranked(idx, t);
     if (!all.length) {
@@ -327,6 +331,12 @@ export async function autoLink(dir, tracks) {
       continue;
     }
     const good = all.filter((s) => (s.artistHit || s.albumHit) && !s.variant);
+    // One likely file is already on this computer (it was linked before): that's the one.
+    const kept = good.filter((s) => prefer(s.f.rel));
+    if (kept.length === 1 && kept[0].score >= good[0].score - 2) {
+      links.push({ id: t.id, ...view(kept[0]) });
+      continue;
+    }
     const [best, second] = good;
     const clear =
       best &&
@@ -342,7 +352,9 @@ export async function autoLink(dir, tracks) {
     // Not clear: offer the likeliest files, best first. "close" = a file in a matching artist/album
     // folder; "weak" = only the title matches (or only a remix/live version does).
     const rest = all.filter((s) => !good.includes(s));
-    unsure.push({ id: t.id, kind: good.length ? 'close' : 'weak', candidates: [...good, ...rest].slice(0, 5).map(view) });
+    const likely = [...good, ...rest];
+    const first = [...likely.filter((s) => prefer(s.f.rel)), ...likely.filter((s) => !prefer(s.f.rel))]; // (copied ones first)
+    unsure.push({ id: t.id, kind: good.length ? 'close' : 'weak', candidates: first.slice(0, 5).map(view) });
   }
   return { links, unsure, none, files: idx.files.length };
 }

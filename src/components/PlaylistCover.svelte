@@ -1,5 +1,6 @@
 <script>
   import Cover from './Cover.svelte';
+  import Icon from './Icon.svelte';
   import { store } from '../lib/store.svelte.js';
   import { coverSrc } from '../lib/covers.js';
 
@@ -8,7 +9,8 @@
    * in when it has fewer albums), one cover if it has fewer than 4 images, or the generated
    * gradient if it has none yet. An image that doesn't load is replaced by the next one.
    */
-  let { id, name = '', size = 'xs' } = $props();
+  // onpick(url): a cover was clicked (the playlist header plays its album); tip(url): its tooltip.
+  let { id, name = '', size = 'xs', onpick = null, tip = null } = $props();
   const PX = { xs: 32, sm: 52, lg: 200 };
   let failed = $state([]);
 
@@ -19,22 +21,33 @@
 </script>
 
 {#if shown.length}
-  <div class={['mosaic', size, { grid: shown.length === 4 }]} aria-hidden="true">
+  <div class={['mosaic', size, { grid: shown.length === 4 }]} aria-hidden={onpick ? undefined : 'true'}>
     {#each images as img (img.url)}
-      <img
-        src={img.src}
-        srcset={img.srcset}
-        alt=""
-        loading="lazy"
-        decoding="async"
-        referrerpolicy="no-referrer"
-        onerror={() => (failed = [...failed, img.url])}
-      />
+      {#if onpick}
+        <button type="button" class="tile" title={tip?.(img.url)} aria-label={tip?.(img.url)} onclick={() => onpick(img.url)}>
+          {@render image(img)}
+          <span class="play"><Icon name="play" /></span>
+        </button>
+      {:else}
+        {@render image(img)}
+      {/if}
     {/each}
   </div>
 {:else}
   <Cover {name} {size} />
 {/if}
+
+{#snippet image(img)}
+  <img
+    src={img.src}
+    srcset={img.srcset}
+    alt=""
+    loading="lazy"
+    decoding="async"
+    referrerpolicy="no-referrer"
+    onerror={() => (failed = [...failed, img.url])}
+  />
+{/snippet}
 
 <style>
   .mosaic {
@@ -47,6 +60,54 @@
   .mosaic.grid {
     grid-template-columns: 1fr 1fr;
     grid-template-rows: 1fr 1fr;
+  }
+  /* In the playlist header, each cover plays its album. */
+  .tile {
+    position: relative;
+    display: block;
+    min-width: 0;
+    min-height: 0;
+    padding: 0;
+    overflow: hidden;
+  }
+  .tile img {
+    transition:
+      transform 0.25s,
+      filter 0.2s;
+  }
+  .tile:hover img,
+  .tile:focus-visible img {
+    filter: brightness(0.7);
+    transform: scale(1.04);
+  }
+  .play {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    display: grid;
+    place-items: center;
+    width: 44px;
+    height: 44px;
+    border-radius: 50%;
+    background: var(--accent);
+    color: #fff;
+    font-size: 18px;
+    box-shadow: 0 8px 24px -6px rgb(0 0 0 / 0.7);
+    opacity: 0;
+    transform: translate(-50%, -40%) scale(0.9);
+    transition:
+      opacity 0.15s,
+      transform 0.2s;
+  }
+  .grid .play {
+    width: 36px;
+    height: 36px;
+    font-size: 15px;
+  }
+  .tile:hover .play,
+  .tile:focus-visible .play {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(1);
   }
   img {
     width: 100%;
