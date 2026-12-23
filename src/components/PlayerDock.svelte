@@ -25,7 +25,12 @@
         <Icon name="external" />
       </a>
     {/if}
-    <button class="icon-btn xs" title="Hide the player (keeps playing)" aria-label="Hide the player" onclick={() => (player.dockHidden = true)}>
+    <button
+      class="icon-btn xs"
+      title="Hide the player (keeps playing; the cover in the player bar brings it back)"
+      aria-label="Hide the player"
+      onclick={() => player.toggleDock(false)}
+    >
       <Icon name="chevron-down" />
     </button>
   </div>
@@ -49,8 +54,10 @@
       transform 0.28s cubic-bezier(0.2, 0.8, 0.2, 1),
       opacity 0.2s;
   }
+  /* Tucked away in place (not moved off screen: browsers slow down off-screen embedded players,
+     which would make the progress bar and track ends lag). */
   .dock.away {
-    transform: translateX(calc(100% + 40px));
+    transform: translateY(12px) scale(0.97);
     opacity: 0;
     pointer-events: none;
   }

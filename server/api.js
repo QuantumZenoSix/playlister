@@ -57,6 +57,7 @@
  *                                             cursor from /api/library → { cursor, busy, fill, changes | reset }
  *   GET    /api/autolink/remembered?source=  → { ids } of tracks whose earlier search results auto-link reuses
  *   GET    /api/bandcamp/search?q=&title=&artist=&album=   results for the in-page search window
+ *   GET    /api/spotify/search?q=&title=&artist=&album=    same, on Spotify (needs the Spotify API key)
  *   GET    /api/jobs/current                 progress of that job
  *   POST   /api/jobs/current/cancel
  *
@@ -136,6 +137,9 @@ export function createApi(options) {
     ['GET', 'autolink/quiet', () => ({ quiet: library.quietLink() })],
     ['GET', 'changes', ({ q }) => library.changes(q.get('since'))],
     ['GET', 'autolink/remembered', ({ q }) => library.rememberedIds(q.get('source'))],
+    ['GET', 'spotify/search', ({ q }) =>
+      library.spotifySearch({ q: q.get('q'), title: q.get('title'), artist: q.get('artist'), album: q.get('album') }),
+    ],
     ['GET', 'bandcamp/search', ({ q }) =>
       library.bandcampSearch({ q: q.get('q'), title: q.get('title'), artist: q.get('artist'), album: q.get('album') }),
     ],

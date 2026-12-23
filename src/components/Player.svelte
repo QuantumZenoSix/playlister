@@ -20,7 +20,23 @@
 <footer class={['player', { show: player.currentId }]} aria-label="Player">
   {#if track}
     <div class="np">
-      {#if track.cover}<TrackArt {track} size={52} />{:else}<Cover name={track.album || track.title} size="sm" />{/if}
+      {#if docked && via}
+        <!-- The cover shows/hides Spotify's (or YouTube's) own player, bottom right. -->
+        <button
+          class={['cover-btn', { open: !player.dockHidden }]}
+          title={player.dockHidden ? `Show ${via.label}’s player` : `Hide ${via.label}’s player`}
+          aria-label={player.dockHidden ? `Show ${via.label}’s player` : `Hide ${via.label}’s player`}
+          aria-pressed={!player.dockHidden}
+          onclick={() => player.toggleDock()}
+        >
+          {#if track.cover}<TrackArt {track} size={52} />{:else}<Cover name={track.album || track.title} size="sm" />{/if}
+          <span class="peek"><Icon name={player.dockHidden ? 'up' : 'down'} /></span>
+        </button>
+      {:else if track.cover}
+        <TrackArt {track} size={52} />
+      {:else}
+        <Cover name={track.album || track.title} size="sm" />
+      {/if}
       <div class="np-text">
         <div class="np-title">{track.title}</div>
         <div class="np-artist">{track.artist || 'Unknown artist'}</div>
@@ -28,9 +44,6 @@
           <div class={['via', { loading: player.loading }]} style:--c={via.color}>
             <Icon name={via.icon} />
             <span>{player.loading ? `Loading from ${via.label}…` : `via ${via.label}`}</span>
-            {#if docked && player.dockHidden}
-              <button class="reveal" onclick={() => (player.dockHidden = false)}>show player</button>
-            {/if}
           </div>
         {/if}
       </div>
@@ -201,12 +214,34 @@
       opacity: 0.45;
     }
   }
-  .reveal {
-    color: var(--accent-2);
-    font-size: 11px;
+  .cover-btn {
+    position: relative;
+    flex: none;
+    display: grid;
+    border-radius: 10px;
   }
-  .reveal:hover {
-    text-decoration: underline;
+  .cover-btn:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+  .cover-btn.open {
+    box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 70%, transparent);
+  }
+  .peek {
+    position: absolute;
+    inset: 0;
+    display: grid;
+    place-items: center;
+    border-radius: inherit;
+    background: rgb(0 0 0 / 0.5);
+    color: #fff;
+    font-size: 20px;
+    opacity: 0;
+    transition: opacity 0.12s;
+  }
+  .cover-btn:hover .peek,
+  .cover-btn:focus-visible .peek {
+    opacity: 1;
   }
   .range:disabled {
     opacity: 0.35;

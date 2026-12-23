@@ -5,12 +5,16 @@
   import { ui } from '../lib/ui.svelte.js';
   import { store } from '../lib/store.svelte.js';
   import { toast } from '../lib/toast.svelte.js';
+  import { connectSpotifyAccount } from '../lib/actions.js';
 
   /**
-   * Asks for a Spotify API key the first time it's needed (Spotify auto-link), with the steps to get
-   * one, then carries on with what was asked for (ui.spotifyConnect.then).
+   * Setting up Spotify, in two steps, each only when it's needed:
+   *   key      your free Spotify API key (search, auto-link), with the steps to get one;
+   *   account  your Spotify account (adding what you're playing), via Spotify's sign-in page.
+   * ui.spotifyConnect = { need: 'key' | 'account', then? }: `then` runs once what was needed is there.
    */
   let dialog = $state();
+  let step = $state('key');
   let idInput = $state();
   let clientId = $state('');
   let clientSecret = $state('');
@@ -27,8 +31,9 @@
       clientSecret = '';
       error = '';
       saving = false;
+      step = store.info.spotifyApi?.configured ? 'account' : 'key';
       if (!dialog.open) dialog.showModal();
-      idInput?.focus();
+      if (step === 'key') idInput?.focus();
     });
   });
 
@@ -45,10 +50,24 @@
     error = '';
     try {
       await store.saveSettings({ spotifyApi: { clientId: clientId.trim(), clientSecret: clientSecret.trim() } });
-      const then = ui.spotifyConnect?.then;
-      close();
-      toast('Connected: Spotify accepted the key');
-      then?.();
+      toast('Spotify accepted the key');
+      const { need, then } = ui.spotifyConnect ?? {};
+      if (need === 'key' && then) {
+        close();
+        then();
+      } else step = 'account'; // the next (optional) step: your account
+    } catch (err) {
+      error = err.message;
+    } finally {
+      saving = false;
+    }
+  }
+
+  async function connectAccount() {
+    saving = true;
+    error = '';
+    try {
+      await connectSpotifyAccount(); // off to Spotify's sign-in page; it sends you back here
     } catch (err) {
       error = err.message;
     } finally {
@@ -58,68 +77,113 @@
 </script>
 
 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
-<dialog bind:this={dialog} class="connect" aria-label="Connect Spotify" onclose={close} onclick={(e) => e.target === dialog && close()}>
+<dialog bind:this={dialog} class="connect" aria-label="Set up Spotify" onclose={close} onclick={(e) => e.target === dialog && close()}>
   {#if ui.spotifyConnect}
-    <form onsubmit={submit} novalidate>
-      <header>
-        <span class="logo"><Icon name="spotify" /></span>
-        <div>
-          <h2>Connect Spotify</h2>
-          <p>
-            To search Spotify’s catalog, Playlister needs a free Spotify API key: a <b>Client ID</b> and <b>Client secret</b>. Getting one
-            takes a couple of minutes, and you only do it once.
+    {#if step === 'key'}
+      <form onsubmit={submit} novalidate>
+        <header>
+          <span class="logo"><Icon name="spotify" /></span>
+          <div>
+            <h2>Set up Spotify <small>optional</small></h2>
+            <p>
+              A free Spotify API key (a <b>Client ID</b> and <b>Client secret</b> from your own Spotify app) lets Playlister:
+            </p>
+            <ul class="perks">
+              <li><b>Search Spotify</b> without leaving the page: find a track’s Spotify version, or add tracks</li>
+              <li><b>Auto-link Spotify</b> for a whole playlist or your library at once (you review the matches)</li>
+              <li><b>Add what you’re playing</b> on Spotify to a playlist in one click (after connecting your account, next)</li>
+            </ul>
+            <p class="small">Getting one takes a couple of minutes, once. Everything else works without it.</p>
+          </div>
+          <button type="button" class="icon-btn" aria-label="Close" onclick={close}><Icon name="x" /></button>
+        </header>
+
+        <div class="body">
+          <SpotifySteps action="Save key" />
+
+          <div class="pair">
+            <label>
+              <span>Client ID</span>
+              <input
+                class="input mono"
+                bind:this={idInput}
+                bind:value={clientId}
+                placeholder="e.g. 3f9c2a…"
+                aria-label="Spotify Client ID"
+                autocomplete="off"
+                spellcheck="false"
+              />
+            </label>
+            <label>
+              <span>Client secret</span>
+              <input
+                class="input mono"
+                type="password"
+                bind:value={clientSecret}
+                placeholder="Press “View client secret”"
+                aria-label="Spotify Client secret"
+                autocomplete="new-password"
+                spellcheck="false"
+              />
+            </label>
+          </div>
+
+          <p class="fine">
+            <Icon name="lock" />The key only lets Playlister search Spotify’s catalog: it can’t see or change your account or playlists.
+            It’s saved on this computer (<code>{store.info.dataDir}/settings.json</code>), never sent to this page, and can be changed or
+            removed in Settings.
           </p>
-        </div>
-        <button type="button" class="icon-btn" aria-label="Close" onclick={close}><Icon name="x" /></button>
-      </header>
-
-      <div class="body">
-        <SpotifySteps action="Connect" />
-
-        <div class="pair">
-          <label>
-            <span>Client ID</span>
-            <input
-              class="input mono"
-              bind:this={idInput}
-              bind:value={clientId}
-              placeholder="e.g. 3f9c2a…"
-              aria-label="Spotify Client ID"
-              autocomplete="off"
-              spellcheck="false"
-            />
-          </label>
-          <label>
-            <span>Client secret</span>
-            <input
-              class="input mono"
-              type="password"
-              bind:value={clientSecret}
-              placeholder="Press “View client secret”"
-              aria-label="Spotify Client secret"
-              autocomplete="new-password"
-              spellcheck="false"
-            />
-          </label>
+          {#if error}<p class="error" role="alert"><Icon name="alert" />{error}</p>{/if}
         </div>
 
-        <p class="fine">
-          <Icon name="lock" />The key is only used to search Spotify’s catalog: it can’t see or change your account or playlists. It’s saved
-          on this computer (<code>{store.info.dataDir}/settings.json</code>), never sent to this page, and can be changed or removed in
-          Settings.
-        </p>
-        {#if error}<p class="error" role="alert"><Icon name="alert" />{error}</p>{/if}
+        <footer>
+          <a class="btn ghost" href="https://developer.spotify.com/dashboard" target="_blank" rel="noopener noreferrer">
+            <Icon name="external" />Open the dashboard
+          </a>
+          <span class="grow"></span>
+          <button type="button" class="btn ghost" onclick={close}>Not now</button>
+          <button type="submit" class="btn primary" disabled={saving}>{saving ? 'Checking…' : 'Save key'}</button>
+        </footer>
+      </form>
+    {:else}
+      <div class="form">
+        <header>
+          <span class="logo"><Icon name="spotify" /></span>
+          <div>
+            <h2>Connect your Spotify account <small>optional</small></h2>
+            <p>
+              So <b>Add track</b> can offer the song you’re playing on Spotify (or played last), to add it to the playlist you’re looking at
+              in one click.
+            </p>
+          </div>
+          <button type="button" class="icon-btn" aria-label="Close" onclick={close}><Icon name="x" /></button>
+        </header>
+
+        <div class="body">
+          <ol class="how">
+            <li>
+              <b>Connect my account</b> takes you to Spotify’s own page, which asks you to allow Playlister to see what you’re playing and
+              played recently (nothing else).
+            </li>
+            <li>Spotify then sends you back here, connected.</li>
+          </ol>
+          <p class="fine">
+            <Icon name="alert" />Spotify sends you back to <code>http://127.0.0.1:{location.port || '80'}/</code>: it must be listed under
+            <b>Redirect URIs</b> in your Spotify app’s settings (it is if you followed the steps). While your app is in development mode,
+            Spotify only lets accounts listed under its <b>User Management</b> sign in; add yours there if it says you can’t.
+          </p>
+          {#if error}<p class="error" role="alert"><Icon name="alert" />{error}</p>{/if}
+        </div>
+
+        <footer>
+          <span class="grow"></span>
+          <button type="button" class="btn ghost" onclick={close}>Not now</button>
+          <button type="button" class="btn primary" disabled={saving} onclick={connectAccount}>
+            {saving ? 'Opening Spotify…' : 'Connect my account'}
+          </button>
+        </footer>
       </div>
-
-      <footer>
-        <a class="btn ghost" href="https://developer.spotify.com/dashboard" target="_blank" rel="noopener noreferrer">
-          <Icon name="external" />Open the dashboard
-        </a>
-        <span class="grow"></span>
-        <button type="button" class="btn ghost" onclick={close}>Not now</button>
-        <button type="submit" class="btn primary" disabled={saving}>{saving ? 'Checking…' : 'Connect'}</button>
-      </footer>
-    </form>
+    {/if}
   {/if}
 </dialog>
 
@@ -127,7 +191,8 @@
   .connect {
     width: min(600px, calc(100vw - 24px));
   }
-  form {
+  form,
+  .form {
     display: flex;
     flex-direction: column;
     max-height: calc(100dvh - 34px);
@@ -140,6 +205,30 @@
   }
   header > div {
     flex: 1;
+  }
+  h2 small {
+    margin-left: 6px;
+    color: var(--text-3);
+    font-size: 12px;
+    font-weight: 500;
+    letter-spacing: 0;
+  }
+  .perks,
+  .how {
+    margin: 8px 0;
+    padding-left: 18px;
+    color: var(--text-2);
+    font-size: 13px;
+    line-height: 1.55;
+  }
+  .perks b,
+  .how b {
+    color: var(--text);
+    font-weight: 600;
+  }
+  .small {
+    color: var(--text-3) !important;
+    font-size: 12.5px !important;
   }
   .logo {
     display: grid;

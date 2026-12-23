@@ -67,6 +67,8 @@ Then set your **local music folder** (⚙ Settings), the folder holding your `Ar
 - **Local files:** pick one or several files (Shift for a range, *Select all* for a whole album).
   Title, artist, album and length are filled in from each file's tags (or its folders and name);
   change anything, then **Save**.
+- **Search YouTube / Spotify / Bandcamp:** search without leaving the page and add what you pick
+  (Spotify needs the [Spotify API](#spotify-api) key).
 - **What you're playing on Spotify** (first, once your Spotify account is connected): *Add “Song”
   to this playlist* adds the song playing on Spotify right now, or the last one you played. It only
   shows when that song isn't in the playlist yet. See [Your Spotify account](#your-spotify-account).
@@ -190,8 +192,9 @@ tracks play first, then the list you started from carries on.
   previews: allow cross-site cookies for `localhost` in Brave's Shields). Use Playlister at
   `localhost`, where that setting lives: opening `127.0.0.1` sends you there (127.0.0.1 is only
   where Spotify's sign-in returns). It has no volume control here.
-- **YouTube** plays in a small video window above the player bar (hide it with the arrow; it keeps
-  playing, and *show player* brings it back).
+- **YouTube and Spotify** play in their own small player, bottom right. **Click the cover in the
+  player bar** to show or hide it (it keeps playing either way); Spotify's starts hidden, YouTube's
+  (a video) starts shown, and your choice is remembered for each.
 - **Bandcamp** track links stream directly (only tracks the artist allows to be streamed; album
   links open on Bandcamp instead).
 - **Local files**: mp3, m4a/aac, flac, wav, ogg/opus, webm, mp4. Next/previous play through the list
@@ -289,10 +292,16 @@ local file's tags over a share takes seconds, so lengths come from Spotify where
 
 ## Spotify API
 
-Spotify only lets apps search its catalog with an API key, so *Auto-link Spotify* needs your own
-(free) Spotify developer app. Nothing else in Playlister needs it, so it's only asked for the first
-time you auto-link with Spotify: a *Connect Spotify* window lists these steps, takes the key, and
-carries on with the search. (It's also in **Settings → Spotify API**.)
+**Optional.** Spotify playback, imports, covers, lengths and "won't play here" checks work without
+it. A free Spotify developer app (its *Client ID* and *Client secret*) adds:
+
+- **Search Spotify** without leaving the page (*Add track → Search Spotify…*, a track's *Find on
+  Spotify…*, or the *Find* button next to its Spotify link), with a preview player;
+- **Auto-link Spotify** for a whole playlist or your library at once (you review the matches);
+- **Add what you're playing** on Spotify, once you also connect your account (below).
+
+The welcome screen offers it (*Set up Spotify…*), it's in **Settings → Spotify API**, and
+Playlister asks the first time you use one of these, with these steps:
 
 1. Open the [Spotify Developer Dashboard](https://developer.spotify.com/dashboard) and log in with
    your Spotify account (free accounts work). Accept the developer terms the first time.
@@ -310,8 +319,9 @@ You can put them in `.env` instead (`SPOTIFY_CLIENT_ID`, `SPOTIFY_CLIENT_SECRET`
 
 ### Your Spotify account
 
-To have *Add track* offer the song you're playing on Spotify, connect your account: **Settings →
-Spotify API → Connect your Spotify account**. Spotify's own page asks you to allow it (Playlister
+To have *Add track* offer the song you're playing on Spotify, connect your account too: right after
+you save the key, or *Add track → Add what you're playing on Spotify…*, or **Settings → Spotify API
+→ Connect your Spotify account**. (The key alone isn't enough: it can't see your account.) Spotify's own page asks you to allow it (Playlister
 asks only to see what you're playing and played recently), then sends you back to
 `http://127.0.0.1:<port>/`, which must be a Redirect URI in your Spotify app (step 2). The sign-in
 is kept in `data/settings.json` (left out of backups along with the API key when you untick that);

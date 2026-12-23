@@ -2,11 +2,13 @@
   import Icon from './Icon.svelte';
   import { sourceMeta, sourceHref, spotifyBlocked, spotifyReason } from '../lib/sources.js';
   import { player, canPlayFrom } from '../lib/player.svelte.js';
-  import { chooseLocalFile, editTrack, findOnBandcamp, findOnYouTube, openSourceMenu, openSpotifyFix } from '../lib/actions.js';
+  import { chooseLocalFile, editTrack, findOnBandcamp, findOnSpotify, findOnYouTube, openSourceMenu, openSpotifyFix } from '../lib/actions.js';
 
   let { source, track } = $props();
 
   const meta = $derived(sourceMeta(source));
+  /** Sources with an in-page search: a missing link's icon opens it. */
+  const FIND = { youtube: findOnYouTube, spotify: findOnSpotify, bandcamp: findOnBandcamp };
   const value = $derived(track[source]);
   const href = $derived(source === 'local' ? null : sourceHref(source, value));
   const playable = $derived(canPlayFrom(track, source));
@@ -77,10 +79,10 @@
     oncontextmenu={(e) => openSourceMenu(e, track, source)}
     title={value
       ? `Not a valid ${meta.label} link: ${value}`
-      : source === 'youtube' || source === 'bandcamp'
+      : FIND[source]
         ? `No ${meta.label} link: search ${meta.label}`
         : `No ${meta.label} link — add one`}
-    onclick={() => (value ? editTrack(track) : source === 'youtube' ? findOnYouTube(track) : source === 'bandcamp' ? findOnBandcamp(track) : editTrack(track))}
+    onclick={() => (value || !FIND[source] ? editTrack(track) : FIND[source](track))}
   >
     <Icon name={meta.icon} />
   </button>

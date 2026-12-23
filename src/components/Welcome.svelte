@@ -4,7 +4,10 @@
   import { store } from '../lib/store.svelte.js';
   import { toast } from '../lib/toast.svelte.js';
   import { fmtCount } from '../lib/util.js';
-  import { chooseSpotifyExport, openSettings, restoreBackup } from '../lib/actions.js';
+  import { chooseSpotifyExport, openSettings, restoreBackup, setUpSpotify } from '../lib/actions.js';
+
+  const keySet = $derived(Boolean(store.info.spotifyApi?.configured));
+  const connected = $derived(Boolean(store.info.spotifyUser?.connected));
 
   let picked = $state.raw(null); // { file, summary }
   let busy = $state('');
@@ -87,6 +90,28 @@
         </button>
       </section>
     </div>
+
+    <section class="extra">
+      <div class="ico spotify"><Icon name="spotify" /></div>
+      <div class="text">
+        <h2>Spotify developer app <span class="tag">optional</span></h2>
+        <p>
+          Spotify playback, imports, covers and lengths work without it. With a free app from Spotify’s developer dashboard (a couple of
+          minutes, once; the steps are shown), Playlister can also:
+        </p>
+        <ul>
+          <li><b>Search Spotify</b> without leaving the page, to add tracks or find a track’s Spotify version</li>
+          <li><b>Auto-link Spotify</b> for a whole playlist or your library at once (you review the matches)</li>
+          <li><b>Add what you’re playing</b> on Spotify to the playlist you’re looking at, in one click</li>
+        </ul>
+        <p class="small">You can skip this now: it’s in Settings, and Playlister asks the first time you use one of these.</p>
+      </div>
+      {#if keySet && connected}
+        <span class="ready"><Icon name="check" />Spotify is set up</span>
+      {:else}
+        <button class="btn ghost" onclick={() => setUpSpotify()}>{keySet ? 'Connect your account…' : 'Set up Spotify…'}</button>
+      {/if}
+    </section>
 
     {#if error}<p class="error" role="alert"><Icon name="alert" />{error}</p>{/if}
 
@@ -214,6 +239,65 @@
     display: block;
     color: var(--text);
   }
+  .extra {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    align-items: start;
+    gap: 16px;
+    margin-top: 16px;
+    padding: 20px 22px;
+    border: 1px dashed var(--border-2);
+    border-radius: 18px;
+  }
+  .extra .ico {
+    margin: 0;
+  }
+  .extra h2 {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin: 2px 0 6px;
+    font-size: 15px;
+  }
+  .tag {
+    padding: 1px 8px;
+    border-radius: 999px;
+    background: rgb(255 255 255 / 0.07);
+    color: var(--text-3);
+    font-size: 11px;
+    font-weight: 600;
+  }
+  .extra p,
+  .extra ul {
+    margin: 0;
+    color: var(--text-2);
+    font-size: 13px;
+    line-height: 1.55;
+  }
+  .extra ul {
+    margin: 6px 0;
+    padding-left: 18px;
+  }
+  .extra b {
+    color: var(--text);
+    font-weight: 600;
+  }
+  .extra .small {
+    color: var(--text-3);
+    font-size: 12.5px;
+  }
+  .extra .btn {
+    align-self: center;
+  }
+  .ready {
+    display: flex;
+    align-self: center;
+    align-items: center;
+    gap: 6px;
+    color: #7fe0a6;
+    font-size: 13px;
+    font-weight: 600;
+  }
   .row {
     display: flex;
     flex-wrap: wrap;
@@ -267,6 +351,9 @@
   }
 
   @media (max-width: 720px) {
+    .extra {
+      grid-template-columns: 1fr;
+    }
     .options {
       grid-template-columns: 1fr;
     }

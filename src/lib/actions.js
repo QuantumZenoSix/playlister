@@ -185,9 +185,20 @@ async function findOn(source, track) {
 
 export const findOnYouTube = (track) => findOn('youtube', track);
 export const findOnBandcamp = (track) => findOn('bandcamp', track);
+export const findOnSpotify = (track) => withSpotifyKey(() => findOn('spotify', track));
+
+/** Runs `fn` once there's a Spotify API key (asking for one, with the steps, if not). */
+export function withSpotifyKey(fn) {
+  if (store.info.spotifyApi?.configured) return fn();
+  ui.spotifyConnect = { need: 'key', then: fn };
+}
+
+/** Sets up Spotify (key, then account), e.g. from the welcome screen or Settings. */
+export const setUpSpotify = (need = null) => (ui.spotifyConnect = { need });
 
 /** Search YouTube / Bandcamp, pick a result, then review its details before adding it. */
 export async function addFromSearch(source, playlistId = null) {
+  if (source === 'spotify' && !store.info.spotifyApi?.configured) return withSpotifyKey(() => addFromSearch(source, playlistId));
   const pick = await searchLinks(source, { query: '' });
   if (pick) await addLinkUrl(pick.url, playlistId);
 }
@@ -202,6 +213,15 @@ export async function addFromLink(source, playlistId = null) {
 
 /** "Add “Song” to this playlist" for what's playing on Spotify, unless it's already there. */
 function nowPlayingItem(playlistId) {
+  // Not connected yet (but Spotify is set up): offer to connect, right where it's wanted.
+  if (store.info.spotifyApi?.configured && !store.info.spotifyUser?.connected) {
+    return {
+      label: 'Add what you’re playing on Spotify…',
+      hint: 'Connect your Spotify account first (once)',
+      icon: 'spotify',
+      run: () => setUpSpotify('account'),
+    };
+  }
   const now = spotifyNow.current;
   if (!now?.track) return null;
   const t = now.track;
@@ -292,6 +312,7 @@ export async function finishSpotifySignIn() {
 export const addMenuItems = (playlistId = null) => [
   ...[nowPlayingItem(playlistId)].filter(Boolean),
   { label: 'Search YouTube…', icon: 'search', run: () => addFromSearch('youtube', playlistId) },
+  { label: 'Search Spotify…', icon: 'search', run: () => addFromSearch('spotify', playlistId) },
   { label: 'Search Bandcamp…', icon: 'search', run: () => addFromSearch('bandcamp', playlistId) },
   { label: 'Local files…', icon: 'drive', run: () => addFromLocal(playlistId) },
   { label: 'Spotify link…', icon: 'spotify', run: () => addFromLink('spotify', playlistId) },
@@ -526,7 +547,7 @@ export async function autoLinkSource(source, target, { confirm = true } = {}) {
   }
   if (source === 'spotify' && !store.info.spotifyApi?.configured) {
     // The key is only needed here, so ask for it now (with the steps), then carry on.
-    ui.spotifyConnect = { then: () => autoLinkSource(source, target, { confirm }) };
+    ui.spotifyConnect = { need: 'key', then: () => autoLinkSource(source, target, { confirm }) };
     return;
   }
   const ids = target.playlistId
@@ -688,7 +709,11 @@ export function openSourceMenu(e, track, source) {
   else if (source === 'bandcamp') items.push({ label: track.bandcamp ? 'Change Bandcamp link…' : 'Find on Bandcamp…', icon: 'search', run: () => findOnBandcamp(track) });
   else if (source === 'local') items.push({ label: track.local ? 'Change local file…' : 'Choose local file…', icon: 'folder', run: () => chooseLocalFile(track) });
   else if (source === 'spotify') {
-    items.push({ label: spotifyBlocked(track) ? 'Find a playable version…' : track.spotify ? 'Find another version…' : 'Find on Spotify…', icon: 'sparkles', run: () => findSpotifyVersion(track) });
+    items.push(
+      spotifyBlocked(track)
+        ? { label: 'Find a playable version…', icon: 'sparkles', run: () => findSpotifyVersion(track) }
+        : { label: track.spotify ? 'Find another version…' : 'Find on Spotify…', icon: 'search', run: () => findOnSpotify(track) },
+    );
   }
   if (source !== 'local') items.push({ label: 'Paste a link…', icon: 'edit', run: () => editTrack(track) });
   if (removableSources(track).includes(source)) {
@@ -960,7 +985,7 @@ export function trackMenuItems(rows) {
         label: spotifyBlocked(t) ? 'Find a playable version on Spotify…' : 'Find on Spotify…',
         icon: 'spotify',
         hint: spotifyBlocked(t) ? `This link: ${spotifyReason(t)}` : undefined,
-        run: () => findSpotifyVersion(t),
+        run: () => (spotifyBlocked(t) ? findSpotifyVersion(t) : findOnSpotify(t)),
       });
     }
     const open = store.sources

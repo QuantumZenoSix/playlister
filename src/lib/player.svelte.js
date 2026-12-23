@@ -27,6 +27,17 @@ export const canPlayFrom = (t, source) => Boolean(target(t, source));
 export const isPlayable = (t) => playableSources(t).length > 0;
 
 const VOLUME_KEY = 'playlister:volume';
+const DOCK_KEY = 'playlister:dock';
+
+/** Whether each embedded player (bottom right) shows: Spotify's is tucked away unless you open it. */
+function savedDock() {
+  const fallback = { spotify: false, youtube: true };
+  try {
+    return { ...fallback, ...JSON.parse(localStorage.getItem(DOCK_KEY) ?? '{}') };
+  } catch {
+    return fallback;
+  }
+}
 
 function savedVolume() {
   try {
@@ -54,7 +65,9 @@ class Player {
   duration = $state(0);
   volume = $state(savedVolume());
   muted = $state(false);
-  dockHidden = $state(false); // the YouTube/Spotify player window, tucked away
+  dockShown = $state(savedDock()); // { spotify, youtube }: the embedded player window, per source
+  /** The current source's player window is tucked away (it keeps playing). */
+  dockHidden = $derived(!this.dockShown[this.source]);
   /** The list playing started from: ids in its order (repeats allowed), the current position, its name. */
   context = $state.raw({ ids: [], index: -1, label: '', playlistId: null });
   /** Tracks queued by hand, played before the context carries on: [{ key, id }]. */
@@ -275,6 +288,15 @@ class Player {
     const s = Math.max(0, Math.min(sec, this.duration || sec));
     this.#engine.seek(s);
     this.time = s;
+  }
+
+  /** Shows or hides the current source's player window (remembered for that source). */
+  toggleDock(show = this.dockHidden) {
+    if (this.source !== 'spotify' && this.source !== 'youtube') return;
+    this.dockShown = { ...this.dockShown, [this.source]: show };
+    try {
+      localStorage.setItem(DOCK_KEY, JSON.stringify(this.dockShown));
+    } catch {}
   }
 
   setVolume(v) {

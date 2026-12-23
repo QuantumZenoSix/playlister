@@ -7,7 +7,7 @@
   import { toast } from '../lib/toast.svelte.js';
   import { sourceMeta, searchUrl, spotifyBlocked, spotifyReason } from '../lib/sources.js';
   import { fmtTime, hue, playlistHref } from '../lib/util.js';
-  import { browseLocalFile, confirmDeleteTracks, findSpotifyVersion } from '../lib/actions.js';
+  import { browseLocalFile, confirmDeleteTracks, findSpotifyVersion, withSpotifyKey } from '../lib/actions.js';
 
   let dialog = $state();
   let titleInput = $state();
@@ -228,15 +228,14 @@
                 autocomplete="off"
                 spellcheck="false"
               />
-              <a
-                class={['btn ghost sm side', { disabled: !searchUrl('spotify', form) }]}
-                href={searchUrl('spotify', form)}
-                target="_blank"
-                rel="noopener noreferrer"
-                title="Search Spotify for this track"
+              <button
+                type="button"
+                class="btn ghost sm side"
+                onclick={() => withSpotifyKey(() => findIn('spotify'))}
+                title="Search Spotify without leaving the page"
               >
                 <Icon name="search" />Find
-              </a>
+              </button>
             </div>
             {#if blocked}
               <p class="note warn">

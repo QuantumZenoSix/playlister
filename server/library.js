@@ -24,7 +24,7 @@ import {
   spotifyUrl,
 } from './links.js';
 import { ExportError, metaKey, readSpotifyExport } from './spotify.js';
-import { checkCredentials, findOnSpotify } from './spotifyapi.js';
+import { bestSpotifyMatch, checkCredentials, findOnSpotify, searchSpotify } from './spotifyapi.js';
 import { judgeVideos, pickVideo, searchYouTube, videoId, watchUrl, youtubeLength } from './youtube.js';
 import { pickBandcamp, rankBandcamp, searchBandcamp } from './bandcamp.js';
 import { createArtCache } from './art.js';
@@ -2153,6 +2153,40 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, spotif
     async rememberedIds(source) {
       const data = await requireDb();
       return { ids: data.tracks.rows.filter((t) => recall(String(source), t)).map((t) => t.id) };
+    },
+
+    /** Spotify search results for the in-page search window (needs the Spotify API key). */
+    async spotifySearch({ q, title, artist, album }) {
+      const query = oneLine(q);
+      if (!query) throw new HttpError(400, 'Type something to search for');
+      const creds = await spotifyCreds();
+      if (!creds) throw new HttpError(409, 'Searching Spotify needs your Spotify API key: add it in Settings');
+      let results;
+      try {
+        results = await searchSpotify(creds, query, { limit: 20 });
+      } catch (err) {
+        throw new HttpError(err instanceof HttpError ? err.status : 502, `Spotify search failed: ${err.message}`);
+      }
+      const track = oneLine(title) ? { title: oneLine(title), artist: oneLine(artist), album: oneLine(album) } : null;
+      const best = track ? bestSpotifyMatch(results, track) : null;
+      const used = new Map();
+      for (const t of (await db.load())?.tracks.rows ?? []) {
+        const id = spotifyTrackId(t.spotify);
+        if (id) used.set(id, t.title);
+      }
+      return {
+        best: best?.id ?? null,
+        results: results.map((r) => ({
+          id: r.id,
+          title: r.title,
+          artist: r.artists.join(', '),
+          album: r.album,
+          seconds: r.seconds,
+          thumb: r.thumb,
+          url: spotifyUrl(r.id),
+          usedBy: used.get(r.id) ?? null,
+        })),
+      };
     },
 
     /** Bandcamp search results for the in-page search window (best-first, best match marked, when a track is given). */

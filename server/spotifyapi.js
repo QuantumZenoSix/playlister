@@ -88,7 +88,13 @@ export async function findOnSpotify(creds, track) {
   const artist = mainArtist(track.artist);
   let results = await searchSpotify(creds, artist ? `track:"${title}" artist:"${artist}"` : `track:"${title}"`);
   if (!results.length) results = await searchSpotify(creds, `${artist} ${title}`.trim());
+  return judge(rankSpotify(results, track));
+}
 
+/** Search results that are the track (same title words), best first, with why. */
+export function rankSpotify(results, track) {
+  const title = coreTitle(track.title);
+  const artist = mainArtist(track.artist);
   const coreN = norm(title);
   const fullN = norm(track.title);
   const coreWords = words(title);
@@ -119,7 +125,16 @@ export async function findOnSpotify(creds, track) {
       0.2 * i;
     ranked.push({ r, score, exact, artistHit, albumHit, diff, variant });
   });
-  ranked.sort((a, b) => b.score - a.score);
+  return ranked.sort((a, b) => b.score - a.score);
+}
+
+/** The result that's clearly the track (title, artist, version, length), or null. */
+export function bestSpotifyMatch(results, track) {
+  const [best] = rankSpotify(results, track);
+  return best && best.exact && best.artistHit && !best.variant && (best.diff == null || best.diff <= 5) ? best.r : null;
+}
+
+function judge(ranked) {
   if (!ranked.length) return { kind: 'none', candidates: [] };
 
   const [best] = ranked;

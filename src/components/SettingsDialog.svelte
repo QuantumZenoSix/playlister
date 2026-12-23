@@ -131,7 +131,7 @@
         </section>
 
         <section>
-          <h3><Icon name="spotify" />Spotify API <small>for Spotify auto-link</small></h3>
+          <h3><Icon name="spotify" />Spotify API <small>optional: search Spotify, auto-link, add what you’re playing</small></h3>
           {#if info.spotifyApi?.configured}
             <p class="note ok">
               <Icon name="check" />Connected (Client ID <code>{info.spotifyApi.clientId}</code>{info.spotifyApi.from === 'env' ? ', from .env' : ''}).

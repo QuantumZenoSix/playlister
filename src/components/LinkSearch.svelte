@@ -13,6 +13,7 @@
   const COPY = {
     youtube: { noun: 'video', nouns: 'videos', placeholder: 'Artist and song title…' },
     bandcamp: { noun: 'track', nouns: 'tracks', placeholder: 'Artist and track title…' },
+    spotify: { noun: 'track', nouns: 'tracks', placeholder: 'Artist and track title…' },
   };
 
   let dialog = $state();
@@ -166,7 +167,7 @@
               </span>
               <span class="meta">
                 <span class="title">{r.title}</span>
-                {#if source === 'bandcamp'}
+                {#if source !== 'youtube'}
                   <span class="channel">{[r.artist, r.album].filter(Boolean).join(' · ') || 'Unknown artist'}</span>
                 {:else}
                   <span class="channel">{r.channel || 'Unknown channel'}</span>
@@ -181,7 +182,23 @@
         </div>
 
         <aside class="preview">
-          {#if picked && source === 'bandcamp'}
+          {#if picked && source === 'spotify'}
+            {#key picked.id}
+              <!-- Spotify's own player (full track if you're logged in to Spotify in this browser). -->
+              <iframe
+                class="spotify-player"
+                src="https://open.spotify.com/embed/track/{picked.id}?utm_source=generator"
+                title={picked.title}
+                allow="autoplay; clipboard-write; encrypted-media; fullscreen; picture-in-picture"
+                loading="lazy"
+              ></iframe>
+            {/key}
+            <p class="ptitle">{picked.title}</p>
+            <p class="pmeta">
+              {[picked.artist, picked.album].filter(Boolean).join(' · ')}{picked.seconds ? ` · ${fmtTime(picked.seconds)}` : ''}
+              · <a href={picked.url} target="_blank" rel="noopener noreferrer">Open on Spotify <Icon name="external" /></a>
+            </p>
+          {:else if picked && source === 'bandcamp'}
             <div class="art">
               {#if picked.thumb}<img src={picked.thumb.replace(/_3\.jpg$/, '_10.jpg')} alt="" referrerpolicy="no-referrer" />{/if}
             </div>
@@ -218,7 +235,7 @@
               · <a href={picked.url} target="_blank" rel="noopener noreferrer">Open on YouTube <Icon name="external" /></a>
             </p>
           {:else}
-            <div class={['empty', { square: source === 'bandcamp' }]}><Icon name={meta.icon} /><span>Pick a {copy.noun} to preview it here</span></div>
+            <div class={['empty', { square: source !== 'youtube' }]}><Icon name={meta.icon} /><span>Pick a {copy.noun} to preview it here</span></div>
           {/if}
         </aside>
       </div>
@@ -343,9 +360,17 @@
     border-radius: 8px;
     background: var(--panel-2);
   }
-  .bandcamp .thumb {
+  .bandcamp .thumb,
+  .spotify .thumb {
     width: 64px;
     aspect-ratio: 1;
+  }
+  .spotify-player {
+    display: block;
+    width: 100%;
+    height: 152px;
+    border: 0;
+    border-radius: 12px;
   }
   .thumb img {
     width: 100%;
