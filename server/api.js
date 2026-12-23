@@ -9,6 +9,7 @@
  *   POST   /api/setup                        { source: 'spotify', file, keepLinks?, reset? } | { source: 'empty', reset? }
  *   GET    /api/backup                       download a zip of everything (library, settings incl. the Spotify API key, review, scan)
  *   POST   /api/backup                       same, with { prefs?: {…page preferences}, includeSecrets?: bool }
+ *   POST   /api/export/tunemymusic           { playlistIds?, folderIds? } | { all: true } → a CSV for TuneMyMusic
  *   POST   /api/backup/restore               upload a zip (replaces the library; a backup is saved first)
  *   PUT    /api/settings                     { musicDir?, spotifyApi?: { clientId, clientSecret } | null }
  *
@@ -76,6 +77,17 @@ export function createApi(options) {
     ['POST', 'setup', ({ json }) => json().then(library.setup)],
     ['GET', 'backup', ({ res }) => sendBackup(res)],
     ['POST', 'backup', async ({ res, json }) => sendBackup(res, await json())],
+    ['POST', 'export/tunemymusic', async ({ res, json }) => {
+      const { name, csv } = await library.exportTuneMyMusic(await json());
+      const body = Buffer.from(csv, 'utf8');
+      res.writeHead(200, {
+        'Content-Type': 'text/csv; charset=utf-8',
+        'Content-Length': body.length,
+        'Content-Disposition': `attachment; filename="${name}"`,
+        'Cache-Control': 'no-store',
+      });
+      res.end(body);
+    }],
     ['POST', 'backup/restore', ({ req }) => readBody(req, 200_000_000).then(library.restore)],
     ['PUT', 'settings', ({ json }) => json().then(library.saveSettings)],
 

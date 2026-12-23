@@ -7,7 +7,7 @@
   import { store } from '../lib/store.svelte.js';
   import { toast } from '../lib/toast.svelte.js';
   import { fmtCount } from '../lib/util.js';
-  import { downloadBackup, openStartOver, restoreBackup } from '../lib/actions.js';
+  import { downloadBackup, exportTuneMyMusic, openStartOver, restoreBackup } from '../lib/actions.js';
 
   let dialog = $state();
   let musicDir = $state('');
@@ -207,6 +207,22 @@
           </section>
 
           <section>
+            <h3><Icon name="upload" />Move playlists to another service</h3>
+            <div class="buttons">
+              <button type="button" class="btn ghost sm" onclick={() => exportTuneMyMusic({ all: true })}>
+                <Icon name="download" />Export for TuneMyMusic
+              </button>
+            </div>
+            <p class="note">
+              Saves all your playlists in one CSV that
+              <a href="https://www.tunemymusic.com/" target="_blank" rel="noopener noreferrer">TuneMyMusic</a> can read: there, choose
+              <b>Upload file</b> as the source, pick the file, select the playlists, and send them to Spotify, Apple Music, YouTube Music,
+              Tidal, Deezer and more. Songs are matched by title, artist and album. One playlist or folder: its ⋯ menu →
+              <b>Export for TuneMyMusic</b>.
+            </p>
+          </section>
+
+          <section>
             <h3><Icon name="reset" />Start over</h3>
             <div class="buttons">
               <button type="button" class="btn ghost sm danger-text" onclick={startOver}>Start over…</button>
@@ -304,6 +320,11 @@
   .note :global(svg) {
     display: inline-block;
     margin: 0 5px -2px 0;
+  }
+  .note a {
+    color: var(--accent-2);
+    text-decoration: underline;
+    text-underline-offset: 2px;
   }
   .note.warn {
     color: var(--warn);

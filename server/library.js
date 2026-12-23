@@ -1076,6 +1076,57 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, spotif
     backupZip,
     backupName: () => `playlister-backup-${stamp()}.zip`,
 
+    /**
+     * Playlists as a CSV for TuneMyMusic's "Upload file" source, in the layout of TuneMyMusic's
+     * own CSV export: one row per track, with its playlist's name on each row (so one file can
+     * hold several playlists). UTF-8 without a byte-order mark.
+     * input: { playlistIds?, folderIds? } (folders include the playlists inside them) | { all: true }
+     * → { name, csv, playlists, tracks }
+     */
+    async exportTuneMyMusic(input) {
+      const data = await requireDb();
+      const folders = new Map(data.folders.rows.map((f) => [f.id, f]));
+      const folderPath = (id, seen = new Set()) => {
+        const f = folders.get(id);
+        if (!f || seen.has(id)) return [];
+        seen.add(id);
+        return [...folderPath(f.parent_id, seen), f.name];
+      };
+      const inside = (folderId, id) => {
+        for (let f = folders.get(id), n = 0; f && n < 100; f = folders.get(f.parent_id), n++) if (f.id === folderId) return true;
+        return false;
+      };
+      const wanted = new Set((Array.isArray(input?.playlistIds) ? input.playlistIds : []).map(String));
+      const wantedFolders = (Array.isArray(input?.folderIds) ? input.folderIds : []).map(String);
+      const lists = data.playlists.rows
+        .filter((p) => input?.all || wanted.has(p.id) || wantedFolders.some((f) => p.folder_id === f || inside(f, p.folder_id)))
+        .sort((a, b) => collator.compare(folderPath(a.folder_id).join('/'), folderPath(b.folder_id).join('/')) || Number(a.position) - Number(b.position));
+      if (!lists.length) throw new HttpError(400, 'Choose at least one playlist to export');
+
+      // Two playlists with the same name (in different folders) would merge on the other side.
+      const counts = new Map();
+      for (const p of lists) counts.set(p.name, (counts.get(p.name) ?? 0) + 1);
+      const nameOf = (p) => (counts.get(p.name) > 1 ? [...folderPath(p.folder_id), p.name].join(' / ') : p.name);
+
+      const byId = new Map(data.tracks.rows.map((r) => [r.id, r]));
+      const quote = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+      const lines = [['Track name', 'Artist name', 'Album', 'Playlist name', 'Type', 'ISRC'].map(quote).join(',')];
+      let tracks = 0;
+      for (const p of lists) {
+        for (const e of data.entries.rows) {
+          if (e.playlist_id !== p.id) continue;
+          const t = byId.get(e.track_id);
+          if (!t?.title) continue;
+          lines.push([t.title, t.artist, t.album, nameOf(p), 'Playlist', ''].map(quote).join(','));
+          tracks++;
+        }
+      }
+      if (!tracks) throw new HttpError(400, lists.length === 1 ? 'That playlist is empty' : 'Those playlists are empty');
+      const ascii = (s) => s.normalize('NFKD').replace(/[^\w.-]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60);
+      const name = `${lists.length === 1 ? ascii(lists[0].name) || 'playlist' : 'playlister-playlists'}-tunemymusic.csv`;
+      return { name, csv: lines.join('\r\n') + '\r\n', playlists: lists.length, tracks };
+    },
+
     async restore(buffer) {
       let zip;
       try {

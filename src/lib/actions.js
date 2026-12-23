@@ -575,6 +575,7 @@ export function playlistMenuItems(id) {
     { label: list.description ? 'Edit description…' : 'Add a description…', icon: 'file', run: () => editDescription(id) },
     { label: 'Duplicate', icon: 'copy', run: () => duplicatePlaylist(id) },
     { label: 'Move to folder', icon: 'folder', items: () => folderTargets([{ kind: 'playlist', id }]) },
+    { label: 'Export for TuneMyMusic', icon: 'download', disabled: !tracks.length, run: () => exportTuneMyMusic({ playlistIds: [id] }) },
     '-',
     { label: 'Delete playlist', icon: 'trash', danger: true, run: () => deletePlaylists([id]) },
   ];
@@ -590,6 +591,8 @@ export function openLibraryMenu(where) {
     '-',
     { label: 'New playlist…', icon: 'list-plus', run: () => promptNewPlaylist() },
     { label: 'New folder…', icon: 'folder-plus', run: () => promptNewFolder() },
+    '-',
+    { label: 'Export all playlists for TuneMyMusic', icon: 'download', disabled: !store.lists.length, run: () => exportTuneMyMusic({ all: true }) },
   ]);
 }
 
@@ -678,6 +681,7 @@ export function openFolderMenu(where, id) {
     { label: 'Rename…', icon: 'edit', run: () => renameFolder(id) },
     { label: 'Sort A–Z', icon: 'sort', run: () => sortFolder(id) },
     { label: 'Move to folder', icon: 'folder', items: () => folderTargets([{ kind: 'folder', id }]) },
+    { label: 'Export for TuneMyMusic', icon: 'download', run: () => exportTuneMyMusic({ folderIds: [id] }) },
     '-',
     { label: 'Delete folder', icon: 'trash', danger: true, run: () => deleteFolder(id) },
   ]);
@@ -689,6 +693,8 @@ export function openSidebarMenu(where) {
     { label: 'New folder…', icon: 'folder-plus', run: () => promptNewFolder() },
     '-',
     { label: 'Sort A–Z', icon: 'sort', run: () => sortFolder('') },
+    '-',
+    { label: 'Export all playlists for TuneMyMusic', icon: 'download', disabled: !store.lists.length, run: () => exportTuneMyMusic({ all: true }) },
   ]);
 }
 
@@ -699,6 +705,11 @@ export function openSidebarSelectionMenu(where, items) {
     { heading: `${fmtCount(items.length)} selected` },
     { label: 'Move to folder', icon: 'folder', items: () => folderTargets(items) },
     { label: 'New folder with these…', icon: 'folder-plus', run: () => promptNewFolder({ items }) },
+    {
+      label: 'Export for TuneMyMusic',
+      icon: 'download',
+      run: () => exportTuneMyMusic({ playlistIds: playlists, folderIds: items.filter((i) => i.kind === 'folder').map((i) => i.id) }),
+    },
     '-',
     {
       label: `Delete ${plural(playlists.length, 'playlist')}`,
@@ -846,6 +857,23 @@ export async function chooseSpotifyExport() {
   } catch (err) {
     report(err);
     return null;
+  }
+}
+
+/**
+ * Downloads playlists as a CSV for TuneMyMusic (tunemymusic.com → "Upload file"), which can then
+ * move them to Spotify, Apple Music, YouTube Music, Tidal, Deezer and others.
+ * target: { playlistIds } | { folderIds } | { playlistIds, folderIds } | { all: true }
+ */
+export async function exportTuneMyMusic(target) {
+  try {
+    const name = await download('/export/tunemymusic', target);
+    toast(`Saved ${name}. On TuneMyMusic, choose “Upload file” as the source and pick it.`, 'info', {
+      action: { label: 'Open TuneMyMusic', run: () => window.open('https://www.tunemymusic.com/', '_blank', 'noopener') },
+      duration: 12_000,
+    });
+  } catch (err) {
+    report(err);
   }
 }
 

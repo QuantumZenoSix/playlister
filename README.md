@@ -171,6 +171,8 @@ If a file or link is already in your library, you're offered that track instead 
 
 ## Backups and starting over
 
+- To move playlists to Spotify, Apple Music, YouTube Music and others, see
+  [Moving playlists to another service](#moving-playlists-to-another-service-tunemymusic).
 - **Settings → Download backup** saves a `.zip` of everything, so a backup restored on a fresh
   install (the welcome screen's *Restore a backup*) puts you exactly where you were:
   - the library: `tracks.csv` (with Spotify playability), `playlists.csv`, `playlist_tracks.csv`,
@@ -187,6 +189,22 @@ If a file or link is already in your library, you're offered that track instead 
   for tracks that are also in the new export.
 - Before any restore or start over, the current library is saved automatically to
   `data/backups/`.
+
+## Moving playlists to another service (TuneMyMusic)
+
+[TuneMyMusic](https://www.tunemymusic.com/) can read a file of playlists and recreate them on
+Spotify, Apple Music, YouTube Music, Tidal, Deezer and others.
+
+- **Export:** a playlist's or folder's ⋯ → *Export for TuneMyMusic*, several selected in the
+  sidebar → right-click → *Export for TuneMyMusic*, or everything: All tracks ⋯ / Settings →
+  *Export for TuneMyMusic*.
+- **Import there:** choose **Upload file** as the source, pick the `.csv`, select the playlists you
+  want, then the destination service.
+- The file is a CSV in the layout of TuneMyMusic's own CSV export, one row per track:
+  `Track name, Artist name, Album, Playlist name, Type, ISRC` (ISRC is left empty; TuneMyMusic
+  matches by title, artist and album). One file can hold many playlists; two playlists with the same
+  name get their folder path added so they stay separate. UTF-8, no byte-order mark.
+- TuneMyMusic doesn't document its upload format, so try one small playlist first.
 
 ## Where things are stored
 
