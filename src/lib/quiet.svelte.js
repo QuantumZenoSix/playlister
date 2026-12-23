@@ -1,6 +1,7 @@
 import { api } from './api.js';
 import { store } from './store.svelte.js';
 import { isPlayable, onlyPreview, playableSources } from './player.svelte.js';
+import { youtubeBlocked } from './sources.js';
 
 /**
  * Quiet YouTube linking: when a playlist is open, its tracks with nothing to play first get the
@@ -22,7 +23,7 @@ class QuietLinker {
     const checkIds = [];
     for (const id of new Set(list.ids)) {
       const t = store.byId.get(id);
-      if (!t || t.youtube || !t.title) continue;
+      if (!t || (t.youtube && !youtubeBlocked(t)) || !t.title) continue; // (a video that won't play here doesn't count)
       // (When Spotify only plays previews here, a track it alone plays counts as nothing to play.)
       if (!isPlayable(t) || onlyPreview(t)) {
         if (!this.#asked.has(`s:${id}`)) trackIds.push(id);

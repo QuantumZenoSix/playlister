@@ -1,7 +1,7 @@
 /**
  * The library database: CSV files in the data folder.
  *
- *   tracks.csv           id,title,artist,album,duration,origin,spotify,spotify_status,local,youtube,bandcamp,art,chosen_cover,unlinked,added_at
+ *   tracks.csv           id,title,artist,album,duration,origin,spotify,spotify_status,local,youtube,youtube_status,bandcamp,art,chosen_cover,unlinked,added_at
  *   playlists.csv        id,name,description,folder_id,position,created_at,export_name
  *   playlist_tracks.csv  playlist_id,track_id,added_at     (row order = playlist order)
  *   folders.csv          id,name,parent_id,position,created_at
@@ -15,6 +15,8 @@
  * bandcamp, spotify_link or manual. `spotify_status` is blank (not checked yet), `ok`, or why Spotify
  * won't play it here (e.g. COUNTRY_RESTRICTED). `art` is a cover image URL (from Spotify/Bandcamp);
  * `chosen_cover` is one the user picked ("Choose cover…"), shown instead and never replaced.
+ * `youtube_status` is like `spotify_status` for the YouTube link: blank, `ok`, `NOT_EMBEDDABLE`
+ * (its owner doesn't let it play on other sites) or `NOT_FOUND` (removed or private).
  * `unlinked` lists links the user removed ("youtube:<id> local:<path>…"), never suggested again.
  * Folders nest; folders and playlists that share a parent are
  * ordered together by `position`.
@@ -29,7 +31,8 @@ export const TABLES = {
   tracks: {
     file: 'tracks.csv',
     // art: the cover found for it (Spotify/Bandcamp); chosen_cover: one you picked (shown instead).
-    columns: ['id', 'title', 'artist', 'album', 'duration', 'origin', 'spotify', 'spotify_status', 'local', 'youtube', 'bandcamp', 'art', 'chosen_cover', 'unlinked', 'added_at'],
+    // youtube_status: blank (not checked), ok, or why its video won't play here (NOT_EMBEDDABLE…).
+    columns: ['id', 'title', 'artist', 'album', 'duration', 'origin', 'spotify', 'spotify_status', 'local', 'youtube', 'youtube_status', 'bandcamp', 'art', 'chosen_cover', 'unlinked', 'added_at'],
   },
   playlists: { file: 'playlists.csv', columns: ['id', 'name', 'description', 'folder_id', 'position', 'created_at', 'export_name'] },
   entries: { file: 'playlist_tracks.csv', columns: ['playlist_id', 'track_id', 'added_at'] },

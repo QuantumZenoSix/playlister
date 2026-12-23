@@ -1,7 +1,7 @@
 import { store } from './store.svelte.js';
 import { toast } from './toast.svelte.js';
 import { api } from './api.js';
-import { bandcampTrack, sourceMeta, spotifyBlocked, spotifyReason, spotifyTrackId, youtubeId } from './sources.js';
+import { bandcampTrack, sourceMeta, spotifyBlocked, spotifyReason, spotifyTrackId, youtubeBlocked, youtubeId } from './sources.js';
 import { spotifyStatusNow } from './spotifycheck.js';
 import { AudioEngine, SpotifyEngine, YouTubeEngine } from './engines.js';
 
@@ -48,7 +48,7 @@ function target(t, source) {
     const id = spotifyTrackId(t.spotify);
     return id ? `spotify:track:${id}` : null;
   }
-  if (source === 'youtube') return youtubeId(t.youtube);
+  if (source === 'youtube') return youtubeBlocked(t) ? null : youtubeId(t.youtube); // (won't play here)
   if (source === 'bandcamp') return bandcampTrack(t.bandcamp);
   if (source === 'local') return t.local && t.local_status === 'ok' ? `/api/local/${encodeURIComponent(t.id)}` : null;
   return null;
@@ -180,8 +180,10 @@ class Player {
       ended() {
         if (self.#engine === engine) self.#ended();
       },
-      error(message) {
-        if (self.#engine === engine) self.#failed(message);
+      error(message, info) {
+        if (self.#engine !== engine) return;
+        if (info?.youtube) self.#youtubeRefused(info.youtube);
+        self.#failed(message);
       },
     };
     if (kind === 'youtube') engine = new YouTubeEngine(on, this.#hosts.youtube);
@@ -431,6 +433,19 @@ class Player {
     }
   }
 
+  /**
+   * YouTube's player refused the video (100: removed or private; 101/150: not allowed on other
+   * sites). Some browsers get that for every video, so it isn't taken on trust: the server asks
+   * YouTube, and only its answer marks the link (then the track plays from elsewhere from now on).
+   */
+  #youtubeRefused(code) {
+    if (![100, 101, 150].includes(code) || !this.currentId) return;
+    const id = this.currentId;
+    api('/tracks/youtube-check', { method: 'POST', body: { id }, background: true })
+      .then(({ status }) => status && store.patchTracks({ [id]: { youtube_status: status } }))
+      .catch(() => {});
+  }
+
   /** A source failed: try the next one the track has (unless that source was asked for). */
   #failed(message) {
     const track = this.current;
@@ -440,7 +455,12 @@ class Player {
       toast(`Couldn’t play from ${label}: ${message}. Trying ${sourceMeta(next).label}…`, 'error');
       this.#start(track, next, { explicit: false, tried: this.#tried });
     } else {
-      toast(`Couldn’t play “${track?.title ?? 'this track'}” from ${label}: ${message}`, 'error');
+      // (Nothing else to play it from: a YouTube video can be swapped for another right here.)
+      const action =
+        this.source === 'youtube' && track
+          ? { label: 'Find another video', run: () => import('./actions.js').then((m) => m.findOnYouTube(track)) }
+          : null;
+      toast(`Couldn’t play “${track?.title ?? 'this track'}” from ${label}: ${message}`, 'error', { action, duration: action ? 10_000 : 0 });
       this.loading = false;
       this.paused = true;
     }

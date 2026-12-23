@@ -18,7 +18,7 @@ Bandcamp release and a file from your own collection, and play them one after an
 | Source | Plays in | Needs |
 | --- | --- | --- |
 | **Spotify** | Spotify's embedded player | A Spotify login in this browser; **Premium** for full tracks (otherwise short previews) |
-| **YouTube** | YouTube's embedded player | Nothing (YouTube may show its ads) |
+| **YouTube** | YouTube's embedded player | The video's owner allowing it to play on other sites (most do); YouTube may show its ads |
 | **Bandcamp** | The page itself, streamed from Bandcamp | The artist allowing the track to be streamed |
 | **Local file** | The page itself, streamed from your disk | The file being in your local music folder |
 
@@ -28,9 +28,14 @@ Each row shows its sources as icons in the **Sources** column:
   platform instead). The source a track is playing from pulses in its color.
 - **faded**: missing; click it to add one (it opens a search, or the file picker).
 - **red dashed**: the linked file wasn't found.
-- **struck through**: Spotify has the track but won't play it here (pulled for licensing, not
-  available in your country, removed; hover for the reason). Click it to find a version that does
-  play, paste a link, or open it on Spotify.
+- **struck through**: the link won't play here, so the track plays from its other sources instead
+  (hover for the reason):
+  - **Spotify** has the track but won't play it (pulled for licensing, not available in your
+    country, removed). Click it to find a version that does play, paste a link, or open it on
+    Spotify.
+  - **YouTube**: the video's owner doesn't allow playing it on other sites, or it was removed or
+    made private. Click it to find a playable video, paste a link, check again, or watch it on
+    YouTube itself.
 
 You can add more platforms by hand: a `soundcloud`, `apple_music`, `tidal`, `deezer` or
 `youtube_music` column in `tracks.csv` gets its own icon and field (links only; they open on that
@@ -42,7 +47,8 @@ platform).
   YouTube, Bandcamp, local file**. Pressing play again on a paused track resumes from the source it
   was using.
 - **Fallback:** if a source fails (a pulled Spotify track, a removed video, a missing file), the
-  next one is tried, with a note saying why.
+  next one is tried, with a note saying why. A link that's known not to play here (struck through)
+  is skipped altogether, so the next source *is* the track's source until you fix the link.
 - **Choosing yourself:** click a colored source icon, or right-click a track → *Play from ▸*.
 - **Spotify only gives previews here?** (No Premium, or not logged in to Spotify in this browser.)
   Spotify's player doesn't say, but the length it reports does: half a minute or less for a track
@@ -76,6 +82,12 @@ platform).
 - YouTube decides whether to show ads, as it does on its own site.
 - Any video works: official uploads, "Topic" channels, live recordings, fan uploads, full-album
   videos. That's what makes it useful for music YouTube Music doesn't carry.
+- **Some owners don't allow their videos to play on other sites** (YouTube's player refuses them
+  outside youtube.com). Playlister asks YouTube about each linked video once, in the background (a
+  tiny request), and again whenever YouTube's player refuses one: such a video's icon is struck
+  through, the track plays from its other sources, and *Find a playable video…* finds another one
+  (an official "Topic" upload usually plays). Videos found automatically are checked before
+  they're linked.
 
 ### Bandcamp
 
@@ -115,14 +127,15 @@ key](spotify.md#the-spotify-api-key).)
 
 ### Quietly, when you open a playlist
 
-Opening a playlist looks after its tracks with **nothing to play** (including ones whose only link
-is a Spotify one that Spotify won't play here, or, when Spotify only gives previews, any track only
-Spotify has):
+Opening a playlist looks after its tracks with **nothing to play** (including ones whose only links
+won't play here, like a Spotify track pulled in your country or a YouTube video its owner keeps on
+YouTube, or, when Spotify only gives previews, any track only Spotify has):
 
 1. **Another copy of the same song in your library** is checked first, and its links are used:
    another playlist may have the album version, or a copy you added from YouTube, Bandcamp or a file.
 2. The rest are **searched on YouTube** in the background, and **clear** matches are linked straight
-   away: no prompts, nothing to review, just a one-line note under the source pills.
+   away, once YouTube confirms the video may play here: no prompts, nothing to review, just a
+   one-line note under the source pills.
 
 Each track is only searched once; its unsure matches wait for *Auto-link YouTube…*, which reuses
 them.
@@ -144,8 +157,9 @@ full-album video linked to several songs doesn't make them "the same".)
 ## Auto-link Spotify / YouTube
 
 A playlist's ⋯ (or a selection's menu, or the *All tracks* ⋯) → **Auto-link Spotify…** /
-**Auto-link YouTube…** searches that service in the background for every track without a link there
-(Spotify: also every track whose link Spotify won't play here). A chip shows the progress; you can
+**Auto-link YouTube…** searches that service in the background for every track without a link there,
+and every track whose link won't play here (for those, the review says it replaces a link that
+won't play). A chip shows the progress; you can
 keep working.
 
 When it's done, **Review** shows:

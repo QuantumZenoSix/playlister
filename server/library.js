@@ -26,7 +26,7 @@ import { ExportError, metaKey, norm, readSpotifyExport } from './spotify.js';
 import { albumKey, sameSong, titlesAgree } from './match.js';
 import { appleCovers, bandcampCovers, spotifyCovers } from './coversearch.js';
 import { bestSpotifyMatch, checkCredentials, findOnSpotify, searchSpotify } from './spotifyapi.js';
-import { judgeVideos, pickVideo, searchYouTube, videoId, watchUrl, youtubeLength } from './youtube.js';
+import { judgeVideos, pickVideo, searchYouTube, videoId, watchUrl, youtubeEmbeddable, youtubeLength } from './youtube.js';
 import { pickBandcamp, rankBandcamp, searchBandcamp } from './bandcamp.js';
 import { createArtCache } from './art.js';
 import * as spotifyUser from './spotifyuser.js';
@@ -66,6 +66,16 @@ function linkKey(source, value) {
 }
 const unlinkedOf = (row) => new Set(String(row?.unlinked ?? '').split(' ').filter(Boolean));
 const isUnlinked = (row, source, value) => unlinkedOf(row).has(linkKey(source, value));
+/** The track's YouTube video won't play here (its owner doesn't allow other sites, or it's gone). */
+const ytBlocked = (row) => Boolean(row?.youtube && row.youtube_status && row.youtube_status !== 'ok');
+/** A verdict without one video (the track's current one, which won't play here). */
+function withoutVideo(verdict, id) {
+  if (!id || !verdict?.candidates?.some((c) => c.id === id)) return verdict;
+  const candidates = verdict.candidates.filter((c) => c.id !== id);
+  if (!candidates.length) return { kind: 'none', candidates: [] };
+  return { ...verdict, kind: verdict.kind === 'clear' && verdict.candidates[0].id === id ? 'close' : verdict.kind, candidates };
+}
+
 /** The user has removed a `source` link from this track before. */
 const removedBefore = (row, source) => [...unlinkedOf(row)].some((k) => k.startsWith(`${source}:`));
 /** Records a link change made by the user: the old link is remembered, a re-added one forgiven. */
@@ -698,7 +708,10 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, spotif
       label: 'YouTube',
       pause: () => 300 + Math.random() * 300, // be gentle with the public search page
       async find(t) {
-        const verdict = judgeVideos(await searchYouTube(`${t.artist} ${files.coreTitle(t.title)}`.trim()), t);
+        // (Not the video the track has now if it won't play here: another one.)
+        const avoid = ytBlocked(t) ? videoId(t.youtube) : null;
+        const found = (await searchYouTube(`${t.artist} ${files.coreTitle(t.title)}`.trim())).filter((v) => v.id !== avoid);
+        const verdict = judgeVideos(found, t);
         return {
           ...verdict,
           candidates: verdict.candidates.map((c) => ({
@@ -788,6 +801,32 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, spotif
   const checkResult = (linkId, a) => ({ linkId, status: a.playable ? 'ok' : a.reason, duration: a.duration, art: a.art });
 
   /** Saves what was found ({ duration?, art? } per track id) where the track doesn't have it yet. */
+  /**
+   * Saves whether YouTube videos play here ({ trackId → { youtube_status, video } }), for links
+   * that haven't changed meanwhile. A safety catch: if more than 30% of the checks so far say "won't
+   * play", something's off (YouTube turning us away, say), so those aren't saved, only the "ok"s.
+   */
+  const ytChecked = { all: 0, refused: 0 };
+  async function saveYouTubeChecks(found) {
+    for (const f of found.values()) {
+      ytChecked.all++;
+      if (f.youtube_status !== 'ok') ytChecked.refused++;
+    }
+    const suspicious = ytChecked.all >= 5 && ytChecked.refused / ytChecked.all > 0.3;
+    const patches = await db.mutate(['tracks'], (d) => {
+      const out = [];
+      for (const r of d.tracks.rows) {
+        const f = found.get(r.id);
+        if (!f || videoId(r.youtube) !== f.video || r.youtube_status === f.youtube_status) continue;
+        if (f.youtube_status !== 'ok' && suspicious) continue;
+        r.youtube_status = f.youtube_status;
+        out.push([r.id, { youtube_status: r.youtube_status }]);
+      }
+      return out;
+    });
+    for (const [id, patch] of patches) publish(id, patch);
+  }
+
   async function saveFound(found) {
     if (!found.size) return;
     const changed = await db.mutate(['tracks'], (d) => {
@@ -934,10 +973,11 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, spotif
       const copies = twins.same(r);
       for (const source of TWIN_SOURCES) {
         if (r[source] || removedBefore(r, source)) continue;
-        const o = copies.find((o) => o[source] && !isUnlinked(r, source, o[source]));
+        const o = copies.find((o) => o[source] && !isUnlinked(r, source, o[source]) && !(source === 'youtube' && ytBlocked(o)));
         if (!o) continue;
         plan[source] = o[source];
         if (source === 'spotify') plan.spotify_status = o.spotify_status ?? '';
+        if (source === 'youtube') plan.youtube_status = o.youtube_status ?? '';
       }
       if (copies.length) {
         if (!hasLength(r)) plan.duration = copies.find(hasLength)?.duration;
@@ -949,8 +989,8 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, spotif
         const file = r.local && files.resolveLocal(musicDir, r.local);
         if (k && artByAlbum.has(k) && !(file && covers.known(file))) plan.art = artByAlbum.get(k);
       }
-      for (const k of Object.keys(plan)) if (!plan[k] && k !== 'spotify_status') delete plan[k];
-      if (Object.keys(plan).some((k) => k !== 'spotify_status')) plans.set(r.id, plan);
+      for (const k of Object.keys(plan)) if (!plan[k] && k !== 'spotify_status' && k !== 'youtube_status') delete plan[k];
+      if (Object.keys(plan).some((k) => k !== 'spotify_status' && k !== 'youtube_status')) plans.set(r.id, plan);
     }
     if (!plans.size) return false;
     // Only files that play here are worth copying.
@@ -964,9 +1004,10 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, spotif
         if (!plan) continue;
         const patch = {};
         for (const [k, v] of Object.entries(plan)) {
-          if (k === 'spotify_status' || (k === 'duration' ? hasLength(row) : row[k])) continue; // (filled meanwhile)
+          if (k === 'spotify_status' || k === 'youtube_status' || (k === 'duration' ? hasLength(row) : row[k])) continue; // (filled meanwhile)
           patch[k] = row[k] = v;
           if (k === 'spotify') patch.spotify_status = row.spotify_status = plan.spotify_status;
+          if (k === 'youtube') patch.youtube_status = row.youtube_status = plan.youtube_status;
         }
         if (patch.local) patch.local_status = 'ok';
         if (Object.keys(patch).length) out.set(row.id, { ...patch, ...coverPatch(row, patch) });
@@ -1018,7 +1059,9 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, spotif
     });
     const albumNeeded = (r) => !r.album && Boolean(spotifyTrackId(r.spotify));
     const albums = rows.filter((r) => albumNeeded(r) && fresh(r, 'album', spotifyTrackId(r.spotify)));
-    const total = local.length + spotify.length + bandcamp.length + youtube.length + localCovers.length + albums.length;
+    // YouTube links not checked yet: does the video play outside YouTube (its owner may not allow it)?
+    const youtubeChecks = rows.filter((r) => videoId(r.youtube) && !r.youtube_status && fresh(r, 'youtube-ok', videoId(r.youtube)));
+    const total = local.length + spotify.length + youtubeChecks.length + bandcamp.length + youtube.length + localCovers.length + albums.length;
     if (!total) return;
     const f = (fill = { total, done: 0, status: 'running', cancel: false });
     // The latest version of a row (other work, like quiet linking or on-screen checks, may have
@@ -1087,6 +1130,14 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, spotif
       lookupSpotify.key = (r) => ['spotify', spotifyTrackId(r.spotify)];
       // ~2 a second: thousands of quick lookups in a row get "too many requests" from Spotify.
       await pass('spotify', spotify, 2, 600, lookupSpotify, saveSpotifyChecks, needsSpotify);
+      // 1b. YouTube: may the video play here? (A tiny oEmbed request each.)
+      const lookupYouTubeOk = async (r) => {
+        const id = videoId(r.youtube);
+        const status = await youtubeEmbeddable(id);
+        return status ? { youtube_status: status, video: id } : null;
+      };
+      lookupYouTubeOk.key = (r) => ['youtube-ok', videoId(r.youtube)];
+      await pass('youtube-check', youtubeChecks, 2, 400, lookupYouTubeOk, saveYouTubeChecks, (r) => Boolean(videoId(r.youtube)) && !r.youtube_status);
       // 2. Local files' tags, one at a time: on a network share each read holds a file thread for seconds.
       const lookupLocal = async (r) =>
         (await files.localStatus(musicDir, r.local)) === 'ok' ? files.readDuration(musicDir, r.local) : null;
@@ -1148,7 +1199,7 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, spotif
       status: quiet.status,
       error: quiet.error,
     };
-  const snapshot = (t) => ({ id: t.id, title: t.title, artist: t.artist, album: t.album, duration: t.duration, spotify: t.spotify, unlinked: t.unlinked });
+  const snapshot = (t) => ({ id: t.id, title: t.title, artist: t.artist, album: t.album, duration: t.duration, spotify: t.spotify, youtube: t.youtube, youtube_status: t.youtube_status, unlinked: t.unlinked });
 
   async function runQuiet(q) {
     let failures = 0;
@@ -1167,6 +1218,8 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, spotif
             continue;
           }
           let verdict = recall('youtube', t);
+          // (A remembered answer that is the video it has now, which won't play: search again.)
+          if (verdict && ytBlocked(t) && verdict.candidates?.[0]?.id === videoId(t.youtube)) verdict = null;
           const searched = !verdict;
           if (searched) {
             try {
@@ -1263,9 +1316,10 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, spotif
       if (!twins.length) continue;
       const plan = {};
       for (const source of ['youtube', 'bandcamp', 'local']) {
-        if (t[source] || removedBefore(t, source)) continue;
+        if ((t[source] && !(source === 'youtube' && ytBlocked(t))) || removedBefore(t, source)) continue;
         for (const o of twins) {
           if (!o[source] || isUnlinked(t, source, o[source])) continue;
+          if (source === 'youtube' && (ytBlocked(o) || videoId(o.youtube) === videoId(t.youtube))) continue;
           if (source === 'local' && !(await playsLocal(o.local))) continue;
           plan[source] = { value: o[source], from: o };
           break;
@@ -1293,8 +1347,9 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, spotif
             patch.spotify_status = row.spotify_status = 'ok';
             patch.art = row.art = from.art || '';
           } else {
-            if (row[source]) continue;
+            if (row[source] && !(source === 'youtube' && ytBlocked(row))) continue;
             patch[source] = row[source] = value;
+            if (source === 'youtube') patch.youtube_status = row.youtube_status = from.youtube_status ?? '';
           }
         }
         if (!hasLength(row) && Number(Object.values(plan)[0].from.duration) > 0) patch.duration = row.duration = String(Object.values(plan)[0].from.duration);
@@ -1321,7 +1376,7 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, spotif
       if (isUnlinked(r, source, o[source])) continue;
       if (source === 'youtube') {
         const id = videoId(o.youtube);
-        if (!id) continue;
+        if (!id || ytBlocked(o) || id === videoId(r.youtube)) continue;
         const candidate = { id, title: o.title, sub: o.artist, seconds: Number(o.duration) || 0, thumb: `https://i.ytimg.com/vi/${id}/mqdefault.jpg`, by };
         return { kind: 'clear', candidates: [candidate] };
       }
@@ -1333,13 +1388,19 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, spotif
     return null;
   }
 
-  /** Saves a quietly found YouTube video as the link (unless the track got one meanwhile). */
+  /**
+   * Saves a quietly found YouTube video as the link (unless the track got a working one meanwhile),
+   * once YouTube says the video may play here: a clear match that won't play is no use.
+   */
   async function quietLink(q, t, video) {
+    if (ytBlocked(t) && video.id === videoId(t.youtube)) return;
+    const status = await youtubeEmbeddable(video.id).catch(() => null);
+    if (status && status !== 'ok') return;
     const patch = await db.mutate(['tracks'], (d) => {
       const row = d.tracks.rows.find((r) => r.id === t.id);
       // Not if it got a link meanwhile, or the user has removed a YouTube link from it before.
-      if (!row || row.youtube || removedBefore(row, 'youtube') || isUnlinked(row, 'youtube', video.id)) return null;
-      const p = { youtube: (row.youtube = watchUrl(video.id)) };
+      if (!row || (row.youtube && !ytBlocked(row)) || removedBefore(row, 'youtube') || isUnlinked(row, 'youtube', video.id)) return null;
+      const p = { youtube: (row.youtube = watchUrl(video.id)), youtube_status: (row.youtube_status = status ?? '') };
       if (video.seconds > 0 && !hasLength(row)) p.duration = row.duration = String(video.seconds);
       return p;
     });
@@ -1399,6 +1460,7 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, spotif
             if (verdict.kind !== 'skip') remember(j.source, t, verdict);
           }
           verdict = withoutUnlinked(verdict, t, j.source);
+          if (j.source === 'youtube' && ytBlocked(t)) verdict = withoutVideo(verdict, videoId(t.youtube));
           if (verdict.kind === 'skip') j.fine = (j.fine ?? 0) + 1;
           else if (verdict.kind === 'none') j.none++;
           else {
@@ -1408,7 +1470,12 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, spotif
               artist: t.artist,
               album: t.album,
               ...verdict,
-              replaces: j.source === 'spotify' && t.spotify ? statuses.get(t.id)?.status || t.spotify_status : undefined,
+              replaces:
+                j.source === 'spotify' && t.spotify
+                  ? statuses.get(t.id)?.status || t.spotify_status
+                  : j.source === 'youtube' && ytBlocked(t)
+                    ? t.youtube_status
+                    : undefined,
               linked: false,
             });
           }
@@ -1532,6 +1599,7 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, spotif
           t.local_status = r.local ? await files.localStatus(musicDir, r.local) : null;
           t.cover = coverOf(r, t.local_status);
           t.coverChosen = Boolean(r.chosen_cover);
+          t.youtube_status = r.youtube_status;
           return t;
         }),
       );
@@ -1875,13 +1943,14 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, spotif
           if (changed) throw new HttpError(403, 'Tracks imported from Spotify can’t be edited (their links and local file can).');
         }
         addColumns(d.tracks, Object.keys(sources));
-        const before = { spotify: row.spotify, bandcamp: row.bandcamp };
+        const before = { spotify: row.spotify, bandcamp: row.bandcamp, youtube: row.youtube };
         for (const [k, v] of Object.entries(sources)) if (v !== row[k]) noteLinkChange(row, k, row[k], v);
         Object.assign(row, details, sources);
         if (row.spotify !== before.spotify) {
           row.spotify_status = ''; // a new link hasn't been checked yet
           row.art = ''; // …and its cover may differ
         } else if (row.bandcamp !== before.bandcamp && !spotifyTrackId(row.spotify)) row.art = '';
+        if (row.youtube !== before.youtube) row.youtube_status = ''; // a new video: checked soon
         return { ok: true };
       }).finally(() => fillOne(id).catch(() => {}));
     },
@@ -1947,6 +2016,28 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, spotif
       return out;
     },
 
+    /**
+     * Asks YouTube now whether a track's video may play here (the icon's "Check again", or after
+     * YouTube's player refused it: that alone isn't trusted, since some browsers get refusals for
+     * every video). Saves the answer. → { status } ('ok', 'NOT_EMBEDDABLE', 'NOT_FOUND' or null)
+     */
+    async checkYouTube(input) {
+      const data = await requireDb();
+      const row = data.tracks.rows.find((r) => r.id === String(input?.id ?? ''));
+      const id = row && videoId(row.youtube);
+      if (!id) throw new HttpError(404, 'That track has no YouTube link');
+      const status = await youtubeEmbeddable(id);
+      if (!status) return { status: null };
+      const changed = await db.mutate(['tracks'], (d) => {
+        const r = d.tracks.rows.find((x) => x.id === row.id);
+        if (!r || videoId(r.youtube) !== id || r.youtube_status === status) return false;
+        r.youtube_status = status;
+        return true;
+      });
+      if (changed) publish(row.id, { youtube_status: status });
+      return { status };
+    },
+
     /** Sets, or with '' goes back to the automatic, the cover of tracks: { changes: [{ id, url }] } → { changed, before } */
     async setCover(input) {
       const changes = Array.isArray(input?.changes) ? input.changes : null;
@@ -1996,6 +2087,7 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, spotif
           noteLinkChange(row, source, row[source], value);
           row[source] = value;
           if (source === 'spotify') [row.spotify_status, row.art] = ['', ''];
+          else if (source === 'youtube') row.youtube_status = '';
           else if (source === 'bandcamp' && !spotifyTrackId(row.spotify)) row.art = '';
           changed++;
         }
@@ -2353,10 +2445,11 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, spotif
       const { playlistId, label, want } = resolveTarget(data, input);
       // Spotify auto-link also looks for another version of tracks whose link won't play here.
       // (Linked tracks that were never checked are checked first, and only searched if they won't play.)
-      const needs = (t) => (source === 'spotify' ? !t.spotify || t.spotify_status !== 'ok' : !t[source]);
+      // (Likewise YouTube auto-link: tracks whose video won't play here get another one.)
+      const needs = (t) => (source === 'spotify' ? !t.spotify || t.spotify_status !== 'ok' : source === 'youtube' ? !t.youtube || ytBlocked(t) : !t[source]);
       const todo = data.tracks.rows
         .filter((t) => (!want || want.has(t.id)) && needs(t) && t.title)
-        .map((t) => ({ id: t.id, title: t.title, artist: t.artist, album: t.album, duration: t.duration, spotify: t.spotify, spotify_status: t.spotify_status, unlinked: t.unlinked }));
+        .map((t) => ({ id: t.id, title: t.title, artist: t.artist, album: t.album, duration: t.duration, spotify: t.spotify, spotify_status: t.spotify_status, youtube: t.youtube, youtube_status: t.youtube_status, unlinked: t.unlinked }));
       // Another copy of the song in the library already has the link: a clear match, no search.
       const twins = twinIndex(data.tracks.rows);
       const rowById = new Map(data.tracks.rows.map((r) => [r.id, r]));
@@ -2409,6 +2502,7 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, spotif
             const id = videoId(l.value);
             if (!id) continue;
             row.youtube = watchUrl(id);
+            row.youtube_status = ''; // checked soon (in the background)
           } else {
             const id = spotifyTrackId(l.value);
             if (!id) continue;
@@ -2456,7 +2550,7 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, spotif
         (Array.isArray(ids) ? ids.map(String) : [])
           .filter((id) => inList.has(id) && !copied.has(id))
           .map((id) => byId.get(id))
-          .filter((t) => t && !t.youtube && t.title && !removedBefore(t, 'youtube'));
+          .filter((t) => t && (!t.youtube || ytBlocked(t)) && t.title && !removedBefore(t, 'youtube'));
       // Searched before? Skip it, unless that search found a clear match (then just link it).
       const fresh = (t) => {
         const m = recall('youtube', t);

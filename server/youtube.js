@@ -97,6 +97,30 @@ export async function youtubeLength(id) {
   return Number((await res.json())?.videoDetails?.lengthSeconds) || 0;
 }
 
+/**
+ * Whether a video plays outside YouTube (in the page): 'ok', 'NOT_EMBEDDABLE' (its owner turned
+ * that off, or it's private) or 'NOT_FOUND' (removed). From YouTube's oEmbed endpoint, which answers
+ * "401 Unauthorized" for videos that can't be embedded; a tiny request. null when it can't tell.
+ */
+export async function youtubeEmbeddable(id) {
+  if (!id) return null;
+  await whenReady('youtube');
+  let res;
+  try {
+    res = await fetch(`https://www.youtube.com/oembed?format=json&url=${encodeURIComponent(watchUrl(id))}`, {
+      headers: HEADERS,
+      signal: AbortSignal.timeout(10_000),
+    });
+  } catch {
+    return null;
+  }
+  if (res.status === 429) throw tooMany(res);
+  if (res.ok) return 'ok';
+  if (res.status === 401 || res.status === 403) return 'NOT_EMBEDDABLE';
+  if (res.status === 404 || res.status === 400) return 'NOT_FOUND';
+  return null;
+}
+
 /** The results page (the fallback): its data sits in a script tag. */
 async function scrape(query) {
   const url = `https://www.youtube.com/results?search_query=${encodeURIComponent(query)}&sp=EgIQAQ%253D%253D`;

@@ -129,6 +129,20 @@ const SPOTIFY_REASONS = {
   UNAVAILABLE: 'unavailable on Spotify',
 };
 
+/** The track's YouTube video won't play here (its owner doesn't allow other sites, or it's gone). */
+export const youtubeBlocked = (t) => Boolean(t?.youtube && t.youtube_status && t.youtube_status !== 'ok');
+
+const YOUTUBE_REASONS = {
+  NOT_EMBEDDABLE: 'its owner doesn’t allow playing it on other sites',
+  NOT_FOUND: 'the video was removed or made private',
+};
+
+/** Why YouTube won't play a track's video here, in a few words. */
+export function youtubeReason(t) {
+  const s = String(t?.youtube_status ?? '');
+  return YOUTUBE_REASONS[s] ?? (s ? `YouTube says ${s.toLowerCase().replace(/_/g, ' ')}` : '');
+}
+
 /** Why Spotify won't play a track, in a few words. */
 export function spotifyReason(t) {
   const s = String(t?.spotify_status ?? '');

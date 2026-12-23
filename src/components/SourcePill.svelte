@@ -1,8 +1,8 @@
 <script>
   import Icon from './Icon.svelte';
-  import { sourceMeta, sourceHref, spotifyBlocked, spotifyReason } from '../lib/sources.js';
+  import { sourceMeta, sourceHref, spotifyBlocked, spotifyReason, youtubeBlocked, youtubeReason } from '../lib/sources.js';
   import { player, canPlayFrom } from '../lib/player.svelte.js';
-  import { chooseLocalFile, editTrack, findOnBandcamp, findOnSpotify, findOnYouTube, openSourceMenu, openSpotifyFix } from '../lib/actions.js';
+  import { chooseLocalFile, editTrack, findOnBandcamp, findOnSpotify, findOnYouTube, openSourceMenu, openSpotifyFix, openYouTubeFix } from '../lib/actions.js';
 
   let { source, track } = $props();
 
@@ -12,7 +12,7 @@
   const value = $derived(track[source]);
   const href = $derived(source === 'local' ? null : sourceHref(source, value));
   const playable = $derived(canPlayFrom(track, source));
-  const blocked = $derived(source === 'spotify' && spotifyBlocked(track));
+  const blocked = $derived((source === 'spotify' && spotifyBlocked(track)) || (source === 'youtube' && youtubeBlocked(track)));
   /** This is the source the track is playing (or paused) from. */
   const live = $derived(player.currentId === track.id && player.source === source);
   const state = $derived(live ? (player.paused && !player.loading ? 'paused' : 'playing') : null);
@@ -54,8 +54,10 @@
     class="src blocked"
     style:--c={meta.color}
     oncontextmenu={(e) => openSourceMenu(e, track, source)}
-    title="Not playable on Spotify ({spotifyReason(track)}): it plays from your other sources instead. Click to find another version"
-    onclick={(e) => openSpotifyFix(e.currentTarget, track)}
+    title={source === 'youtube'
+      ? `Not playable here (${youtubeReason(track)}): it plays from your other sources instead. Click to find another video`
+      : `Not playable on Spotify (${spotifyReason(track)}): it plays from your other sources instead. Click to find another version`}
+    onclick={(e) => (source === 'youtube' ? openYouTubeFix(e.currentTarget, track) : openSpotifyFix(e.currentTarget, track))}
   >
     <Icon name={meta.icon} />
   </button>

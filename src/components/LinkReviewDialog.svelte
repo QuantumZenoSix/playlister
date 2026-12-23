@@ -6,7 +6,7 @@
   import { jobs } from '../lib/jobs.svelte.js';
   import { api } from '../lib/api.js';
   import { toast } from '../lib/toast.svelte.js';
-  import { sourceMeta, spotifyReason } from '../lib/sources.js';
+  import { sourceMeta, spotifyReason, youtubeReason } from '../lib/sources.js';
   import { fmtCount, fmtTime } from '../lib/util.js';
   import { createTicker, isSelectAll, onControl } from '../lib/ticker.js';
 
@@ -179,7 +179,12 @@
             <span class={['kind', p.kind]}>{KINDS[p.kind] ?? p.kind}</span>
           {/if}
           {#if p.replaces}
-            <span class="kind replaces" title="Its current Spotify link won’t play: {spotifyReason({ spotify_status: p.replaces })}">
+            <span
+              class="kind replaces"
+              title={source === 'youtube'
+                ? `Its current video won’t play here: ${youtubeReason({ youtube_status: p.replaces })}`
+                : `Its current Spotify link won’t play: ${spotifyReason({ spotify_status: p.replaces })}`}
+            >
               Replaces a link that won’t play
             </span>
           {/if}

@@ -43,7 +43,7 @@ tab. Make a backup first if you're doing something big.
 
 | File | Columns |
 | --- | --- |
-| `tracks.csv` | `id, title, artist, album, duration, origin, spotify, spotify_status, local, youtube, bandcamp, art, chosen_cover, unlinked, added_at` |
+| `tracks.csv` | `id, title, artist, album, duration, origin, spotify, spotify_status, local, youtube, youtube_status, bandcamp, art, chosen_cover, unlinked, added_at` |
 | `playlists.csv` | `id, name, description, folder_id, position, created_at, export_name` |
 | `playlist_tracks.csv` | `playlist_id, track_id, added_at` |
 | `folders.csv` | `id, name, parent_id, position, created_at` |
@@ -58,6 +58,8 @@ About `tracks.csv`:
   the folder and just update the setting. Absolute, `~/…` and `file://` paths work too.
 - `spotify_status` is blank (not checked yet), `ok`, or why Spotify won't play the link here
   (`COUNTRY_RESTRICTED`, `NOT_FOUND`, …).
+- `youtube_status` is the same for the YouTube link: blank, `ok`, `NOT_EMBEDDABLE` (its owner
+  doesn't allow playing it on other sites) or `NOT_FOUND` (removed or private).
 - `art` is the cover image found for the track (Spotify or Bandcamp); `chosen_cover` is one you
   picked with *Choose cover…*, which is shown instead.
 - `unlinked` lists links you removed (`youtube:<id> local:<path> …`), which auto-link and quiet
@@ -92,7 +94,7 @@ to a service when a feature needs it, and only sends what that feature needs:
 | --- | --- | --- |
 | **Spotify** (open.spotify.com) | Playing a Spotify track; checking whether Spotify plays a link, its length and cover; filling in an album; opening an artist or album name | The Spotify track ID |
 | **Spotify Web API** (api.spotify.com, accounts.spotify.com) | Only with your API key: searching Spotify, *Auto-link Spotify*, cover search; with your account connected: *Add what you're playing* | Search words (artist, title, album); your app's key; your account's sign-in |
-| **YouTube** (youtube.com, youtube-nocookie.com) | Playing a YouTube track; searching YouTube (the Find window, quiet linking, *Auto-link YouTube*); looking up a video's length or a pasted link | Search words (artist and title); the video ID |
+| **YouTube** (youtube.com, youtube-nocookie.com) | Playing a YouTube track; searching YouTube (the Find window, quiet linking, *Auto-link YouTube*); looking up a video's length or a pasted link; checking whether a linked video may play outside YouTube | Search words (artist and title); the video ID |
 | **`yt-dlp`** (if installed) | When YouTube's search page doesn't answer | The same search words, to YouTube |
 | **Bandcamp** | Playing a Bandcamp track; searching Bandcamp; reading a pasted link or a track's page | Search words; the Bandcamp link |
 | **Apple Music** (itunes.apple.com) | Only when you open *Choose cover…* | The artist and album name |

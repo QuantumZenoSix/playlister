@@ -6,7 +6,7 @@ import { ui, ask, openMenu, pickPath, searchLinks, searchOnYouTube } from './ui.
 import { toast, toastAfterReload } from './toast.svelte.js';
 import { undoable } from './undo.js';
 import { api, download } from './api.js';
-import { sourceHref, sourceMeta, spotifyBlocked, spotifyReason, spotifyTrackId } from './sources.js';
+import { sourceHref, sourceMeta, spotifyBlocked, spotifyReason, spotifyTrackId, youtubeBlocked, youtubeReason } from './sources.js';
 import { spotifyNow } from './spotifynow.svelte.js';
 import { dirname, fmtCount, fmtWait, hue, playlistHref } from './util.js';
 
@@ -557,13 +557,15 @@ export async function autoLinkSource(source, target, { confirm = true } = {}) {
   const where = target.playlistId ? `in ${listName(target.playlistId)}` : target.trackIds ? 'selected' : 'in your library';
   const missing = tracks.filter((t) => !t[source]).length;
   // Spotify also looks for another version of tracks it won't play, after checking any linked
-  // tracks that haven't been checked yet.
-  const blocked = source === 'spotify' ? tracks.filter(spotifyBlocked).length : 0;
+  // tracks that haven't been checked yet; YouTube for another video of tracks whose video won't
+  // play here.
+  const isBlocked = source === 'spotify' ? spotifyBlocked : source === 'youtube' ? youtubeBlocked : () => false;
+  const blocked = tracks.filter(isBlocked).length;
   const unchecked = source === 'spotify' ? tracks.filter((t) => t.spotify && !t.spotify_status).length : 0;
   if (!missing && !blocked && !unchecked) {
     return toast(source === 'spotify' ? `Every track ${where} already plays on Spotify` : `Every track ${where} already has a ${label} link`);
   }
-  const why = missing && blocked ? 'without a link or that Spotify won’t play' : blocked ? 'that Spotify won’t play' : 'without a link';
+  const why = missing && blocked ? `without a link or that ${label} won’t play` : blocked ? `that ${label} won’t play` : 'without a link';
   // Did the service ask for a long wait (Spotify's can last a day)? Then nothing new can be
   // searched until it's over, but results remembered from earlier searches still can be used.
   const wait = await api('/limits', { background: true }).then(
@@ -599,7 +601,7 @@ export async function autoLinkSource(source, target, { confirm = true } = {}) {
       (r) => new Set(r.ids),
       () => new Set(),
     );
-    const searchIds = tracks.filter((t) => !t[source] || (source === 'spotify' && spotifyBlocked(t))).map((t) => t.id);
+    const searchIds = tracks.filter((t) => !t[source] || isBlocked(t)).map((t) => t.id);
     const reused = searchIds.filter((id) => remembered.has(id)).length;
     if (paused && !reused) {
       return toast(
@@ -667,6 +669,31 @@ export function openSpotifyFix(anchor, track) {
     { label: 'Find another version on Spotify', icon: 'sparkles', run: () => findSpotifyVersion(track) },
     { label: 'Paste a Spotify link…', icon: 'edit', run: () => editTrack(track) },
     ...(href ? [{ label: 'Open on Spotify', icon: 'external', run: () => window.open(href, '_blank', 'noopener') }] : []),
+  ]);
+}
+
+/** A YouTube video that won't play here: find another, paste one, check again, or watch it on YouTube. */
+export function openYouTubeFix(anchor, track) {
+  const href = sourceHref('youtube', track.youtube);
+  openMenu(anchor, [
+    { heading: `YouTube: ${youtubeReason(track)}` },
+    { label: 'Find a playable video…', icon: 'sparkles', run: () => findOnYouTube(track) },
+    { label: 'Paste a YouTube link…', icon: 'edit', run: () => editTrack(track) },
+    {
+      label: 'Check again',
+      icon: 'reset',
+      run: async () => {
+        try {
+          const { status } = await api('/tracks/youtube-check', { method: 'POST', body: { id: track.id } });
+          if (!status) return toast('YouTube didn’t answer: try again in a moment', 'error');
+          store.patchTracks({ [track.id]: { youtube_status: status } });
+          toast(status === 'ok' ? 'YouTube plays it here now' : `Still won’t play here: ${youtubeReason({ youtube_status: status })}`, status === 'ok' ? 'info' : 'error');
+        } catch (err) {
+          toast(err.message, 'error');
+        }
+      },
+    },
+    ...(href ? [{ label: 'Watch it on YouTube', icon: 'external', run: () => window.open(href, '_blank', 'noopener') }] : []),
   ]);
 }
 
@@ -741,7 +768,13 @@ export function openSourceMenu(e, track, source) {
   const items = [];
   if (canPlayFrom(track, source)) items.push({ label: `Play from ${meta.label}`, icon: 'play', run: () => player.play(track, undefined, { source }) });
   if (href) items.push({ label: `Open on ${meta.label}`, icon: 'external', run: () => window.open(href, '_blank', 'noopener') });
-  if (source === 'youtube') items.push({ label: track.youtube ? 'Change YouTube link…' : 'Find on YouTube…', icon: 'search', run: () => findOnYouTube(track) });
+  if (source === 'youtube') {
+    items.push(
+      youtubeBlocked(track)
+        ? { label: 'Find a playable video…', icon: 'sparkles', run: () => findOnYouTube(track) }
+        : { label: track.youtube ? 'Change YouTube link…' : 'Find on YouTube…', icon: 'search', run: () => findOnYouTube(track) },
+    );
+  }
   else if (source === 'bandcamp') items.push({ label: track.bandcamp ? 'Change Bandcamp link…' : 'Find on Bandcamp…', icon: 'search', run: () => findOnBandcamp(track) });
   else if (source === 'local') items.push({ label: track.local ? 'Change local file…' : 'Choose local file…', icon: 'folder', run: () => chooseLocalFile(track) });
   else if (source === 'spotify') {
@@ -964,12 +997,13 @@ export function trackMenuItems(rows) {
       const active = player.currentId === t.id && !player.paused;
       items.push({ label: active ? 'Pause' : 'Play', icon: active ? 'pause' : 'play', run: () => player.toggle(t) });
       const sources = playableSources(t);
-      if (sources.length > 1 || spotifyBlocked(t)) {
+      if (sources.length > 1 || spotifyBlocked(t) || youtubeBlocked(t)) {
         items.push({
           label: 'Play from',
           icon: 'wave',
           items: [
             ...(spotifyBlocked(t) ? [{ label: 'Spotify', icon: 'spotify', hint: `Not playable: ${spotifyReason(t)}`, disabled: true }] : []),
+            ...(youtubeBlocked(t) ? [{ label: 'YouTube', icon: 'youtube', hint: `Not playable: ${youtubeReason(t)}`, disabled: true }] : []),
             ...sources.map((src) => ({
               label: sourceMeta(src).label,
               icon: sourceMeta(src).icon,
@@ -1016,7 +1050,11 @@ export function trackMenuItems(rows) {
     items.push({ label: t.local ? 'Change local file…' : 'Choose local file…', icon: 'folder', run: () => chooseLocalFile(t) });
     items.push({ label: t.locked ? 'Links & local file…' : 'Edit details…', icon: 'edit', run: () => editTrack(t) });
     items.push({ label: 'Choose cover…', icon: 'image', run: () => (ui.coverPicker = { trackId: t.id }) });
-    items.push({ label: t.youtube ? 'Change YouTube link…' : 'Find on YouTube…', icon: 'youtube', run: () => findOnYouTube(t) });
+    items.push(
+      youtubeBlocked(t)
+        ? { label: 'Find a playable video on YouTube…', icon: 'youtube', hint: `This video: ${youtubeReason(t)}`, run: () => findOnYouTube(t) }
+        : { label: t.youtube ? 'Change YouTube link…' : 'Find on YouTube…', icon: 'youtube', run: () => findOnYouTube(t) },
+    );
     items.push({ label: t.bandcamp ? 'Change Bandcamp link…' : 'Find on Bandcamp…', icon: 'bandcamp', run: () => findOnBandcamp(t) });
     if (spotifyBlocked(t) || !t.spotify) {
       items.push({

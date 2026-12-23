@@ -43,6 +43,12 @@ Its Spotify icon is struck through (hover for the reason) and it plays from its 
 has none, opening its playlist looks for it on YouTube, and you can find another Spotify version
 with *Find a playable version on Spotify…*. The original link is kept.
 
+### Why is a track's YouTube icon crossed out?
+
+Its video won't play outside youtube.com: the owner turned that off, or the video was removed or
+made private. The track plays from its other sources instead. Click the icon to find a playable
+video (an official "Topic" upload usually is), paste another link, or watch it on YouTube itself.
+
 ### Why YouTube, and not YouTube Music?
 
 YouTube has everything YouTube Music has, plus what it doesn't: live recordings, fan uploads, rare

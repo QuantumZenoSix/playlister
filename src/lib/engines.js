@@ -121,7 +121,7 @@ export class YouTubeEngine {
                 this.on.ended();
               }
             },
-            onError: (e) => this.on.error(YT_ERRORS[e.data] ?? 'YouTube couldn’t play it'),
+            onError: (e) => this.on.error(YT_ERRORS[e.data] ?? 'YouTube couldn’t play it', { youtube: e.data }),
           },
         });
       });
