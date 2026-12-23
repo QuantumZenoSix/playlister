@@ -39,6 +39,11 @@
  *   GET    /api/bandcamp/stream?url=         the (expiring) audio stream of a Bandcamp track
  *   GET    /api/youtube/search?q=&title=&artist=   results for the in-page search window
  *   POST   /api/spotify/check                { trackIds } (≤ 50): can Spotify play their links here? → { statuses }
+ *   POST   /api/autolink/quiet               { playlistId, trackIds, checkIds? }: link clear YouTube matches for
+ *                                             tracks with nothing to play, no review (background) → progress | null
+ *   GET    /api/autolink/quiet               → { quiet: progress | null }
+ *   GET    /api/autolink/remembered?source=  → { ids } of tracks whose earlier search results auto-link reuses
+ *   GET    /api/bandcamp/search?q=&title=&artist=&album=   results for the in-page search window
  *   GET    /api/jobs/current                 progress of that job
  *   POST   /api/jobs/current/cancel
  *
@@ -96,6 +101,12 @@ export function createApi(options) {
 
     ['POST', 'autolink/start', ({ json }) => json().then(library.startAutoLink)],
     ['POST', 'spotify/check', ({ json }) => json().then(library.checkSpotify)],
+    ['POST', 'autolink/quiet', ({ json }) => json().then(library.startQuietLink)],
+    ['GET', 'autolink/quiet', () => ({ quiet: library.quietLink() })],
+    ['GET', 'autolink/remembered', ({ q }) => library.rememberedIds(q.get('source'))],
+    ['GET', 'bandcamp/search', ({ q }) =>
+      library.bandcampSearch({ q: q.get('q'), title: q.get('title'), artist: q.get('artist'), album: q.get('album') }),
+    ],
     ['GET', 'youtube/search', ({ q }) => library.youtubeSearch({ q: q.get('q'), title: q.get('title'), artist: q.get('artist') })],
     ['GET', 'autolink/review', () => library.reviewAutoLink()],
     ['POST', 'autolink/link', ({ json }) => json().then(library.linkAutoLink)],

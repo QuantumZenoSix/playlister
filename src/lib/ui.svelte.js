@@ -6,7 +6,7 @@ export const ui = $state({
   autoLink: null, // { trackIds, title }
   batch: null, // BatchAddDialog: { title, playlistId, items?, paths?, origin }
   picker: null, // { mode, scope, show, start, selected, title, subtitle, track, resolve }
-  yt: null, // YouTube search window: { query, track: { title, artist }, resolve }
+  linkSearch: null, // YouTube / Bandcamp search window: { source, query, track: { title, artist, album }, resolve }
   review: false, // auto-link (YouTube / Spotify) review
   spotifyConnect: null, // { then } — asks for a Spotify API key, then runs then()
   prompt: null, // { title, message, value, placeholder, confirm, danger, resolve }
@@ -39,12 +39,15 @@ export function pickPath(options) {
 
 /** Opens a menu at an element (toggles if it's already open there) or at a point (right-click). */
 /** Opens the YouTube search window. Resolves to the chosen result ({ id, url, title, … }) or null. */
-export function searchOnYouTube(options) {
+/** The in-page search window for `source` ('youtube' | 'bandcamp'). → the chosen result, or null. */
+export function searchLinks(source, options) {
   return new Promise((resolve) => {
-    ui.yt?.resolve(null);
-    ui.yt = { ...options, resolve };
+    ui.linkSearch?.resolve(null);
+    ui.linkSearch = { ...options, source, resolve };
   });
 }
+export const searchOnYouTube = (options) => searchLinks('youtube', options);
+export const searchOnBandcamp = (options) => searchLinks('bandcamp', options);
 
 export function openMenu(anchor, items, { search = false } = {}) {
   ui.menu = anchor instanceof Element && ui.menu?.anchor === anchor ? null : { anchor, items, search };
@@ -62,4 +65,4 @@ export function closeMenu() {
 }
 
 export const anyDialogOpen = () =>
-  Boolean(ui.track || ui.settings || ui.startOver || ui.autoLink || ui.batch || ui.picker || ui.prompt || ui.yt || ui.review || ui.spotifyConnect);
+  Boolean(ui.track || ui.settings || ui.startOver || ui.autoLink || ui.batch || ui.picker || ui.prompt || ui.linkSearch || ui.review || ui.spotifyConnect);

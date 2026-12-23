@@ -13,7 +13,7 @@
   import SelectionBar from './components/SelectionBar.svelte';
   import PromptDialog from './components/PromptDialog.svelte';
   import FileBrowser from './components/FileBrowser.svelte';
-  import YouTubeSearch from './components/YouTubeSearch.svelte';
+  import LinkSearch from './components/LinkSearch.svelte';
   import LinkReviewDialog from './components/LinkReviewDialog.svelte';
   import SpotifyConnectDialog from './components/SpotifyConnectDialog.svelte';
   import PlayerDock from './components/PlayerDock.svelte';
@@ -193,7 +193,7 @@
 <BatchAddDialog />
 <PromptDialog />
 <FileBrowser />
-<YouTubeSearch />
+<LinkSearch />
 <LinkReviewDialog />
 <SpotifyConnectDialog />
 <Menu />

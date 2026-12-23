@@ -1,7 +1,7 @@
 <script>
   import { untrack } from 'svelte';
   import Icon from './Icon.svelte';
-  import { ui, searchOnYouTube } from '../lib/ui.svelte.js';
+  import { ui, searchLinks } from '../lib/ui.svelte.js';
   import { store } from '../lib/store.svelte.js';
   import { api } from '../lib/api.js';
   import { toast } from '../lib/toast.svelte.js';
@@ -114,15 +114,15 @@
     }
   }
 
-  /** In-page YouTube search; the chosen video becomes the link (and fills an empty new track). */
-  async function findYouTube() {
-    const pick = await searchOnYouTube({
+  /** In-page YouTube / Bandcamp search; the pick becomes the link (and fills an empty new track). */
+  async function findIn(source) {
+    const pick = await searchLinks(source, {
       query: `${form.artist} ${form.title}`.trim(),
-      track: { title: form.title, artist: form.artist },
+      track: { title: form.title, artist: form.artist, album: form.album },
     });
     if (!pick) return;
-    form.youtube = pick.url;
-    onLinkChange('youtube');
+    form[source] = pick.url;
+    onLinkChange(source);
   }
 
   /** Pasting a link into an empty new track fills in its details. */
@@ -275,8 +275,8 @@
                 autocomplete="off"
                 spellcheck="false"
               />
-              {#if s === 'youtube'}
-                <button type="button" class="btn ghost sm side" onclick={findYouTube} title="Search YouTube without leaving the page">
+              {#if s === 'youtube' || s === 'bandcamp'}
+                <button type="button" class="btn ghost sm side" onclick={() => findIn(s)} title="Search {meta.label} without leaving the page">
                   <Icon name="search" />Find
                 </button>
               {:else if meta.search}

@@ -2,7 +2,7 @@
   import Icon from './Icon.svelte';
   import { sourceMeta, sourceHref, spotifyBlocked, spotifyReason } from '../lib/sources.js';
   import { player, canPlayFrom } from '../lib/player.svelte.js';
-  import { chooseLocalFile, editTrack, findOnYouTube, openSpotifyFix } from '../lib/actions.js';
+  import { chooseLocalFile, editTrack, findOnBandcamp, findOnYouTube, openSpotifyFix } from '../lib/actions.js';
 
   let { source, track } = $props();
 
@@ -73,8 +73,12 @@
   <button
     class="src {value ? 'bad' : 'off'}"
     style:--c={meta.color}
-    title={value ? `Not a valid ${meta.label} link: ${value}` : source === 'youtube' ? 'No YouTube link: search YouTube' : `No ${meta.label} link — add one`}
-    onclick={() => (source === 'youtube' && !value ? findOnYouTube(track) : editTrack(track))}
+    title={value
+      ? `Not a valid ${meta.label} link: ${value}`
+      : source === 'youtube' || source === 'bandcamp'
+        ? `No ${meta.label} link: search ${meta.label}`
+        : `No ${meta.label} link — add one`}
+    onclick={() => (value ? editTrack(track) : source === 'youtube' ? findOnYouTube(track) : source === 'bandcamp' ? findOnBandcamp(track) : editTrack(track))}
   >
     <Icon name={meta.icon} />
   </button>

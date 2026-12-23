@@ -16,6 +16,7 @@ import { bandcampStream, bandcampUrl, linkDetails, spotifyAvailability, spotifyT
 import { ExportError, metaKey, readSpotifyExport } from './spotify.js';
 import { checkCredentials, findOnSpotify } from './spotifyapi.js';
 import { judgeVideos, pickVideo, searchYouTube, videoId, watchUrl } from './youtube.js';
+import { pickBandcamp, rankBandcamp, searchBandcamp } from './bandcamp.js';
 import { HttpError, expandHome, isInside, isObject, sleep, tildify, writeAtomic } from './util.js';
 
 const LINK_SOURCES = new Set(['youtube', 'bandcamp', 'youtube_music', 'soundcloud', 'apple_music', 'tidal', 'deezer']);
@@ -263,6 +264,7 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, spotif
       const { cancel, ...rest } = job;
       entries['autolink-review.json'] = json({ ...rest, status: rest.status === 'running' ? 'cancelled' : rest.status });
     }
+    if (Object.values(memory).some((list) => Object.keys(list).length)) entries['autolink-memory.json'] = json(memory);
     const scan = await fsp.readFile(indexFile).catch(() => null);
     if (scan) entries['music-index.json'] = new Uint8Array(scan);
     if (isObject(prefs)) entries['ui-prefs.json'] = json(prefs);
@@ -360,6 +362,7 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, spotif
       done: job.done,
       none: job.none,
       fine: job.fine ?? 0,
+      reused: job.reused ?? 0,
       failed: job.failed,
       pending: job.proposals.filter((p) => !p.linked).length,
       linked: job.proposals.filter((p) => p.linked).length,
@@ -380,6 +383,50 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, spotif
     .then((text) => {
       const saved = JSON.parse(text);
       if (!job && saved?.proposals) job = { ...saved, status: saved.status === 'running' ? 'cancelled' : saved.status, cancel: false };
+    })
+    .catch(() => {});
+
+  // ── Remembered search results (per platform, per track) ───────────────
+  // Every auto-link search result (found or not) is kept for 30 days, so running auto-link again,
+  // or opening a playlist (quiet YouTube linking), reuses it instead of searching again. It's
+  // keyed on the track's details: editing a title/artist/album searches afresh.
+  const memoryFile = path.join(dataDir, '.cache', 'autolink-memory.json');
+  const MEMORY_MS = 30 * 24 * 3600_000;
+  let memory = {}; // { [source]: { [trackId]: { key, at, kind, candidates } } }
+  let memoryTimer = null;
+  const memoKey = (source, t) =>
+    [t.artist, t.title, t.album, source === 'spotify' ? (spotifyTrackId(t.spotify) ?? '') : '']
+      .map((x) => String(x ?? '').trim().toLowerCase())
+      .join('|');
+
+  function recall(source, t) {
+    const m = memory[source]?.[t.id];
+    return m && m.key === memoKey(source, t) && Date.now() - m.at < MEMORY_MS ? m : null;
+  }
+  function remember(source, t, verdict) {
+    (memory[source] ??= {})[t.id] = { key: memoKey(source, t), at: Date.now(), kind: verdict.kind, candidates: verdict.candidates ?? [] };
+    saveMemorySoon();
+  }
+  function forget(source, ids) {
+    for (const id of ids) delete memory[source]?.[id];
+    saveMemorySoon();
+  }
+  function saveMemory() {
+    clearTimeout(memoryTimer);
+    const now = Date.now();
+    for (const list of Object.values(memory)) for (const [id, m] of Object.entries(list)) if (now - m.at >= MEMORY_MS) delete list[id];
+    return writeAtomic(memoryFile, JSON.stringify(memory)).catch(() => {});
+  }
+  function saveMemorySoon() {
+    clearTimeout(memoryTimer);
+    memoryTimer = setTimeout(saveMemory, 1500);
+  }
+  fsp
+    .readFile(memoryFile, 'utf8')
+    .then((text) => {
+      const saved = JSON.parse(text);
+      if (!isObject(saved)) return;
+      for (const [source, list] of Object.entries(saved)) memory[source] = { ...list, ...memory[source] };
     })
     .catch(() => {});
 
@@ -451,6 +498,111 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, spotif
     });
   }
 
+  // ── Quiet YouTube linking (when a playlist is opened) ──────────────────
+  // Tracks with nothing to play get a YouTube link straight away when there's a clear match:
+  // no prompts, nothing to review. Each track is searched once (see memory); unsure results wait
+  // for a manual Auto-link YouTube, which then reuses them.
+  let quiet = null;
+  const quietView = () =>
+    quiet && {
+      id: quiet.id,
+      playlistId: quiet.playlistId,
+      total: quiet.total,
+      done: quiet.done,
+      linked: quiet.linked,
+      checking: quiet.checking, // Spotify checks still to do
+      checked: quiet.checked,
+      links: quiet.links, // { [trackId]: youtube link } made in this run
+      statuses: quiet.statuses, // { [trackId]: spotify_status } learned in this run
+      status: quiet.status,
+      error: quiet.error,
+    };
+  const snapshot = (t) => ({ id: t.id, title: t.title, artist: t.artist, album: t.album, duration: t.duration, spotify: t.spotify });
+
+  async function runQuiet(q) {
+    let failures = 0;
+    let checkFailures = 0;
+    try {
+      while ((q.queue.length || q.checks.length) && !q.cancel) {
+        if (q.queue.length) {
+          // YouTube, one track at a time; only clear matches are linked.
+          while (job?.status === 'running' && job.source === 'youtube' && !q.cancel) await sleep(1000); // the user's own search first
+          if (q.cancel) break;
+          const t = q.queue.shift();
+          let verdict = recall('youtube', t);
+          const searched = !verdict;
+          if (searched) {
+            try {
+              verdict = await searchers.youtube.find(t);
+              remember('youtube', t, verdict);
+              failures = 0;
+            } catch (err) {
+              if (++failures >= 5) throw new Error(`YouTube searches keep failing (${err.message})`);
+              verdict = null;
+            }
+          }
+          if (verdict?.kind === 'clear' && verdict.candidates[0] && !q.cancel) await quietLink(q, t, watchUrl(verdict.candidates[0].id));
+          q.done++;
+          if (searched) await sleep(searchers.youtube.pause());
+          continue;
+        }
+        // Tracks whose only source is a Spotify link nobody has checked: does Spotify play it here?
+        // (After the searches, a few at a time, and gently: a big playlist can have thousands.)
+        const batch = q.checks.splice(0, 3);
+        const results = new Map();
+        await Promise.all(
+          batch.map(async (t) => {
+            const linkId = spotifyTrackId(t.spotify);
+            try {
+              const a = await spotifyAvailability(linkId);
+              const status = a.playable ? 'ok' : a.reason;
+              results.set(t.id, { linkId, status });
+              q.statuses[t.id] = status;
+              if (!a.playable) {
+                q.queue.push(t); // nothing to play after all: search YouTube for it next
+                q.total++;
+              }
+            } catch {} // can't tell: leave it
+            q.checking--;
+            q.checked++;
+          }),
+        );
+        await saveStatuses(results);
+        if (!results.size) {
+          if (++checkFailures >= 3) {
+            // Spotify isn't answering (or is limiting us): leave the rest for another time.
+            q.checking -= q.checks.length;
+            q.checks.length = 0;
+          }
+        } else checkFailures = 0;
+        await sleep(400);
+      }
+      q.status = q.cancel ? 'cancelled' : 'done';
+    } catch (err) {
+      q.status = 'error';
+      q.error = err.message;
+    }
+  }
+
+  /** Saves a quietly found YouTube link (unless the track got one meanwhile). */
+  async function quietLink(q, t, url) {
+    const ok = await db.mutate(['tracks'], (d) => {
+      const row = d.tracks.rows.find((r) => r.id === t.id);
+      if (!row || row.youtube) return false;
+      row.youtube = url;
+      return true;
+    });
+    if (!ok) return;
+    q.links[t.id] = url;
+    q.linked++;
+    forget('youtube', [t.id]);
+    const pending = job?.source === 'youtube' && job.proposals.find((p) => p.id === t.id && !p.linked);
+    if (pending) {
+      pending.linked = true;
+      await saveReview();
+    }
+  }
+
   /** Which tracks a { playlistId } | { trackIds } | { all } target means, and how to describe it. */
   function resolveTarget(data, input) {
     if (input?.playlistId) {
@@ -476,8 +628,16 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, spotif
     try {
       for (const t of todo) {
         if (j.cancel) break;
+        const known = recall(j.source, t);
         try {
-          const verdict = await searcher.find(t, creds, statuses);
+          let verdict;
+          if (known) {
+            verdict = { kind: known.kind, candidates: known.candidates }; // searched before: no need to again
+            j.reused = (j.reused ?? 0) + 1;
+          } else {
+            verdict = await searcher.find(t, creds, statuses);
+            if (verdict.kind !== 'skip') remember(j.source, t, verdict);
+          }
           if (verdict.kind === 'skip') j.fine = (j.fine ?? 0) + 1;
           else if (verdict.kind === 'none') j.none++;
           else {
@@ -503,7 +663,7 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, spotif
           await saveStatuses(statuses);
           statuses.clear();
         }
-        await sleep(searcher.pause());
+        if (!known) await sleep(searcher.pause());
       }
       j.status = j.cancel ? 'cancelled' : 'done';
     } catch (err) {
@@ -625,8 +785,14 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, spotif
       }
 
       if (job?.status === 'running') job.cancel = true;
+      if (quiet) quiet.cancel = true;
       const backup = current ? await saveBackup('before-start-over') : null;
       await db.replace(next);
+      // Matches and search results belonged to the old library.
+      job = null;
+      quiet = null;
+      memory = {};
+      await Promise.all([saveReview(), saveMemory()]);
       await writeSettings({ library: info });
       return { ...info, backup: backup && portable(backup) };
     },
@@ -664,6 +830,8 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, spotif
       }
 
       if (job?.status === 'running') job.cancel = true;
+      if (quiet) quiet.cancel = true;
+      quiet = null;
       const backup = (await db.load()) ? await saveBackup('before-restore') : null;
       await db.replace(next);
 
@@ -685,6 +853,11 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, spotif
       const review = parse('autolink-review.json');
       job = review?.proposals ? { ...review, cancel: false } : null;
       await saveReview();
+
+      // Remembered search results.
+      const remembered = parse('autolink-memory.json');
+      memory = isObject(remembered) ? remembered : {};
+      await saveMemory();
 
       // The music-folder scan (saves rescanning a big or network folder).
       const scan = find('music-index.json');
@@ -1165,6 +1338,7 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, spotif
         return { linked };
       });
       const done = new Set(links.map((l) => String(l?.id)));
+      forget(source, done);
       if (job) {
         for (const p of job.proposals) if (done.has(p.id)) p.linked = true;
         await saveReview();
@@ -1182,6 +1356,91 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, spotif
 
     async bandcampStream(url) {
       return bandcampStream(url);
+    },
+
+    /** Starts (or extends) quiet YouTube linking for a playlist's tracks with nothing to play. */
+    async startQuietLink(input) {
+      const data = await requireDb();
+      const playlist = findItem(data, 'playlist', String(input?.playlistId ?? '')).row;
+      const inList = new Set(data.entries.rows.filter((e) => e.playlist_id === playlist.id).map((e) => e.track_id));
+      const byId = new Map(data.tracks.rows.map((r) => [r.id, r]));
+      const pick = (ids) =>
+        (Array.isArray(ids) ? ids.map(String) : [])
+          .filter((id) => inList.has(id))
+          .map((id) => byId.get(id))
+          .filter((t) => t && !t.youtube && t.title);
+      // Searched before? Skip it, unless that search found a clear match (then just link it).
+      const fresh = (t) => {
+        const m = recall('youtube', t);
+        return !m || m.kind === 'clear';
+      };
+      const search = pick(input?.trackIds).filter(fresh);
+      const check = pick(input?.checkIds).filter((t) => spotifyTrackId(t.spotify) && !t.spotify_status && fresh(t));
+
+      if (quiet?.status === 'running' && quiet.playlistId === playlist.id) {
+        // Already on it: just add what's new.
+        for (const t of search.filter((t) => !quiet.seen.has(t.id))) {
+          quiet.seen.add(t.id);
+          quiet.queue.push(snapshot(t));
+          quiet.total++;
+        }
+        for (const t of check.filter((t) => !quiet.seen.has(t.id))) {
+          quiet.seen.add(t.id);
+          quiet.checks.push(snapshot(t));
+          quiet.checking++;
+        }
+        return quietView();
+      }
+      if (!search.length && !check.length) return null; // all tried before: nothing to do, nothing to say
+      if (quiet?.status === 'running') quiet.cancel = true; // another playlist: this one now
+      quiet = {
+        id: crypto.randomUUID(),
+        playlistId: playlist.id,
+        queue: search.map(snapshot),
+        checks: check.map(snapshot),
+        seen: new Set([...search, ...check].map((t) => t.id)),
+        total: search.length,
+        checking: check.length,
+        checked: 0,
+        done: 0,
+        linked: 0,
+        links: {},
+        statuses: {},
+        status: 'running',
+        error: '',
+        cancel: false,
+      };
+      runQuiet(quiet);
+      return quietView();
+    },
+
+    quietLink: quietView,
+
+    /** Track ids whose `source` search results are remembered (auto-link reuses them). */
+    async rememberedIds(source) {
+      const data = await requireDb();
+      return { ids: data.tracks.rows.filter((t) => recall(String(source), t)).map((t) => t.id) };
+    },
+
+    /** Bandcamp search results for the in-page search window (best-first, best match marked, when a track is given). */
+    async bandcampSearch({ q, title, artist, album }) {
+      const query = oneLine(q);
+      if (!query) throw new HttpError(400, 'Type something to search for');
+      const track = oneLine(title) ? { title: oneLine(title), artist: oneLine(artist), album: oneLine(album) } : null;
+      let results;
+      try {
+        results = await searchBandcamp(query, track);
+      } catch (err) {
+        throw new HttpError(502, `Bandcamp search failed: ${err.message}`);
+      }
+      if (track) results = rankBandcamp(results, track);
+      const best = track ? pickBandcamp(results, track) : null;
+      const used = new Map();
+      for (const t of (await db.load())?.tracks.rows ?? []) {
+        const url = t.bandcamp && bandcampUrl(t.bandcamp);
+        if (url) used.set(url, t.title);
+      }
+      return { best: best?.id ?? null, results: results.map((r) => ({ ...r, usedBy: used.get(bandcampUrl(r.url)) ?? null })) };
     },
 
     /** YouTube search results for the in-page search window (best match marked when a track is given). */

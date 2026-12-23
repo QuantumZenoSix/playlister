@@ -90,16 +90,27 @@ If a file or link is already in your library, you're offered that track instead 
     the artist's or album's folder) start ticked; *title only* ones don't.
   - For the rest, click a track's faded drive icon. The picker opens in the best-matching
     `Artist/Album` folder with likely files on top; its search box covers the whole local music folder.
-- **Search YouTube in the page:** the YouTube *Find* button in a track's dialog, a track's faded
-  YouTube icon, or ⋯ → *Find on YouTube…* opens a search window with each video's title, channel
-  and length, a preview player, and the best match preselected. *Use this video* links it.
-  *Add track → Search YouTube…* adds a new track the same way.
+- **Search YouTube or Bandcamp in the page:** the *Find* button next to a track's YouTube or
+  Bandcamp link, a track's faded YouTube/Bandcamp icon, or ⋯ → *Find on YouTube…* / *Find on
+  Bandcamp…* opens a search window: each result's title, channel or artist/album, length (YouTube)
+  and cover, a preview player, and the best match for the track preselected (Bandcamp results are
+  sorted best-first). *Use this video* / *Use this track* links it. *Add track → Search YouTube…*
+  / *Search Bandcamp…* adds a new track the same way.
+- **Tracks with nothing to play are linked on their own:** opening a playlist searches YouTube in
+  the background for its tracks that have no source to play from (including ones whose only link is
+  a Spotify one that Spotify won't play here), and links the **clear** matches straight away: no
+  prompts, nothing to review, just a one-line note under the source pills while it runs. Each track
+  is only searched once; its unsure matches wait for *Auto-link YouTube…* (which reuses them).
 - **Auto-link Spotify / YouTube:** playlist ⋯ (or a selection's menu, or the All tracks ⋯) →
   *Auto-link Spotify…* / *Auto-link YouTube…* searches the platform in the background for every
-  track without that link (Spotify: and every track whose link Spotify won't play). When it's done, *Review* shows **Clear** matches and **Unsure** ones
-  (with alternatives to choose from), each with a cover/thumbnail you can preview. Nothing is
+  track without that link (Spotify: and every track whose link Spotify won't play). When it's
+  done, *Review* shows **Clear** matches and **Unsure** ones (with alternatives to choose from),
+  each with a cover/thumbnail you can preview. Nothing is
   saved until you link it, and unreviewed matches survive a restart
   (`data/.cache/autolink-review.json`). One search runs at a time.
+  - **Searches are remembered** (for 30 days, per platform and per track, until the track's
+    title/artist/album change), so running auto-link again, even after discarding or not reviewing
+    the matches, brings them back without searching again. The confirmation says how many are reused.
   - **Spotify:** clear = same title and artist, the same version (not a live/remix/cover one) and,
     when the length is known (e.g. for the local files in your Spotify export), the same length.
     Proposed versions are checked to actually play here. Needs a free Spotify API key: the first
@@ -144,7 +155,8 @@ If a file or link is already in your library, you're offered that track instead 
     `folders.csv`
   - `settings.json`: local music folder, how the library was set up, and the Spotify API key
     (untick *Include the Spotify API key* before sharing a backup with someone)
-  - unreviewed auto-link matches, the music-folder scan (no rescan needed), and this page's own
+  - unreviewed auto-link matches and remembered search results, the music-folder scan (no rescan
+    needed), and this page's own
     layout (sidebar width, open/closed folders, volume)
 - **Restore from backup…** loads one. If the backup's local music folder doesn't exist on this
   computer, you're told so; choose it in Settings and your local links work again.
@@ -168,6 +180,7 @@ The page picks them up when you switch back to the tab.
 | `settings.json`            | Local music folder, how the library was set up, Spotify API key (if added)       |
 | `backups/`                 | Automatic backups (zip)                                                           |
 | `.cache/music-index.json`  | The list of audio files in the local music folder (rebuilt in the background)      |
+| `.cache/autolink-review.json`, `.cache/autolink-memory.json` | Auto-link matches waiting for review; remembered search results |
 
 - `spotify_status` is blank (not checked yet), `ok`, or why Spotify won't play the link here
   (`COUNTRY_RESTRICTED`, `NOT_FOUND`, …).
@@ -225,10 +238,12 @@ server/            Node side
   spotifyapi.js    Spotify Web API search + match scoring (Spotify auto-link)
   files.js         music folder: browse, index, tags, suggestions, auto-link, dropped files
   youtube.js       search, best-match picking, link details
+  bandcamp.js      Bandcamp search + best-match picking (the in-page Find on Bandcamp window)
   api.js           /api/* routes + range-request audio streaming
   plugin.js        mounts the API in `vite` and `vite preview`
 src/               Svelte app
-  lib/             state (store, selection, drag, undo, player, jobs, ui), API client, actions
+  lib/             state (store, selection, drag, undo, player, jobs, quiet linking, Spotify checks, ui),
+                   API client, actions
   components/      Welcome, Sidebar, Hero, TrackList/TrackRow, SelectionBar, Player, dialogs,
                    file picker, menus
 ```

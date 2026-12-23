@@ -27,7 +27,7 @@
       </div>
       <div class="meta">
         {#if running}
-          {fmtCount(job.done)} / {fmtCount(job.total)} searched · {fmtCount(found)} found
+          {fmtCount(job.done)} / {fmtCount(job.total)} searched · {fmtCount(found)} found{job.reused ? ` · ${fmtCount(job.reused)} from earlier searches` : ''}
         {:else}
           {fmtCount(job.clear)} clear · {fmtCount(job.close + job.weak)} unsure{job.linked ? ` · ${fmtCount(job.linked)} linked` : ''}
         {/if}

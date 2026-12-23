@@ -6,6 +6,7 @@
   import { sourceMeta } from '../lib/sources.js';
   import { fmtCount } from '../lib/util.js';
   import { openAddMenu, openLibraryMenu, openPlaylistMenu } from '../lib/actions.js';
+  import { quiet } from '../lib/quiet.svelte.js';
 
   const view = $derived(store.view);
   const base = $derived(store.baseTracks);
@@ -20,6 +21,21 @@
       mode: store.filters[s],
     })),
   );
+
+  // Tracks in this playlist with nothing to play get YouTube links (clear matches) in the background.
+  $effect(() => {
+    if (store.currentList) quiet.consider(store.currentList);
+  });
+  const q = $derived(quiet.progress?.playlistId === store.currentList?.id ? quiet.progress : null);
+  let hidden = $state(null); // a finished run's note fades after a while
+  $effect(() => {
+    if (!q || q.status === 'running') return;
+    const id = q.id;
+    const t = setTimeout(() => (hidden = id), q.status === 'error' ? 8000 : 10_000);
+    return () => clearTimeout(t);
+  });
+  const note = $derived(q && hidden !== q.id && (q.total || q.checking || q.status === 'error') ? q : null);
+  const tracksWord = (n) => `${fmtCount(n)} ${n === 1 ? 'track' : 'tracks'}`;
 
   function playAll() {
     if (playingHere) player.toggle();
@@ -115,6 +131,33 @@
       </button>
     {/if}
   </div>
+
+  {#if note}
+    <p class={['quiet', note.status]} role="status" style:--c={sourceMeta('youtube').color}>
+      <Icon name="youtube" />
+      <span>
+        {#if note.status === 'error'}
+          Couldn’t look for YouTube links: {note.error}
+        {:else if note.status === 'running' && !note.total}
+          Checking whether Spotify plays the {tracksWord(note.checking + note.checked)} that only have a Spotify link, to auto-link any it
+          won’t via YouTube · {fmtCount(note.checked)} checked
+        {:else if note.status === 'running'}
+          Auto-linking {tracksWord(note.total)} with nothing to play via YouTube (clear matches only) · {fmtCount(note.done)}/{fmtCount(
+            note.total,
+          )}{note.linked ? ` · ${fmtCount(note.linked)} linked` : ''}{note.checking
+            ? ` · checking Spotify for ${fmtCount(note.checking)} more`
+            : ''}
+        {:else if note.linked}
+          Linked {fmtCount(note.linked)} of {tracksWord(note.total)} with nothing to play to YouTube.{note.linked < note.total
+            ? ' For the rest, ⋯ → Auto-link YouTube… lets you review the unsure matches.'
+            : ''}
+        {:else}
+          No clear YouTube matches for the {tracksWord(note.total)} with nothing to play. ⋯ → Auto-link YouTube… lets you review the
+          unsure ones.
+        {/if}
+      </span>
+    </p>
+  {/if}
 </section>
 
 <style>
@@ -187,6 +230,31 @@
     color: var(--warn);
   }
 
+  .quiet {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin: 12px 0 0;
+    color: var(--text-3);
+    font-size: 12.5px;
+    line-height: 1.45;
+  }
+  .quiet > :global(svg) {
+    flex: none;
+    color: var(--c);
+    font-size: 15px;
+  }
+  .quiet.running > :global(svg) {
+    animation: quiet-pulse 1.4s ease-in-out infinite;
+  }
+  .quiet.error {
+    color: var(--warn);
+  }
+  @keyframes quiet-pulse {
+    50% {
+      opacity: 0.35;
+    }
+  }
   .actionbar {
     display: flex;
     flex-wrap: wrap;

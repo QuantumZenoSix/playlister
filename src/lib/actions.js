@@ -2,7 +2,7 @@ import { store } from './store.svelte.js';
 import { player, isPlayable, playableSources } from './player.svelte.js';
 import { jobs } from './jobs.svelte.js';
 import { selection } from './selection.svelte.js';
-import { ui, ask, openMenu, pickPath, searchOnYouTube } from './ui.svelte.js';
+import { ui, ask, openMenu, pickPath, searchLinks, searchOnYouTube } from './ui.svelte.js';
 import { toast, toastAfterReload } from './toast.svelte.js';
 import { undoable } from './undo.js';
 import { api, download } from './api.js';
@@ -174,27 +174,31 @@ export async function addLinkUrl(url, playlistId = null) {
   }
 }
 
-/** Searches YouTube in-page for a track and saves the chosen video as its link (undoable). */
-export async function findOnYouTube(track) {
-  const pick = await searchOnYouTube({
+/** Searches `source` (youtube | bandcamp) in-page for a track and saves the pick as its link (undoable). */
+async function findOn(source, track) {
+  const pick = await searchLinks(source, {
     query: `${track.artist ?? ''} ${track.title ?? ''}`.trim(),
-    track: { title: track.title, artist: track.artist },
+    track: { title: track.title, artist: track.artist, album: track.album },
   });
-  if (!pick || pick.url === track.youtube) return;
-  const before = track.youtube ?? '';
+  if (!pick || pick.url === track[source]) return;
+  const before = track[source] ?? '';
   try {
-    await store.updateTrack(track.id, { youtube: pick.url });
-    undoable(`Linked ${named(track)} to “${pick.title}”`, () => store.updateTrack(track.id, { youtube: before }));
+    await store.updateTrack(track.id, { [source]: pick.url });
+    undoable(`Linked ${named(track)} to “${pick.title}”`, () => store.updateTrack(track.id, { [source]: before }));
   } catch (err) {
     report(err);
   }
 }
 
-/** Search YouTube, pick a video, then review its details before adding it. */
-export async function addFromYouTubeSearch(playlistId = null) {
-  const pick = await searchOnYouTube({ query: '' });
+export const findOnYouTube = (track) => findOn('youtube', track);
+export const findOnBandcamp = (track) => findOn('bandcamp', track);
+
+/** Search YouTube / Bandcamp, pick a result, then review its details before adding it. */
+export async function addFromSearch(source, playlistId = null) {
+  const pick = await searchLinks(source, { query: '' });
   if (pick) await addLinkUrl(pick.url, playlistId);
 }
+export const addFromYouTubeSearch = (playlistId = null) => addFromSearch('youtube', playlistId);
 
 export async function addFromLink(source, playlistId = null) {
   const url = await ask({ ...LINK_PROMPTS[source], value: '', confirm: 'Look it up' });
@@ -202,7 +206,8 @@ export async function addFromLink(source, playlistId = null) {
 }
 
 export const addMenuItems = (playlistId = null) => [
-  { label: 'Search YouTube…', icon: 'search', run: () => addFromYouTubeSearch(playlistId) },
+  { label: 'Search YouTube…', icon: 'search', run: () => addFromSearch('youtube', playlistId) },
+  { label: 'Search Bandcamp…', icon: 'search', run: () => addFromSearch('bandcamp', playlistId) },
   { label: 'Local files…', icon: 'drive', run: () => addFromLocal(playlistId) },
   { label: 'Spotify link…', icon: 'spotify', run: () => addFromLink('spotify', playlistId) },
   { label: 'YouTube link…', icon: 'youtube', run: () => addFromLink('youtube', playlistId) },
@@ -448,17 +453,23 @@ export async function autoLinkSource(source, target, { confirm = true } = {}) {
   if (!missing && !blocked && !unchecked) {
     return toast(source === 'spotify' ? `Every track ${where} already plays on Spotify` : `Every track ${where} already has a ${label} link`);
   }
-  if (jobs.current?.pending) {
+  if (jobs.current?.pending && !(jobs.current.source === source && sameTarget(jobs.current, target))) {
     const ok = await ask({
-      title: 'Replace the unreviewed matches?',
-      message: `${plural(jobs.current.pending, `${sourceMeta(jobs.current.source).label} match`, `${sourceMeta(jobs.current.source).label} matches`)} for ${jobs.current.label} haven’t been reviewed yet. A new search replaces them.`,
+      title: 'Start a new search?',
+      message: `${plural(jobs.current.pending, `${sourceMeta(jobs.current.source).label} match`, `${sourceMeta(jobs.current.source).label} matches`)} for ${jobs.current.label} haven’t been reviewed yet. They aren’t lost: auto-linking those tracks again brings them straight back, without searching.`,
       confirm: 'Start a new search',
-      danger: true,
     });
     if (!ok) return;
   }
+  // Tracks searched before (and not changed since) reuse those results instead of searching again.
+  const remembered = await api(`/autolink/remembered?source=${source}`).then(
+    (r) => new Set(r.ids),
+    () => new Set(),
+  );
+  const searchIds = tracks.filter((t) => !t[source] || (source === 'spotify' && spotifyBlocked(t))).map((t) => t.id);
+  const reused = searchIds.filter((id) => remembered.has(id)).length;
   if (confirm) {
-    const secs = (missing + blocked) * (source === 'spotify' ? 0.4 : 1.2) + unchecked * 0.35;
+    const secs = (missing + blocked - reused) * (source === 'spotify' ? 0.4 : 1.2) + unchecked * 0.35;
     const mins = Math.max(1, Math.round(secs / 60));
     const why = missing && blocked ? 'without a link or that Spotify won’t play' : blocked ? 'that Spotify won’t play' : 'without a link';
     const lines = [];
@@ -470,7 +481,18 @@ export async function autoLinkSource(source, target, { confirm = true } = {}) {
           : `Checks whether Spotify plays the ${plural(unchecked, 'linked track')} ${where} (not checked yet) and looks for another version of any it won’t.`,
       );
     }
-    lines.push(`About ${mins} min, in the background. You review the matches, clear and unsure, before anything is saved.`);
+    if (reused) {
+      lines.push(
+        reused === missing + blocked
+          ? `All of them were searched before, so those results are reused (no new search).`
+          : `${fmtCount(reused)} of them ${reused === 1 ? 'was' : 'were'} searched before; those results are reused.`,
+      );
+    }
+    lines.push(
+      reused === missing + blocked && !unchecked
+        ? 'You review the matches, clear and unsure, before anything is saved.'
+        : `About ${mins} min, in the background. You review the matches, clear and unsure, before anything is saved.`,
+    );
     const ok = await ask({ title: `Auto-link ${label}?`, message: lines.join(' '), confirm: `Search ${label}` });
     if (!ok) return;
   }
@@ -479,6 +501,13 @@ export async function autoLinkSource(source, target, { confirm = true } = {}) {
   } catch (err) {
     report(err);
   }
+}
+
+/** Whether a job was for the same tracks as `target`. */
+function sameTarget(job, target) {
+  if (target.playlistId) return job.playlistId === target.playlistId;
+  if (target.trackIds) return false;
+  return !job.playlistId && job.label === 'your library';
 }
 
 /** Looks for a version of `track` that Spotify will play (its link won't, or it has none). */
@@ -744,6 +773,7 @@ export function trackMenuItems(rows) {
     if (t.local) items.push({ label: 'Unlink local file', icon: 'unlink', run: () => unlinkLocalFile(t) });
     items.push({ label: t.locked ? 'Links & local file…' : 'Edit details…', icon: 'edit', run: () => editTrack(t) });
     items.push({ label: t.youtube ? 'Change YouTube link…' : 'Find on YouTube…', icon: 'youtube', run: () => findOnYouTube(t) });
+    items.push({ label: t.bandcamp ? 'Change Bandcamp link…' : 'Find on Bandcamp…', icon: 'bandcamp', run: () => findOnBandcamp(t) });
     if (spotifyBlocked(t) || !t.spotify) {
       items.push({
         label: spotifyBlocked(t) ? 'Find a playable version on Spotify…' : 'Find on Spotify…',

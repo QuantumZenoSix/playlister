@@ -3,7 +3,17 @@
   import Icon from './Icon.svelte';
   import { ui } from '../lib/ui.svelte.js';
   import { api } from '../lib/api.js';
+  import { sourceMeta } from '../lib/sources.js';
   import { fmtTime } from '../lib/util.js';
+
+  /**
+   * In-page search on YouTube or Bandcamp (ui.linkSearch.source): results with a preview, the best
+   * match for the track preselected. Resolves with the chosen result ({ url, title, … }) or null.
+   */
+  const COPY = {
+    youtube: { noun: 'video', nouns: 'videos', placeholder: 'Artist and song title…' },
+    bandcamp: { noun: 'track', nouns: 'tracks', placeholder: 'Artist and track title…' },
+  };
 
   let dialog = $state();
   let input = $state();
@@ -18,10 +28,15 @@
   let result = null;
   let seq = 0;
 
-  const req = $derived(ui.yt);
+  const req = $derived(ui.linkSearch);
+  const source = $derived(req?.source ?? 'youtube');
+  const meta = $derived(sourceMeta(source));
+  const copy = $derived(COPY[source] ?? COPY.youtube);
+  let stream = $state(''); // Bandcamp preview audio
+  let streamError = $state('');
 
   $effect(() => {
-    const r = ui.yt;
+    const r = ui.linkSearch;
     if (!r) {
       if (dialog?.open) dialog.close();
       return;
@@ -36,8 +51,8 @@
       searched = '';
       result = null;
       if (!dialog.open) dialog.showModal();
+      input?.focus(); // (not the close button)
       if (query.trim()) search();
-      else input?.focus();
     });
   });
 
@@ -49,15 +64,15 @@
     loading = true;
     error = '';
     try {
-      const params = new URLSearchParams({ q, title: req?.track?.title ?? '', artist: req?.track?.artist ?? '' });
-      const data = await api(`/youtube/search?${params}`);
+      const t = req?.track ?? {};
+      const params = new URLSearchParams({ q, title: t.title ?? '', artist: t.artist ?? '', album: t.album ?? '' });
+      const data = await api(`/${source}/search?${params}`);
       if (id !== seq) return;
       results = data.results;
       best = data.best;
       searched = q;
       // Show the best guess right away (without playing it).
-      picked = data.results.find((r) => r.id === data.best) ?? null;
-      autoplay = false;
+      show(data.results.find((r) => r.id === data.best) ?? null, false);
     } catch (err) {
       if (id === seq) error = err.message;
     } finally {
@@ -66,8 +81,22 @@
   }
 
   function preview(r) {
+    show(r, true);
+  }
+
+  /** Bandcamp tracks play through their stream (Bandcamp's own player can't autoplay). */
+  async function show(r, play) {
     picked = r;
-    autoplay = true;
+    autoplay = play;
+    stream = '';
+    streamError = '';
+    if (!r || source !== 'bandcamp' || !play) return;
+    try {
+      const { stream: url } = await api(`/bandcamp/stream?url=${encodeURIComponent(r.url)}`);
+      if (picked === r) stream = url;
+    } catch (err) {
+      if (picked === r) streamError = err.message;
+    }
   }
 
   function use(r = picked) {
@@ -77,20 +106,28 @@
   }
 
   function onclose() {
-    const r = ui.yt;
-    ui.yt = null;
+    const r = ui.linkSearch;
+    ui.linkSearch = null;
     picked = null; // stops the player
+    stream = '';
     r?.resolve(result);
   }
 </script>
 
 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
-<dialog bind:this={dialog} class="yt" aria-label="Find on YouTube" {onclose} onclick={(e) => e.target === dialog && dialog.close()}>
+<dialog
+  bind:this={dialog}
+  class={['yt', source]}
+  aria-label="Find on {meta.label}"
+  {onclose}
+  onclick={(e) => e.target === dialog && dialog.close()}
+  style:--c={meta.color}
+>
   {#if req}
     <div class="wrap">
       <header>
         <div>
-          <h2><span class="logo"><Icon name="youtube" /></span>Find on YouTube</h2>
+          <h2><span class="logo"><Icon name={meta.icon} /></span>Find on {meta.label}</h2>
           {#if req.track?.title}
             <p class="sub"><b>{req.track.title}</b>{req.track.artist ? ` · ${req.track.artist}` : ''}</p>
           {/if}
@@ -101,7 +138,7 @@
       <form class="search" onsubmit={search}>
         <label class="box">
           <Icon name="search" />
-          <input bind:this={input} bind:value={query} placeholder="Artist and song title…" autocomplete="off" spellcheck="false" />
+          <input bind:this={input} bind:value={query} placeholder={copy.placeholder} autocomplete="off" spellcheck="false" />
         </label>
         <button class="btn ghost" type="submit" disabled={loading}>{loading ? 'Searching…' : 'Search'}</button>
       </form>
@@ -111,9 +148,9 @@
           {#if error}
             <p class="msg error"><Icon name="alert" />{error}</p>
           {:else if !results.length && searched && !loading}
-            <p class="msg">No videos found for “{searched}”.</p>
+            <p class="msg">No {copy.nouns} found for “{searched}”.</p>
           {:else if !results.length && loading}
-            <p class="msg">Searching YouTube…</p>
+            <p class="msg">Searching {meta.label}…</p>
           {/if}
           {#each results as r (r.id)}
             <button
@@ -123,13 +160,17 @@
               title="Click to preview · double-click to use"
             >
               <span class="thumb">
-                <img src={r.thumb} alt="" loading="lazy" referrerpolicy="no-referrer" />
+                {#if r.thumb}<img src={r.thumb} alt="" loading="lazy" referrerpolicy="no-referrer" />{/if}
                 {#if r.seconds}<span class="len">{fmtTime(r.seconds)}</span>{/if}
                 <span class="play"><Icon name="play" /></span>
               </span>
               <span class="meta">
                 <span class="title">{r.title}</span>
-                <span class="channel">{r.channel || 'Unknown channel'}</span>
+                {#if source === 'bandcamp'}
+                  <span class="channel">{[r.artist, r.album].filter(Boolean).join(' · ') || 'Unknown artist'}</span>
+                {:else}
+                  <span class="channel">{r.channel || 'Unknown channel'}</span>
+                {/if}
                 <span class="badges">
                   {#if r.id === best}<span class="badge best">Best match</span>{/if}
                   {#if r.usedBy}<span class="badge used" title="Already linked to “{r.usedBy}”">In your library</span>{/if}
@@ -140,7 +181,26 @@
         </div>
 
         <aside class="preview">
-          {#if picked}
+          {#if picked && source === 'bandcamp'}
+            <div class="art">
+              {#if picked.thumb}<img src={picked.thumb.replace(/_3\.jpg$/, '_10.jpg')} alt="" referrerpolicy="no-referrer" />{/if}
+            </div>
+            {#if stream}
+              <!-- svelte-ignore a11y_media_has_caption -->
+              <audio class="audio" src={stream} controls {@attach (el) => void el.play().catch(() => {})}></audio>
+            {:else if streamError}
+              <p class="pmeta warn">Can’t preview this one here ({streamError}).</p>
+            {:else if !autoplay}
+              <button class="btn ghost sm listen" onclick={() => show(picked, true)}><Icon name="play" />Listen</button>
+            {:else}
+              <p class="pmeta">Loading…</p>
+            {/if}
+            <p class="ptitle">{picked.title}</p>
+            <p class="pmeta">
+              {[picked.artist, picked.album].filter(Boolean).join(' · ')}
+              · <a href={picked.url} target="_blank" rel="noopener noreferrer">Open on Bandcamp <Icon name="external" /></a>
+            </p>
+          {:else if picked}
             {#key `${picked.id}:${autoplay}`}
               <div class="player">
                 <iframe
@@ -158,15 +218,15 @@
               · <a href={picked.url} target="_blank" rel="noopener noreferrer">Open on YouTube <Icon name="external" /></a>
             </p>
           {:else}
-            <div class="empty"><Icon name="youtube" /><span>Pick a video to preview it here</span></div>
+            <div class={['empty', { square: source === 'bandcamp' }]}><Icon name={meta.icon} /><span>Pick a {copy.noun} to preview it here</span></div>
           {/if}
         </aside>
       </div>
 
       <footer>
-        <span class="hint">Click a video to preview it, double-click to use it.</span>
+        <span class="hint">Click a {copy.noun} to preview it, double-click to use it.</span>
         <button class="btn ghost" onclick={() => dialog.close()}>Cancel</button>
-        <button class="btn primary" disabled={!picked} onclick={() => use()}>Use this video</button>
+        <button class="btn primary" disabled={!picked} onclick={() => use()}>Use this {copy.noun}</button>
       </footer>
     </div>
   {/if}
@@ -199,7 +259,7 @@
   }
   .logo {
     display: grid;
-    color: #ff4e45;
+    color: var(--c);
     font-size: 22px;
   }
   .sub {
@@ -282,6 +342,10 @@
     overflow: hidden;
     border-radius: 8px;
     background: var(--panel-2);
+  }
+  .bandcamp .thumb {
+    width: 64px;
+    aspect-ratio: 1;
   }
   .thumb img {
     width: 100%;
@@ -375,6 +439,33 @@
     height: 100%;
     border: 0;
   }
+  .art {
+    overflow: hidden;
+    aspect-ratio: 1;
+    max-height: 300px;
+    margin: 0 auto;
+    border-radius: 12px;
+    background: var(--panel-2);
+  }
+  .art img {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+  .audio {
+    display: block;
+    width: 100%;
+    margin-top: 10px;
+    color-scheme: dark;
+  }
+  .listen {
+    margin-top: 10px;
+  }
+  .pmeta.warn {
+    margin-top: 10px;
+    color: var(--warn);
+  }
   .ptitle {
     margin: 12px 0 4px;
     font-size: 14px;
@@ -402,6 +493,10 @@
     color: var(--text-3);
     font-size: 13px;
     text-align: center;
+  }
+  .empty.square {
+    aspect-ratio: 1;
+    max-height: 300px;
   }
   .empty :global(svg) {
     font-size: 28px;

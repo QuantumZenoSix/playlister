@@ -141,11 +141,20 @@ class Store {
     this.lastRefresh = Date.now();
   }
 
-  /** Applies Spotify playability results ({ [trackId]: 'ok' | reason }) without a full refresh. */
+  /** Applies changes the server already saved ({ [trackId]: { field: value } }) without a full refresh. */
+  patchTracks(changes) {
+    if (!changes || !Object.keys(changes).length) return;
+    this.tracks = this.tracks.map((t) => (Object.hasOwn(changes, t.id) ? { ...t, ...changes[t.id] } : t));
+  }
+
+  /** Applies Spotify playability results ({ [trackId]: 'ok' | reason }). */
   patchSpotify(statuses) {
-    if (!statuses || !Object.keys(statuses).length) return;
-    this.tracks = this.tracks.map((t) =>
-      Object.hasOwn(statuses, t.id) ? { ...t, spotify_status: statuses[t.id], spotifyLocked: statuses[t.id] === 'ok' && t.spotifyLocked } : t,
+    if (!statuses) return;
+    const byId = this.byId;
+    this.patchTracks(
+      Object.fromEntries(
+        Object.entries(statuses).map(([id, s]) => [id, { spotify_status: s, spotifyLocked: s === 'ok' && Boolean(byId.get(id)?.spotifyLocked) }]),
+      ),
     );
   }
 
