@@ -8,7 +8,8 @@
   import { ui } from '../lib/ui.svelte.js';
   import { sourceHref, sourceMeta, spotifyBlocked, spotifyReason, youtubeBlocked, youtubeReason } from '../lib/sources.js';
   import { bigCover } from '../lib/covers.js';
-  import { fmtTime, hue, playlistHref } from '../lib/util.js';
+  import { fmtTime, playlistHref } from '../lib/util.js';
+  import PlaylistCover from './PlaylistCover.svelte';
   import { editTrack } from '../lib/actions.js';
   import { copies } from '../lib/copies.svelte.js';
 
@@ -123,7 +124,7 @@
           <h4>In {lists.length === 1 ? 'a playlist' : `${lists.length} playlists`}</h4>
           <p class="tags">
             {#each lists.slice(0, 8) as l (l.id)}
-              <a class="tag" href={playlistHref(l.id)} style:--h={hue(l.name)} onclick={close}>{l.name}</a>
+              <a class="tag" href={playlistHref(l.id)} onclick={close}><PlaylistCover id={l.id} name={l.name} size="tiny" />{l.name}</a>
             {/each}
             {#if lists.length > 8}<span class="dim small">and {lists.length - 8} more</span>{/if}
           </p>
@@ -281,14 +282,24 @@
     gap: 6px;
   }
   .tag {
-    padding: 2px 8px;
-    border-radius: 999px;
-    background: hsl(var(--h) 45% 30% / 0.45);
-    color: hsl(var(--h) 70% 85%);
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    flex: none;
+    padding: 2px 8px 2px 2px;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    background: rgb(255 255 255 / 0.04);
+    color: var(--text-2);
     font-size: 12px;
+    font-weight: 500;
+    transition:
+      background 0.15s,
+      color 0.15s;
   }
   .tag:hover {
-    background: hsl(var(--h) 45% 36% / 0.6);
+    background: rgb(255 255 255 / 0.1);
+    color: var(--text);
   }
   footer {
     display: flex;

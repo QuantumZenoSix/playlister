@@ -6,8 +6,8 @@
 export function coverSrc(url, px) {
   if (!url) return null;
   if (px <= 48 && url.includes('ab67616d00001e02')) {
-    const small = url.replace('ab67616d00001e02', 'ab67616d00004851');
-    return { src: small, srcset: `${small} 1x, ${url} 2x` };
+    const small = url.replace('ab67616d00001e02', 'ab67616d00004851'); // 64 px
+    return px <= 24 ? { src: small } : { src: small, srcset: `${small} 1x, ${url} 2x` };
   }
   if (px <= 48 && /bcbits\.com\/img\/a\d+_\d+\.jpg$/.test(url)) return { src: url.replace(/_\d+\.jpg$/, '_3.jpg') };
   return { src: url };

@@ -8,7 +8,7 @@ import { undoable } from './undo.js';
 import { api, download } from './api.js';
 import { sourceHref, sourceMeta, spotifyBlocked, spotifyReason, spotifyTrackId, youtubeBlocked, youtubeReason } from './sources.js';
 import { spotifyNow } from './spotifynow.svelte.js';
-import { dirname, fmtCount, fmtWait, hue, playlistHref } from './util.js';
+import { dirname, fmtCount, fmtWait, playlistHref } from './util.js';
 
 const report = (err) => toast(err.message, 'error');
 const named = (t) => `“${t.title || 'Untitled'}”`;
@@ -835,7 +835,7 @@ function playlistTargets(onPick, { checked = new Set(), exclude = null } = {}) {
     nodes.map((n) =>
       n.kind === 'folder'
         ? { label: n.name, icon: 'folder', items: () => (n.children.length ? build(n.children) : [{ heading: 'Empty folder' }]) }
-        : { label: n.name, hue: hue(n.name), checked: checked.has(n.id), disabled: n.id === exclude, run: () => onPick(n.id) },
+        : { label: n.name, cover: n.id, checked: checked.has(n.id), disabled: n.id === exclude, run: () => onPick(n.id) },
     );
   return [{ label: 'New playlist…', icon: 'plus', run: () => onPick(null) }, '-', ...build(store.tree)];
 }
@@ -1101,7 +1101,7 @@ export function trackMenuItems(rows) {
         items: () =>
           t.playlists.map((id) => ({
             label: store.playlistName(id),
-            hue: hue(store.playlistName(id)),
+            cover: id,
             checked: id === here,
             run: () => (location.hash = playlistHref(id)),
             remove: { label: `Remove from ${store.playlistName(id)}`, run: () => removeFromPlaylist(id, t.id) },

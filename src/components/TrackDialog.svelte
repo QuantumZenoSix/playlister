@@ -6,7 +6,8 @@
   import { api } from '../lib/api.js';
   import { toast } from '../lib/toast.svelte.js';
   import { sourceMeta, searchUrl, spotifyBlocked, spotifyReason } from '../lib/sources.js';
-  import { fmtTime, hue, playlistHref } from '../lib/util.js';
+  import { fmtTime, playlistHref } from '../lib/util.js';
+  import PlaylistCover from './PlaylistCover.svelte';
   import { browseLocalFile, confirmDeleteTracks, findSpotifyVersion, withSpotifyKey } from '../lib/actions.js';
 
   let dialog = $state();
@@ -299,7 +300,7 @@
           <div class="section">In {track.playlists.length === 1 ? '1 playlist' : `${track.playlists.length} playlists`}</div>
           <div class="chips">
             {#each track.playlists.map((id) => ({ id, name: store.playlistName(id) })) as p (p.id)}
-              <a class="chip" href={playlistHref(p.id)} style:--h={hue(p.name)} onclick={close}>{p.name}</a>
+              <a class="chip" href={playlistHref(p.id)} onclick={close}><PlaylistCover id={p.id} name={p.name} size="mini" />{p.name}</a>
             {/each}
           </div>
         {/if}
@@ -522,17 +523,24 @@
     gap: 8px;
   }
   .chip {
-    padding: 4px 11px;
-    border-radius: 999px;
-    border: 1px solid hsl(var(--h) 60% 60% / 0.25);
-    background: hsl(var(--h) 60% 50% / 0.14);
-    color: hsl(var(--h) 85% 82%);
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    flex: none;
+    padding: 2px 10px 2px 2px;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    background: rgb(255 255 255 / 0.04);
+    color: var(--text-2);
     font-size: 12.5px;
     font-weight: 500;
-    transition: background 0.15s;
+    transition:
+      background 0.15s,
+      color 0.15s;
   }
   .chip:hover {
-    background: hsl(var(--h) 60% 50% / 0.26);
+    background: rgb(255 255 255 / 0.1);
+    color: var(--text);
   }
 
   .error {

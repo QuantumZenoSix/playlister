@@ -112,7 +112,8 @@ link, a Spotify search for them).
   Use it for that track or every track of its album. *Automatic* goes back to the cover Playlister
   finds by itself, and Undo works. A cover you chose is never replaced automatically, and tracks of
   that album added later get it too.
-- A playlist's icon (sidebar and header) is a 2×2 grid of the covers of the first 4 different albums
+- A playlist's icon (in the sidebar, the header, the *Add to playlist* and *In N playlists* menus,
+  and the playlist tags on tracks) is a 2×2 grid of the covers of the first 4 different albums
   in it, in playlist order; with fewer than 4 different images, its first cover; with none yet, a
   generated gradient. In the playlist header, **click a cover to play that album**: its first track
   in the playlist (or its first that can play), and the playlist carries on from there.

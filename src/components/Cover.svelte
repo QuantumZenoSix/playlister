@@ -6,9 +6,9 @@
   let { name = '', size = 'sm', icon = null, h = null } = $props();
 </script>
 
-<div class="cover {size}" style:--h={h ?? hue(name)} aria-hidden="true">
-  {#if icon}<Icon name={icon} />{:else}<span>{initials(name)}</span>{/if}
-</div>
+<span class="cover {size}" style:--h={h ?? hue(name)} aria-hidden="true">
+  {#if icon}<Icon name={icon} />{:else if size !== 'tiny' && size !== 'mini'}<span>{initials(name)}</span>{/if}
+</span>
 
 <style>
   .cover {
@@ -33,6 +33,17 @@
     inset: 0;
     background: linear-gradient(180deg, rgb(255 255 255 / 0.12), transparent 40%);
     pointer-events: none;
+  }
+  /* (Too small for initials: just the colors.) */
+  .tiny {
+    width: 16px;
+    height: 16px;
+    border-radius: 3px;
+  }
+  .mini {
+    width: 20px;
+    height: 20px;
+    border-radius: 4px;
   }
   .xs {
     width: 32px;

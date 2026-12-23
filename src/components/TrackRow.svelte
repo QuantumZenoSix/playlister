@@ -5,7 +5,8 @@
   import { store } from '../lib/store.svelte.js';
   import { player, isPlayable } from '../lib/player.svelte.js';
   import { sourceHref, sourceMeta } from '../lib/sources.js';
-  import { fmtTime, hue, playlistHref } from '../lib/util.js';
+  import { fmtTime, playlistHref } from '../lib/util.js';
+  import PlaylistCover from './PlaylistCover.svelte';
 
   /** Artist and album names open their Spotify page (or a Spotify search) in a new tab. */
   const linkProps = {
@@ -111,7 +112,7 @@
   {#if showLists}
     <div class="c-lists">
       {#each tags as p (p.id)}
-        <a class="tag" href={playlistHref(p.id)} style:--h={hue(p.name)} draggable="false">{p.name}</a>
+        <a class="tag" href={playlistHref(p.id)} title={p.name} draggable="false"><PlaylistCover id={p.id} name={p.name} size="tiny" />{p.name}</a>
       {/each}
     </div>
   {/if}
@@ -297,18 +298,24 @@
     mask-image: linear-gradient(90deg, #000 82%, transparent);
   }
   .tag {
+    display: flex;
+    align-items: center;
+    gap: 5px;
     flex: none;
-    padding: 3px 9px;
-    border-radius: 999px;
-    border: 1px solid hsl(var(--h) 60% 60% / 0.2);
-    background: hsl(var(--h) 60% 50% / 0.13);
-    color: hsl(var(--h) 85% 80%);
+    padding: 2px 8px 2px 2px;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    background: rgb(255 255 255 / 0.04);
+    color: var(--text-2);
     font-size: 11.5px;
     font-weight: 500;
-    transition: background 0.15s;
+    transition:
+      background 0.15s,
+      color 0.15s;
   }
   .tag:hover {
-    background: hsl(var(--h) 60% 50% / 0.24);
+    background: rgb(255 255 255 / 0.1);
+    color: var(--text);
   }
 
   .c-src {

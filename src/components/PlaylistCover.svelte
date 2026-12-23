@@ -10,8 +10,9 @@
    * gradient if it has none yet. An image that doesn't load is replaced by the next one.
    */
   // onpick(url): a cover was clicked (the playlist header plays its album); tip(url): its tooltip.
+  // size: tiny (16px, in tags), mini (20px, in menus), xs, sm or lg
   let { id, name = '', size = 'xs', onpick = null, tip = null } = $props();
-  const PX = { xs: 32, sm: 52, lg: 200 };
+  const PX = { tiny: 16, mini: 20, xs: 32, sm: 52, lg: 200 };
   let failed = $state([]);
 
   const all = $derived((store.listCovers.get(id) ?? []).filter((c) => !failed.includes(c)));
@@ -21,7 +22,7 @@
 </script>
 
 {#if shown.length}
-  <div class={['mosaic', size, { grid: shown.length === 4 }]} aria-hidden={onpick ? undefined : 'true'}>
+  <span class={['mosaic', size, { grid: shown.length === 4 }]} aria-hidden={onpick ? undefined : 'true'}>
     {#each images as img (img.url)}
       {#if onpick}
         <button type="button" class="tile" title={tip?.(img.url)} aria-label={tip?.(img.url)} onclick={() => onpick(img.url)}>
@@ -32,7 +33,7 @@
         {@render image(img)}
       {/if}
     {/each}
-  </div>
+  </span>
 {:else}
   <Cover {name} {size} />
 {/if}
@@ -115,6 +116,16 @@
     min-width: 0;
     min-height: 0;
     object-fit: cover; /* YouTube thumbnails are 16:9 */
+  }
+  .tiny {
+    width: 16px;
+    height: 16px;
+    border-radius: 3px;
+  }
+  .mini {
+    width: 20px;
+    height: 20px;
+    border-radius: 4px;
   }
   .xs {
     width: 32px;

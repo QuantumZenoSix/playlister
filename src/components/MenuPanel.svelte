@@ -2,12 +2,14 @@
   import { tick } from 'svelte';
   import Icon from './Icon.svelte';
   import MenuPanel from './MenuPanel.svelte';
+  import PlaylistCover from './PlaylistCover.svelte';
 
   /**
    * One menu panel. Items:
    *   '-'                                   separator
    *   { heading }                           section title
-   *   { label, icon?, hue?, hint?, checked?, danger?, disabled?, run, remove? }
+   *   { label, icon?, cover?, hint?, checked?, danger?, disabled?, run, remove? }
+   *       cover: a playlist id, shown as its cover grid (instead of an icon)
    *       remove: { label, run } adds a small ✕ button at the end of the item
    *   { label, icon?, items: Item[] | () => Item[], search? }   opens a submenu
    *
@@ -130,8 +132,8 @@
     onpointerenter={(e) => onenter(i, it, e)}
     onclick={(e) => activate(i, it, e)}
   >
-    {#if it.hue != null}
-      <span class="swatch" style:--h={it.hue}></span>
+    {#if it.cover}
+      <PlaylistCover id={it.cover} name={it.label} size="mini" />
     {:else if it.icon}
       <Icon name={it.icon} />
     {:else}
@@ -319,13 +321,6 @@
     color: var(--text-3);
     font-size: 11.5px;
     text-overflow: ellipsis;
-  }
-  .swatch {
-    flex: none;
-    width: 16px;
-    height: 16px;
-    border-radius: 5px;
-    background: linear-gradient(135deg, hsl(var(--h) 70% 55%), hsl(calc(var(--h) + 60) 60% 25%));
   }
   .check {
     color: var(--accent-2);
