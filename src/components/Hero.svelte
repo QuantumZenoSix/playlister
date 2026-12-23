@@ -4,7 +4,7 @@
   import PlaylistCover from './PlaylistCover.svelte';
   import SearchBox from './SearchBox.svelte';
   import { store } from '../lib/store.svelte.js';
-  import { player, isPlayable } from '../lib/player.svelte.js';
+  import { player, isPlayable, spotifyPlayback } from '../lib/player.svelte.js';
   import { sourceMeta } from '../lib/sources.js';
   import { fmtCount, fmtLong, fmtWait } from '../lib/util.js';
   import { openAddMenu, openLibraryMenu, openPlaylistMenu } from '../lib/actions.js';
@@ -49,6 +49,8 @@
   });
   const note = $derived(q && hidden !== q.id && (q.total || q.checking || q.status === 'error') ? q : null);
   const tracksWord = (n) => `${fmtCount(n)} ${n === 1 ? 'track' : 'tracks'}`;
+  // (When Spotify only plays previews here, tracks only it plays count as having nothing to play.)
+  const nothing = $derived(spotifyPlayback.previews ? 'with nothing to play in full' : 'with nothing to play');
 
   function playAll() {
     if (playingHere) player.toggle();
@@ -164,13 +166,13 @@
         {#if note.status === 'error'}
           Couldn’t look for YouTube links: {note.error}
         {:else if note.status === 'running' && note.waiting}
-          Auto-linking tracks with nothing to play via YouTube · paused: {note.waiting.service} asked Playlister to slow down, resuming in
+          Auto-linking tracks {nothing} via YouTube · paused: {note.waiting.service} asked Playlister to slow down, resuming in
           {fmtWait(note.waiting.seconds)}
         {:else if note.status === 'running' && !note.total}
           Checking whether Spotify plays the {tracksWord(note.checking + note.checked)} that only have a Spotify link, to auto-link any it
           won’t via YouTube · {fmtCount(note.checked)} checked
         {:else if note.status === 'running'}
-          Auto-linking {tracksWord(note.total)} with nothing to play via YouTube (clear matches only) · {fmtCount(note.done)}/{fmtCount(
+          Auto-linking {tracksWord(note.total)} {nothing} via YouTube (clear matches only) · {fmtCount(note.done)}/{fmtCount(
             note.total,
           )}{note.linked ? ` · ${fmtCount(note.linked)} linked` : ''}{note.copied
             ? ` · ${fmtCount(note.copied)} from other copies in your library`
@@ -178,11 +180,11 @@
             ? ` · checking Spotify for ${fmtCount(note.checking)} more`
             : ''}
         {:else if note.linked || note.copied}
-          Linked {fmtCount(note.linked + note.copied)} of {tracksWord(note.total)} with nothing to play{note.copied
+          Linked {fmtCount(note.linked + note.copied)} of {tracksWord(note.total)} {nothing}{note.copied
             ? `: ${fmtCount(note.copied)} from another copy of the same song in your library${note.linked ? `, ${fmtCount(note.linked)} to YouTube` : ''}`
             : ' to YouTube'}.{note.linked + note.copied < note.total ? ' For the rest, ⋯ → Auto-link YouTube… lets you review the unsure matches.' : ''}
         {:else}
-          No clear YouTube matches for the {tracksWord(note.total)} with nothing to play. ⋯ → Auto-link YouTube… lets you review the
+          No clear YouTube matches for the {tracksWord(note.total)} {nothing}. ⋯ → Auto-link YouTube… lets you review the
           unsure ones.
         {/if}
       </span>

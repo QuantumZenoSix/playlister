@@ -242,11 +242,18 @@ tracks play first, then the list you started from carries on.
   skip it and play from their other sources; the original export link is kept, but you can link
   another version (it stays editable while the original won't play).
 - **Spotify** plays in Spotify's embedded player: full tracks if you're logged in to Spotify
-  (Premium) in the same browser and it shares that login with the embedded player, 30-second
+  (Premium) in the same browser and it shares that login with the embedded player, short
   previews otherwise (browsers that block third-party cookies, like Brave by default, get
   previews: allow cross-site cookies for `localhost` in Brave's Shields). Use Playlister at
   `localhost`, where that setting lives: opening `127.0.0.1` sends you there (127.0.0.1 is only
   where Spotify's sign-in returns). It has no volume control here.
+- **Only previews from Spotify?** (No Premium, or not logged in here.) Spotify's player doesn't say,
+  but the length it reports does (half a minute or less for a track that's minutes long), so
+  Playlister notices: the track carries on from its YouTube, Bandcamp or local version if it has
+  one, those come before Spotify from then on, and opening a playlist looks for YouTube versions of
+  tracks that only have Spotify. A track only Spotify has still plays its preview and then moves
+  on. Remembered per browser; a Spotify track playing in full switches it back. *Settings →
+  Spotify playback* shows which it is and lets you set it yourself.
 - **YouTube and Spotify** play in their own small player, bottom right. **Click the cover in the
   player bar** to show or hide it (it keeps playing either way); Spotify's starts hidden, YouTube's
   (a video) starts shown, and your choice is remembered for each.

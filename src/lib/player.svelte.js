@@ -8,6 +8,38 @@ import { AudioEngine, SpotifyEngine, YouTubeEngine } from './engines.js';
 /** Sources the player can use, in order of preference (the order of the Sources column). */
 export const PLAY_ORDER = ['spotify', 'youtube', 'bandcamp', 'local'];
 
+// ── Spotify previews ─────────────────────────────────────────────────────
+// Spotify's embedded player plays full tracks only when you're logged in to Spotify (with Premium)
+// in this browser and it shares that login; otherwise it plays 30-second previews. It doesn't
+// say which, but it does say how long what it plays is: half a minute or less for a track we know
+// is minutes long means previews. Then the other sources come first (see playOrder) and tracks that only have
+// Spotify get YouTube links (quiet.svelte.js). Remembered per browser; a track that plays in full
+// turns it off again. It can also be set by hand (Settings).
+const PREVIEWS_KEY = 'playlister:spotify-previews';
+function savedPreviews() {
+  try {
+    const v = JSON.parse(localStorage.getItem(PREVIEWS_KEY) ?? 'null');
+    return { previews: Boolean(v?.previews), at: Number(v?.at) || 0, manual: Boolean(v?.manual) };
+  } catch {
+    return { previews: false, at: 0, manual: false };
+  }
+}
+/** { previews: Spotify only plays previews here, at: when that was found out (0: not yet), manual: set by hand } */
+export const spotifyPlayback = $state(savedPreviews());
+
+/** Records whether Spotify plays previews here. → whether that changed */
+export function setSpotifyPreviews(previews, { manual = false } = {}) {
+  const changed = spotifyPlayback.previews !== previews;
+  Object.assign(spotifyPlayback, { previews, at: Date.now(), manual });
+  try {
+    localStorage.setItem(PREVIEWS_KEY, JSON.stringify(spotifyPlayback));
+  } catch {}
+  return changed;
+}
+
+/** The order sources are tried in: Spotify last when it only plays previews here. */
+export const playOrder = () => (spotifyPlayback.previews ? ['youtube', 'bandcamp', 'local', 'spotify'] : PLAY_ORDER);
+
 /** What to hand the engine for `source` (null if the track can't play from it). */
 function target(t, source) {
   if (!t) return null;
@@ -22,7 +54,9 @@ function target(t, source) {
   return null;
 }
 
-export const playableSources = (t) => PLAY_ORDER.filter((s) => target(t, s));
+export const playableSources = (t) => playOrder().filter((s) => target(t, s));
+/** The track only plays as a Spotify preview here (nothing else to play it from). */
+export const onlyPreview = (t) => spotifyPlayback.previews && playableSources(t).join() === 'spotify';
 export const canPlayFrom = (t, source) => Boolean(target(t, source));
 export const isPlayable = (t) => playableSources(t).length > 0;
 
@@ -82,6 +116,7 @@ class Player {
   #seq = 0;
   #tried = [];
   #explicit = false;
+  #lengthChecked = -1; // the start (#seq) whose Spotify length was looked at
 
   current = $derived(store.byId.get(this.currentId) ?? this.#snapshot);
   /** The context's next playable tracks (up to 50): [{ index, t }]. */
@@ -140,6 +175,7 @@ class Player {
         if (self.#engine !== engine) return;
         self.time = t;
         if (d) self.duration = d;
+        if (d && kind === 'spotify') self.#spotifyLength(d);
       },
       ended() {
         if (self.#engine === engine) self.#ended();
@@ -363,6 +399,35 @@ class Player {
       engine.setMuted(this.muted);
     } catch (err) {
       if (seq === this.#seq) this.#failed(err.message);
+    }
+  }
+
+  /**
+   * What Spotify's player says it's playing lasts `d` seconds. Half a minute or less for a track
+   * known to be longer: previews only, here (so the track carries on from another source it has, unless
+   * Spotify was asked for). The track's full length: full tracks (again). Once per track started.
+   */
+  #spotifyLength(d) {
+    if (this.#lengthChecked === this.#seq) return;
+    const track = this.current;
+    const known = Number(track?.duration) || 0;
+    if (!track || known < 45) return; // (short tracks can't tell a preview from the real thing)
+    this.#lengthChecked = this.#seq;
+    // (Previews have been 30 s, and 16 s in a logged-out browser lately: anything that short.)
+    const preview = d <= 32 && known - d > 10;
+    const full = Math.abs(d - known) <= Math.max(5, known * 0.05);
+    if (preview && setSpotifyPreviews(true)) {
+      toast(
+        'Spotify only plays short previews in this browser (for full tracks, log in to Spotify here with Premium). Playlister now plays the YouTube, Bandcamp or local version first, and looks for YouTube versions of tracks that only have Spotify. (Settings → Spotify playback)',
+        'wait',
+        { duration: 16_000 },
+      );
+    } else if (full && setSpotifyPreviews(false)) {
+      toast('Spotify plays full tracks in this browser again, so it comes first again');
+    }
+    if (preview && !this.#explicit) {
+      const other = playableSources(track).find((s) => s !== 'spotify');
+      if (other) this.#start(track, other, { explicit: false, tried: this.#tried });
     }
   }
 

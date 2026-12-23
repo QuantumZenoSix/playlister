@@ -1,5 +1,5 @@
 import { store } from './store.svelte.js';
-import { player, canPlayFrom, isPlayable, playableSources } from './player.svelte.js';
+import { player, canPlayFrom, isPlayable, playableSources, spotifyPlayback } from './player.svelte.js';
 import { jobs } from './jobs.svelte.js';
 import { selection } from './selection.svelte.js';
 import { ui, ask, openMenu, pickPath, searchLinks, searchOnYouTube } from './ui.svelte.js';
@@ -973,6 +973,7 @@ export function trackMenuItems(rows) {
             ...sources.map((src) => ({
               label: sourceMeta(src).label,
               icon: sourceMeta(src).icon,
+              hint: src === 'spotify' && spotifyPlayback.previews ? 'Only a preview here' : undefined,
               checked: player.currentId === t.id && player.source === src,
               run: () => player.play(t, undefined, { source: src }),
             })),

@@ -3,6 +3,7 @@
   import Icon from './Icon.svelte';
   import SpotifySteps from './SpotifySteps.svelte';
   import { spotifyBlocked } from '../lib/sources.js';
+  import { spotifyPlayback, setSpotifyPreviews } from '../lib/player.svelte.js';
   import { ui, pickPath } from '../lib/ui.svelte.js';
   import { store } from '../lib/store.svelte.js';
   import { toast } from '../lib/toast.svelte.js';
@@ -184,6 +185,30 @@
               untick that below).
             </p>
           </details>
+        </section>
+
+        <section>
+          <h3><Icon name="wave" />Spotify playback <small>in this browser</small></h3>
+          <p class={['note', { ok: spotifyPlayback.at && !spotifyPlayback.previews }]}>
+            {#if !spotifyPlayback.at}
+              Not known yet: Spotify's player plays full tracks only if you're logged in to Spotify (with Premium) in this browser,
+              short previews (30 seconds or less) otherwise. Playlister notices which when a Spotify track plays.
+            {:else if spotifyPlayback.previews}
+              <Icon name="alert" />Spotify only plays short previews here{spotifyPlayback.manual ? ' (set by hand)' : ''}, so YouTube,
+              Bandcamp and local versions play first, and tracks that only have Spotify get YouTube links when you open their playlist.
+              For full tracks, log in to Spotify in this browser with a Premium account, then play a track from Spotify (⋯ → Play from).
+            {:else}
+              <Icon name="check" />Spotify plays full tracks here{spotifyPlayback.manual ? ' (set by hand)' : ''}, so it comes first.
+            {/if}
+          </p>
+          <label class="check">
+            <input
+              type="checkbox"
+              checked={spotifyPlayback.previews}
+              onchange={(e) => setSpotifyPreviews(e.currentTarget.checked, { manual: true })}
+            />
+            Spotify only plays previews here: play other sources first
+          </label>
         </section>
 
         {#if info.initialized}

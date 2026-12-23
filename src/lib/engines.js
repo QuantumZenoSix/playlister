@@ -175,9 +175,11 @@ export class SpotifyEngine {
     this.last = 0;
     this.endedFor = null;
     this.uri = null;
+    this.endTimer = 0;
   }
   async load(uri) {
     const api = await loadSpotifyApi();
+    clearTimeout(this.endTimer);
     this.uri = uri;
     this.endedFor = null;
     if (!this.c) {
@@ -202,13 +204,18 @@ export class SpotifyEngine {
   #update({ isPaused, position = 0, duration = 0 }) {
     this.on.time(position / 1000, duration / 1000);
     this.on.state(Boolean(isPaused));
-    // The embed doesn't announce the end: a stop at (or a jump back to 0 from) the end counts.
+    // The embed doesn't announce the end: a stop at (or a jump back to 0 from) the end counts, and
+    // so does sitting at the end with no more updates (how a preview ends: still "playing").
     const atEnd = duration > 0 && (position >= duration - 800 || (position === 0 && this.last >= duration - 1500));
-    if (isPaused && atEnd && this.endedFor !== this.uri) {
-      this.endedFor = this.uri;
-      this.on.ended();
-    }
+    clearTimeout(this.endTimer);
+    if (atEnd && isPaused) this.#end();
+    else if (duration > 0 && position >= duration - 800) this.endTimer = setTimeout(() => this.#end(), 2000);
     this.last = position;
+  }
+  #end() {
+    if (this.endedFor === this.uri) return;
+    this.endedFor = this.uri;
+    this.on.ended();
   }
   play() {
     this.c?.resume();
@@ -222,6 +229,7 @@ export class SpotifyEngine {
   setVolume() {}
   setMuted() {}
   stop() {
+    clearTimeout(this.endTimer);
     this.c?.pause();
   }
 }
