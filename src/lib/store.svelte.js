@@ -40,8 +40,10 @@ function buildTree(folders, lists) {
     if (!kids.has(parent)) kids.set(parent, []);
     kids.get(parent).push(node);
   };
-  for (const f of folders) add(f.parentId || '', { kind: 'folder', id: f.id, name: f.name, parentId: f.parentId || '', position: f.position });
-  for (const l of lists) add(l.folderId || '', { kind: 'playlist', id: l.id, name: l.name, parentId: l.folderId || '', position: l.position, count: l.ids.length });
+  for (const f of folders) add(f.parentId || '', { kind: 'folder', id: f.id, name: f.name, parentId: f.parentId || '', position: f.position, createdAt: f.createdAt });
+  for (const l of lists) {
+    add(l.folderId || '', { kind: 'playlist', id: l.id, name: l.name, parentId: l.folderId || '', position: l.position, count: l.ids.length, createdAt: l.createdAt });
+  }
   const seen = new Set();
   const build = (parent) =>
     (kids.get(parent) ?? [])

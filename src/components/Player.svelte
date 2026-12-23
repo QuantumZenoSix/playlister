@@ -5,7 +5,8 @@
   import { player } from '../lib/player.svelte.js';
   import { ui } from '../lib/ui.svelte.js';
   import { sourceMeta } from '../lib/sources.js';
-  import { fmtTime } from '../lib/util.js';
+  import { bigCover } from '../lib/covers.js';
+  import { fmtTime, playlistHref } from '../lib/util.js';
 
   let scrub = $state(null); // seconds, while dragging the seek bar
 
@@ -15,38 +16,61 @@
   const vol = $derived(player.muted ? 0 : player.volume);
   const via = $derived(player.source ? sourceMeta(player.source) : null);
   const docked = $derived(player.source === 'youtube' || player.source === 'spotify');
+  const from = $derived(player.context.playlistId);
+
+  function showCover() {
+    if (!track?.cover) return;
+    ui.coverView = { src: bigCover(track.cover), small: track.cover, title: track.title, sub: [track.artist, track.album].filter(Boolean).join(' · ') };
+  }
+  // (The panel closes when you click outside it; this button toggles it.)
+  const toggleInfo = (e) => {
+    e.stopPropagation();
+    ui.nowPlaying = !ui.nowPlaying;
+  };
 </script>
 
 <footer class={['player', { show: player.currentId }]} aria-label="Player">
   {#if track}
     <div class="np">
+      <!-- The cover: shown large. -->
+      {#if track.cover}
+        <button class="cover-btn" title="Show the cover larger" aria-label="Show the cover larger" onclick={showCover}>
+          <TrackArt {track} size={52} />
+          <span class="peek"><Icon name="image" /></span>
+        </button>
+      {:else}
+        <Cover name={track.album || track.title} size="sm" />
+      {/if}
+      <div class="np-text">
+        {#if from}
+          <a class="np-title link" href={playlistHref(from)} title="Go to {player.context.label}">{track.title}</a>
+        {:else}
+          <button class="np-title link" title="About this track" onclick={toggleInfo}>{track.title}</button>
+        {/if}
+        <div class="np-artist">
+          <button class="link" title="About this track" onclick={toggleInfo}>{track.artist || 'Unknown artist'}</button>{#if track.album}<span
+              class="sep">·</span
+            ><button class="link" title="About this track" onclick={toggleInfo}>{track.album}</button>{/if}
+        </div>
+        {#if via}
+          <button class={['via', 'link', { loading: player.loading }]} style:--c={via.color} title="About this track" onclick={toggleInfo}>
+            <Icon name={via.icon} />
+            <span>{player.loading ? `Loading from ${via.label}…` : `via ${via.label}`}</span>
+          </button>
+        {/if}
+      </div>
       {#if docked && via}
-        <!-- The cover shows/hides Spotify's (or YouTube's) own player, bottom right. -->
+        <!-- Spotify's (or YouTube's) own player, bottom right: shown or tucked away (it keeps playing). -->
         <button
-          class={['cover-btn', { open: !player.dockHidden }]}
+          class={['icon-btn xs dock-btn', { on: !player.dockHidden }]}
           title={player.dockHidden ? `Show ${via.label}’s player` : `Hide ${via.label}’s player`}
           aria-label={player.dockHidden ? `Show ${via.label}’s player` : `Hide ${via.label}’s player`}
           aria-pressed={!player.dockHidden}
           onclick={() => player.toggleDock()}
         >
-          {#if track.cover}<TrackArt {track} size={52} />{:else}<Cover name={track.album || track.title} size="sm" />{/if}
-          <span class="peek"><Icon name={player.dockHidden ? 'up' : 'down'} /></span>
+          <Icon name="pip" />
         </button>
-      {:else if track.cover}
-        <TrackArt {track} size={52} />
-      {:else}
-        <Cover name={track.album || track.title} size="sm" />
       {/if}
-      <div class="np-text">
-        <div class="np-title">{track.title}</div>
-        <div class="np-artist">{track.artist || 'Unknown artist'}</div>
-        {#if via}
-          <div class={['via', { loading: player.loading }]} style:--c={via.color}>
-            <Icon name={via.icon} />
-            <span>{player.loading ? `Loading from ${via.label}…` : `via ${via.label}`}</span>
-          </div>
-        {/if}
-      </div>
     </div>
 
     <div class="center">
@@ -180,9 +204,36 @@
   }
   .np-title,
   .np-artist {
+    display: block;
+    max-width: 100%;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+  }
+  /* Title, artist, album and "via": click for more (the title goes to where it's playing from). */
+  .link {
+    padding: 0;
+    color: inherit;
+    font: inherit;
+    text-align: left;
+  }
+  .link:hover {
+    color: var(--text);
+    text-decoration: underline;
+    text-underline-offset: 2px;
+  }
+  .sep {
+    margin: 0 5px;
+    opacity: 0.6;
+  }
+  .dock-btn {
+    flex: none;
+    align-self: flex-start;
+    margin-top: 2px;
+    color: var(--text-3);
+  }
+  .dock-btn.on {
+    color: var(--accent-2);
   }
   .np-title {
     font-weight: 600;
@@ -224,9 +275,7 @@
     outline: 2px solid var(--accent);
     outline-offset: 2px;
   }
-  .cover-btn.open {
-    box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 70%, transparent);
-  }
+
   .peek {
     position: absolute;
     inset: 0;

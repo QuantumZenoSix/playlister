@@ -1601,6 +1601,7 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, spotif
         description: p.description,
         folderId: folderIds.has(p.folder_id) ? p.folder_id : '',
         position: order(p),
+        createdAt: p.created_at || '',
         ids: [],
       }));
       const listById = new Map(lists.map((l) => [l.id, l]));
@@ -1618,6 +1619,7 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, spotif
         name: f.name,
         parentId: folderIds.has(f.parent_id) && f.parent_id !== f.id ? f.parent_id : '',
         position: order(f),
+        createdAt: f.created_at || '',
       }));
       const links = linkColumns(data.tracks.columns);
       // Answer "is the local file there?" from the saved folder scan where possible: checking

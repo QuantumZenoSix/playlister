@@ -19,6 +19,8 @@
   import QueuePanel from './components/QueuePanel.svelte';
   import ImportDialog from './components/ImportDialog.svelte';
   import CoverDialog from './components/CoverDialog.svelte';
+  import NowPlaying from './components/NowPlaying.svelte';
+  import CoverView from './components/CoverView.svelte';
   import PlayerDock from './components/PlayerDock.svelte';
   import Welcome from './components/Welcome.svelte';
   import JobStatus from './components/JobStatus.svelte';
@@ -54,6 +56,8 @@
     store.setRoute();
     main?.scrollTo({ top: 0 });
     ui.sidebarOpen = false;
+    if (ui.renaming?.where === 'hero') ui.renaming = null; // (the header shows another list now; a sidebar row stays)
+    ui.nowPlaying = false;
     closeMenu();
   }
 
@@ -205,6 +209,8 @@
 <QueuePanel />
 <ImportDialog />
 <CoverDialog />
+<NowPlaying />
+<CoverView />
 <Menu />
 <Toasts />
 

@@ -3,7 +3,9 @@
   import Icon from './Icon.svelte';
   import PlaylistCover from './PlaylistCover.svelte';
   import { store } from '../lib/store.svelte.js';
-  import { ui } from '../lib/ui.svelte.js';
+  import { ui, openMenu, setSidebarSort, SIDEBAR_SORTS } from '../lib/ui.svelte.js';
+  import { playedLists } from '../lib/player.svelte.js';
+  import InlineName from './InlineName.svelte';
   import { drag, startDrag, endDrag, isExternalDrag } from '../lib/dnd.svelte.js';
   import {
     addTracks,
@@ -16,6 +18,8 @@
     openSidebarSelectionMenu,
     promptNewFolder,
     promptNewPlaylist,
+    saveName,
+    startRename,
   } from '../lib/actions.js';
   import { fmtCount, fmtLeft, playlistHref } from '../lib/util.js';
   import { copies } from '../lib/copies.svelte.js';
@@ -105,16 +109,45 @@
     remember(COLLAPSED_KEY, [...collapsed]);
   }
 
+  // ── Sorting (a view: the custom order you arrange stays as it is) ──────
+  const collator = new Intl.Collator(undefined, { sensitivity: 'base', numeric: true });
+  const sorted = $derived(ui.sidebarSort !== 'custom');
+  /** One level of the tree in the chosen order: folders first (by name), then the playlists. */
+  function order(nodes) {
+    const mode = ui.sidebarSort;
+    if (mode === 'custom') return nodes;
+    const byName = (a, b) => collator.compare(a.name, b.name);
+    const folders = nodes.filter((n) => n.kind === 'folder').sort(mode === 'name-desc' ? (a, b) => byName(b, a) : byName);
+    const by = {
+      name: byName,
+      'name-desc': (a, b) => byName(b, a),
+      added: (a, b) => String(b.createdAt).localeCompare(String(a.createdAt)) || byName(a, b),
+      played: (a, b) => (playedLists[b.id] ?? 0) - (playedLists[a.id] ?? 0) || byName(a, b),
+      tracks: (a, b) => b.count - a.count || byName(a, b),
+    }[mode];
+    return [...folders, ...nodes.filter((n) => n.kind === 'playlist').sort(by)];
+  }
+
+  function openSortMenu(anchor) {
+    openMenu(anchor, [
+      { heading: 'Sort playlists by' },
+      ...Object.entries(SIDEBAR_SORTS).map(([mode, label]) => ({ label, checked: ui.sidebarSort === mode, run: () => setSidebarSort(mode) })),
+    ]);
+  }
+
   const rows = $derived.by(() => {
     const out = [];
     const walk = (nodes, depth) =>
-      nodes.forEach((n, index) => {
+      order(nodes).forEach((n, index) => {
         out.push({ ...n, depth, index, key: `${n.kind}:${n.id}` });
         if (n.kind === 'folder' && !collapsed.has(n.id)) walk(n.children, depth + 1);
       });
     walk(store.tree, 0);
     return out;
   });
+
+  /** This row's name is being edited in place. */
+  const renamingRow = (row) => ui.renaming?.where === 'sidebar' && ui.renaming.kind === row.kind && ui.renaming.id === row.id;
 
   // ── Selecting several playlists/folders (to move or delete them together) ──
   const picked = new SvelteSet();
@@ -150,7 +183,10 @@
   }
 
   function onFolderKey(e, row) {
-    if (e.key === 'Enter' || e.key === ' ') {
+    if (e.key === 'F2') {
+      e.preventDefault();
+      ui.renaming = { kind: 'folder', id: row.id, where: 'sidebar' };
+    } else if (e.key === 'Enter' || e.key === ' ') {
       e.preventDefault();
       toggleFolder(row.id);
     }
@@ -178,6 +214,8 @@
     if (d?.kind === 'tracks') return row.kind === 'playlist' && row.id !== d.playlistId ? 'into' : null;
     if (d?.kind === 'tree') {
       if (insideDragged(row, d.items)) return null;
+      // Sorted by something other than your own order: items can go into folders, not between others.
+      if (sorted) return row.kind === 'folder' ? 'into' : null;
       const r = e.currentTarget.getBoundingClientRect();
       const y = (e.clientY - r.top) / r.height;
       if (row.kind === 'playlist') return y < 0.5 ? 'before' : 'after';
@@ -316,6 +354,14 @@
     <div class="heading">
       <span>Playlists</span>
       <span class="tools">
+        <button
+          class={['icon-btn xs', { on: sorted }]}
+          title="Sort playlists: {SIDEBAR_SORTS[ui.sidebarSort]}"
+          aria-label="Sort playlists"
+          onclick={(e) => openSortMenu(e.currentTarget)}
+        >
+          <Icon name="sort" />
+        </button>
         <button class="icon-btn xs" title="New folder" aria-label="New folder" onclick={() => promptNewFolder()}>
           <Icon name="folder-plus" />
         </button>
@@ -336,8 +382,9 @@
             aria-expanded={!collapsed.has(row.id)}
             aria-selected={picked.has(row.key)}
             tabindex="0"
-            draggable="true"
-            title={row.name}
+            draggable={!renamingRow(row)}
+            data-key={row.key}
+            title="{row.name} (double-click or F2 to rename)"
             onclick={(e) => onItemClick(e, row)}
             onkeydown={(e) => onFolderKey(e, row)}
             oncontextmenu={(e) => onItemContext(e, row)}
@@ -348,7 +395,11 @@
           >
             <span class={['chev', { open: !collapsed.has(row.id) }]}><Icon name="chevron" /></span>
             <span class="ico folder-ico"><Icon name={collapsed.has(row.id) ? 'folder' : 'folder-open'} /></span>
-            <span class="label">{row.name}</span>
+            {#if renamingRow(row)}
+              <InlineName value={row.name} label="Folder name" onsave={(name) => saveName('folder', row.id, name)} oncancel={() => (ui.renaming = null)} />
+            {:else}
+              <span class="label" ondblclick={(e) => (e.stopPropagation(), startRename('folder', row.id))}>{row.name}</span>
+            {/if}
             <span class="count">{row.count || ''}</span>
           </div>
         {:else}
@@ -358,9 +409,11 @@
             href={playlistHref(row.id)}
             role="treeitem"
             aria-selected={picked.has(row.key)}
-            draggable="true"
-            title={row.name}
+            draggable={!renamingRow(row)}
+            data-key={row.key}
+            title="{row.name} (double-click or F2 to rename)"
             onclick={(e) => onItemClick(e, row)}
+            onkeydown={(e) => e.key === 'F2' && (e.preventDefault(), (ui.renaming = { kind: 'playlist', id: row.id, where: 'sidebar' }))}
             oncontextmenu={(e) => onItemContext(e, row)}
             ondragstart={(e) => onItemDragStart(e, row)}
             ondragover={(e) => onItemDragOver(e, row)}
@@ -369,7 +422,19 @@
           >
             <span class="spacer-chev"></span>
             <PlaylistCover id={row.id} name={row.name} size="xs" />
-            <span class="label">{row.name}</span>
+            {#if renamingRow(row)}
+              <InlineName value={row.name} label="Playlist name" onsave={(name) => saveName('playlist', row.id, name)} oncancel={() => (ui.renaming = null)} />
+            {:else}
+              <!-- svelte-ignore a11y_no_static_element_interactions -->
+              <span
+                class="label"
+                ondblclick={(e) => {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  ui.renaming = { kind: 'playlist', id: row.id, where: 'sidebar' };
+                }}>{row.name}</span
+              >
+            {/if}
             <span class="count">{row.count || ''}</span>
           </a>
         {/if}
@@ -621,6 +686,14 @@
   .tools {
     display: flex;
     gap: 2px;
+  }
+  /* Sorted by something other than your own order. */
+  .tools .on {
+    color: var(--accent-2);
+  }
+  .item :global(.inline-name) {
+    flex: 1;
+    font-size: 13.5px;
   }
   .none {
     margin: 0;

@@ -475,6 +475,28 @@ export async function promptNewPlaylist({ trackIds = null, folderId = '' } = {})
   }
 }
 
+/**
+ * Renames a playlist or folder in place: in the playlist header if it's the one open, else in its
+ * sidebar row if that's showing, else (in a closed folder, or the sidebar put away) in a prompt.
+ */
+export function startRename(kind, id) {
+  const row = document.querySelector(`.sidebar [data-key="${kind}:${id}"]`);
+  if (kind === 'playlist' && store.currentList?.id === id) ui.renaming = { kind, id, where: 'hero' };
+  else if (row && row.offsetParent !== null) ui.renaming = { kind, id, where: 'sidebar' };
+  else return kind === 'playlist' ? renamePlaylist(id) : renameFolder(id);
+}
+
+/** Saves a name edited in place. */
+export async function saveName(kind, id, name) {
+  ui.renaming = null;
+  try {
+    if (kind === 'playlist') await store.updatePlaylist(id, { name });
+    else await store.renameFolder(id, name);
+  } catch (err) {
+    report(err);
+  }
+}
+
 async function renamePlaylist(id) {
   const current = store.playlistName(id);
   const name = await ask({ title: 'Rename playlist', value: current, placeholder: 'Playlist name', confirm: 'Rename' });
@@ -829,7 +851,7 @@ export function playlistMenuItems(id) {
     { label: 'Auto-link local files…', icon: 'sparkles', run: () => openAutoLink([...new Set(list.ids)], list.name) },
     ...linkItems({ playlistId: id }),
     '-',
-    { label: 'Rename…', icon: 'edit', run: () => renamePlaylist(id) },
+    { label: 'Rename…', icon: 'edit', kbd: 'F2', run: () => startRename('playlist', id) },
     { label: list.description ? 'Edit description…' : 'Add a description…', icon: 'file', run: () => editDescription(id) },
     { label: 'Duplicate', icon: 'copy', run: () => duplicatePlaylist(id) },
     { label: 'Move to folder', icon: 'folder', items: () => folderTargets([{ kind: 'playlist', id }]) },
@@ -937,7 +959,7 @@ export function openFolderMenu(where, id) {
     { label: 'New playlist here…', icon: 'list-plus', run: () => promptNewPlaylist({ folderId: id }) },
     { label: 'New folder here…', icon: 'folder-plus', run: () => promptNewFolder({ parentId: id }) },
     '-',
-    { label: 'Rename…', icon: 'edit', run: () => renameFolder(id) },
+    { label: 'Rename…', icon: 'edit', kbd: 'F2', run: () => startRename('folder', id) },
     { label: 'Sort A–Z', icon: 'sort', run: () => sortFolder(id) },
     { label: 'Move to folder', icon: 'folder', items: () => folderTargets([{ kind: 'folder', id }]) },
     { label: 'Export for TuneMyMusic', icon: 'download', run: () => exportTuneMyMusic({ folderIds: [id] }) },

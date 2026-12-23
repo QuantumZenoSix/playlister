@@ -9,6 +9,7 @@ sources and how playback works is in [Sources and playback](sources-and-playback
 - [Adding tracks](#adding-tracks)
 - [Covers](#covers)
 - [Lengths](#lengths)
+- [The player](#the-player)
 - [The queue](#the-queue)
 - [Importing a newer Spotify export](#importing-a-newer-spotify-export)
 - [Backups and starting over](#backups-and-starting-over)
@@ -47,6 +48,12 @@ sources and how playback works is in [Sources and playback](sources-and-playback
     closed folder opens it);
   - audio files from your file manager (they must be inside your local music folder) or a Spotify,
     YouTube or Bandcamp link from another tab, anywhere on the page.
+- **Rename in place:** click a playlist's title in its header, or double-click a playlist or folder
+  in the sidebar (or select it and press F2), type, then Enter (Esc cancels).
+- **Sort the sidebar:** the sort button next to *Playlists* orders it by name (A–Z or Z–A), recently
+  added, recently played or most tracks; folders stay on top. It's only a view: *Custom order* brings
+  back your own arrangement, which is where dragging to arrange works (in a sorted view you can still
+  drag things into folders). Remembered per browser.
 - **Folders:** the folder button next to **+** in the sidebar makes one; folders can hold playlists
   and other folders. Ctrl/⌘- or Shift-click several playlists, then right-click → *New folder with
   these…* to group them in one go. *Sort A–Z* tidies a folder.
@@ -116,6 +123,19 @@ link, a Spotify search for them).
   (the same small lookup also tells whether Spotify plays it here), and for the rest from the local
   file's tags, the Bandcamp page or YouTube. New links bring their length with them. Settings →
   Library shows the progress.
+
+## The player
+
+- **The title** takes you to the playlist the track is playing from.
+- **The artist, album or "via …"** opens a panel about the track: its details; every source it has
+  (the one playing, the others with *Play from here*, and any that won't play here, with the
+  reason); links to it on each service; for a local file, its path and whether it plays from a copy
+  on this computer; where it's playing from and the playlists it's in; and *More by the artist* (finds
+  their tracks in your library), the artist and album on Spotify, *Choose cover…* and *Details…*.
+  A click outside or Esc closes it.
+- **The cover** shows it large. Esc or a click closes it.
+- **The small player button** (only for Spotify and YouTube) shows or hides that service's own
+  player, bottom right; it keeps playing either way.
 
 ## The queue
 
@@ -190,6 +210,7 @@ you added in Playlister, aren't stuck here.
 | Ctrl/⌘+A | Select everything shown (also in the review windows) |
 | Ctrl/⌘+Z | Undo the last change |
 | Ctrl/⌘+B | Hide or show the sidebar |
+| F2 | Rename the selected playlist or folder in the sidebar |
 | Double-click a row | Play it (or choose its file, if it has nothing to play) |
 | Shift-click | Select a range (in review windows: tick or untick everything since the last row) |
 

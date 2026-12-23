@@ -1,0 +1,301 @@
+<script>
+  import { fly } from 'svelte/transition';
+  import Icon from './Icon.svelte';
+  import TrackArt from './TrackArt.svelte';
+  import Cover from './Cover.svelte';
+  import { player, canPlayFrom } from '../lib/player.svelte.js';
+  import { store } from '../lib/store.svelte.js';
+  import { ui } from '../lib/ui.svelte.js';
+  import { sourceHref, sourceMeta, spotifyBlocked, spotifyReason, youtubeBlocked, youtubeReason } from '../lib/sources.js';
+  import { bigCover } from '../lib/covers.js';
+  import { fmtTime, hue, playlistHref } from '../lib/util.js';
+  import { editTrack } from '../lib/actions.js';
+  import { copies } from '../lib/copies.svelte.js';
+
+  /**
+   * More about the playing track (the player's artist, album or "via"): its details, every source
+   * it has (the one playing, the others to switch to, the ones that won't play here and why), links
+   * out, where it's playing from and the playlists it's in. Closes on a click outside, or Esc.
+   */
+  let panel = $state();
+  const track = $derived(player.current);
+  const SOURCES = ['spotify', 'youtube', 'bandcamp', 'local'];
+
+  const sources = $derived(
+    track
+      ? SOURCES.filter((s) => track[s]).map((s) => ({
+          s,
+          meta: sourceMeta(s),
+          playing: player.source === s,
+          can: canPlayFrom(track, s),
+          href: s === 'local' ? null : sourceHref(s, track[s]),
+          why:
+            s === 'spotify' && spotifyBlocked(track)
+              ? spotifyReason(track)
+              : s === 'youtube' && youtubeBlocked(track)
+                ? youtubeReason(track)
+                : s === 'local' && track.local_status !== 'ok'
+                  ? 'the file wasn’t found'
+                  : '',
+        }))
+      : [],
+  );
+  const lists = $derived((track?.playlists ?? []).map((id) => ({ id, name: store.playlistName(id) })).filter((l) => l.name));
+  const spotifyPage = (kind) => `/api/go/spotify/${kind}/${encodeURIComponent(track.id)}`;
+  const mainArtist = $derived(String(track?.artist ?? '').split(/\s*(?:,|;|&|\sfeat\.?\s|\sft\.?\s)\s*/i)[0]);
+  const close = () => (ui.nowPlaying = false);
+
+  function moreByArtist() {
+    close();
+    const show = () => (store.query = mainArtist);
+    if (location.hash && location.hash !== '#/') {
+      location.hash = '#/';
+      setTimeout(show, 0); // (after the route change, which clears the search)
+    } else show();
+  }
+
+  function showCover() {
+    if (track?.cover) ui.coverView = { src: bigCover(track.cover), small: track.cover, title: track.title, sub: [track.artist, track.album].filter(Boolean).join(' · ') };
+  }
+
+  function onwindowclick(e) {
+    if (ui.nowPlaying && panel && !panel.contains(e.target) && !e.target.closest?.('.menu')) close();
+  }
+  function onkeydown(e) {
+    if (e.key === 'Escape' && ui.nowPlaying && !ui.coverView) close();
+  }
+</script>
+
+<svelte:window onclick={onwindowclick} {onkeydown} />
+
+{#if ui.nowPlaying && track}
+  <div class="panel" bind:this={panel} role="dialog" aria-label="About the playing track" transition:fly={{ y: 12, duration: 160 }}>
+    <header>
+      {#if track.cover}
+        <button class="art" title="Show the cover larger" onclick={showCover}><TrackArt {track} size={96} /></button>
+      {:else}
+        <Cover name={track.album || track.title} size="sm" />
+      {/if}
+      <div class="what">
+        <b class="title">{track.title}</b>
+        {#if track.artist}<span>{track.artist}</span>{/if}
+        {#if track.album}<span class="dim">{track.album}</span>{/if}
+        <span class="dim small">
+          {Number(track.duration) > 0 ? fmtTime(Number(track.duration)) : ''}{track.added_at ? `${Number(track.duration) > 0 ? ' · ' : ''}added ${track.added_at}` : ''}
+        </span>
+      </div>
+      <button class="icon-btn xs x" aria-label="Close" onclick={close}><Icon name="x" /></button>
+    </header>
+
+    <section>
+      <h4>Plays from</h4>
+      <ul class="sources">
+        {#each sources as src (src.s)}
+          <li class={{ playing: src.playing, blocked: !src.can }} style:--c={src.meta.color}>
+            <span class="ico"><Icon name={src.meta.icon} /></span>
+            <span class="name">
+              {src.meta.label}
+              {#if src.playing}<em>playing now</em>{:else if !src.can}<em title={src.why}>won’t play: {src.why}</em>{/if}
+              {#if src.s === 'local'}
+                <small title={track.local}>
+                  {track.local}{track.local_copy ? ' · copy on this computer' : copies.on ? ' · on the network share' : ''}
+                </small>
+              {/if}
+            </span>
+            {#if src.can && !src.playing}
+              <button class="btn ghost sm" onclick={() => player.play(track, undefined, { source: src.s })}>Play from here</button>
+            {/if}
+            {#if src.href}
+              <a class="icon-btn xs" href={src.href} target="_blank" rel="noopener noreferrer" title="Open on {src.meta.label}"><Icon name="external" /></a>
+            {/if}
+          </li>
+        {/each}
+      </ul>
+    </section>
+
+    {#if player.context.playlistId || lists.length}
+      <section>
+        {#if player.context.playlistId}
+          <h4>Playing from</h4>
+          <p><a class="list" href={playlistHref(player.context.playlistId)} onclick={close}>{player.context.label}</a></p>
+        {/if}
+        {#if lists.length}
+          <h4>In {lists.length === 1 ? 'a playlist' : `${lists.length} playlists`}</h4>
+          <p class="tags">
+            {#each lists.slice(0, 8) as l (l.id)}
+              <a class="tag" href={playlistHref(l.id)} style:--h={hue(l.name)} onclick={close}>{l.name}</a>
+            {/each}
+            {#if lists.length > 8}<span class="dim small">and {lists.length - 8} more</span>{/if}
+          </p>
+        {/if}
+      </section>
+    {/if}
+
+    <footer>
+      {#if mainArtist}<button class="btn ghost sm" onclick={moreByArtist}><Icon name="search" />More by {mainArtist}</button>{/if}
+      {#if track.artist}<a class="btn ghost sm" href={spotifyPage('artist')} target="_blank" rel="noopener noreferrer"><Icon name="spotify" />Artist</a>{/if}
+      {#if track.album}<a class="btn ghost sm" href={spotifyPage('album')} target="_blank" rel="noopener noreferrer"><Icon name="spotify" />Album</a>{/if}
+      <button class="btn ghost sm" onclick={() => (close(), (ui.coverPicker = { trackId: track.id }))}><Icon name="image" />Choose cover…</button>
+      {#if store.byId.has(track.id)}<button class="btn ghost sm" onclick={() => (close(), editTrack(store.byId.get(track.id)))}><Icon name="edit" />Details…</button>{/if}
+    </footer>
+  </div>
+{/if}
+
+<style>
+  .panel {
+    position: fixed;
+    left: 12px;
+    bottom: calc(var(--player-h) + 10px);
+    z-index: 48; /* over the job chip and selection bar; under menus (50+) and toasts */
+    display: grid;
+    gap: 4px;
+    width: min(400px, calc(100vw - 24px));
+    max-height: calc(100dvh - var(--player-h) - 30px);
+    overflow-y: auto;
+    padding: 14px 14px 12px;
+    border: 1px solid var(--border-2);
+    border-radius: 16px;
+    background: #17171c;
+    box-shadow: 0 24px 60px -12px rgb(0 0 0 / 0.75);
+  }
+  header {
+    display: flex;
+    align-items: flex-start;
+    gap: 14px;
+  }
+  .art {
+    flex: none;
+    display: grid;
+    border-radius: 10px;
+  }
+  .art:hover {
+    box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 70%, transparent);
+  }
+  .what {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+    padding-top: 2px;
+    font-size: 13px;
+  }
+  .what > * {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .title {
+    font-size: 15px;
+    font-weight: 700;
+  }
+  .dim {
+    color: var(--text-3);
+  }
+  .small {
+    font-size: 12px;
+  }
+  .x {
+    flex: none;
+    margin: -4px -4px 0 0;
+  }
+  section {
+    padding-top: 8px;
+    border-top: 1px solid var(--border);
+    margin-top: 8px;
+  }
+  h4 {
+    margin: 0 0 6px;
+    color: var(--text-3);
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+  }
+  h4 + p {
+    margin: 0 0 8px;
+  }
+  .sources {
+    display: grid;
+    gap: 2px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .sources li {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-height: 34px;
+    padding: 2px 4px 2px 6px;
+    border-radius: 8px;
+    font-size: 13px;
+  }
+  .sources li.playing {
+    background: color-mix(in srgb, var(--c) 12%, transparent);
+  }
+  .ico {
+    display: grid;
+    flex: none;
+    color: var(--c);
+    font-size: 15px;
+  }
+  .blocked .ico {
+    opacity: 0.45;
+  }
+  .name {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-width: 0;
+  }
+  .name em {
+    color: var(--text-3);
+    font-size: 11.5px;
+    font-style: normal;
+  }
+  .playing .name em {
+    color: var(--c);
+  }
+  .blocked .name em {
+    color: var(--warn);
+  }
+  .name small {
+    overflow: hidden;
+    color: var(--text-3);
+    font-size: 11px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-family: ui-monospace, 'JetBrains Mono', 'SF Mono', Menlo, monospace;
+  }
+  .list {
+    color: var(--text);
+    font-size: 13px;
+  }
+  .list:hover {
+    text-decoration: underline;
+  }
+  .tags {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .tag {
+    padding: 2px 8px;
+    border-radius: 999px;
+    background: hsl(var(--h) 45% 30% / 0.45);
+    color: hsl(var(--h) 70% 85%);
+    font-size: 12px;
+  }
+  .tag:hover {
+    background: hsl(var(--h) 45% 36% / 0.6);
+  }
+  footer {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    padding-top: 10px;
+    border-top: 1px solid var(--border);
+    margin-top: 8px;
+  }
+</style>

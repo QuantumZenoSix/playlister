@@ -72,13 +72,13 @@ platform).
   unchecked one), and saved. Tracks Spotify won't play skip it and play from their other sources;
   the original link is kept, but you can link another version (*Find a playable version on
   Spotify…*).
-- Its player sits bottom right, hidden by default: **click the cover in the player bar** to show or
-  hide it. It has no volume control here.
+- Its player sits bottom right, hidden by default: the **small player button** next to the track in
+  the player bar shows or hides it. It has no volume control here.
 
 ### YouTube
 
-- Plays in YouTube's embedded player (bottom right, shown by default; the cover in the player bar
-  hides it, and it keeps playing). Your choice is remembered.
+- Plays in YouTube's embedded player (bottom right, shown by default; the small player button in the
+  player bar hides it, and it keeps playing). Your choice is remembered.
 - YouTube decides whether to show ads, as it does on its own site.
 - Any video works: official uploads, "Topic" channels, live recordings, fan uploads, full-album
   videos. That's what makes it useful for music YouTube Music doesn't carry.

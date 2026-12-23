@@ -15,6 +15,16 @@ export function coverSrc(url, px) {
 
 const isThumbnail = (url) => url.includes('ytimg.com');
 
+/** The biggest version of a cover there is, for showing it large. */
+export function bigCover(url) {
+  if (!url) return '';
+  if (/ab67616d0000(1e02|4851)/.test(url)) return url.replace(/ab67616d0000(1e02|4851)/, 'ab67616d0000b273'); // Spotify: 640 px
+  if (/bcbits\.com\/img\/a\d+_\d+\.jpg$/.test(url)) return url.replace(/_\d+\.jpg$/, '_10.jpg'); // Bandcamp: 1200 px
+  if (url.includes('ytimg.com')) return url.replace(/\/(mq|hq|sd)default\.jpg$/, '/hqdefault.jpg');
+  if (url.includes('mzstatic.com')) return url.replace(/\/\d+x\d+bb\.(jpg|png)$/, '/1000x1000bb.$1'); // Apple Music
+  return url;
+}
+
 // "(Deluxe Edition)", "[2011 Remaster]", " - Remastered 2009": still the same album.
 const EDITION = /\s*[([][^)\]]*\b(deluxe|remaster(ed)?|edition|expanded|anniversary|bonus|version|reissue|mono|stereo)\b[^)\]]*[)\]]/gi;
 const EDITION_SUFFIX = /\s+-\s+[^-]*\b(deluxe|remaster(ed)?|edition|expanded|anniversary|reissue)\b.*$/i;

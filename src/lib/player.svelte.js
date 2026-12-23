@@ -38,6 +38,25 @@ export function setSpotifyPreviews(previews, { manual = false } = {}) {
   return changed;
 }
 
+// When each playlist was last played (this browser), for "Recently played" in the sidebar.
+const PLAYED_KEY = 'playlister:played-lists';
+function savedPlayed() {
+  try {
+    return JSON.parse(localStorage.getItem(PLAYED_KEY) ?? '{}') ?? {};
+  } catch {
+    return {};
+  }
+}
+/** { playlistId → when it was last played (ms) } */
+export const playedLists = $state(savedPlayed());
+function markPlayed(id) {
+  if (!id) return;
+  playedLists[id] = Date.now();
+  try {
+    localStorage.setItem(PLAYED_KEY, JSON.stringify(playedLists));
+  } catch {}
+}
+
 /** The order sources are tried in: Spotify last when it only plays previews here. */
 export const playOrder = () => (spotifyPlayback.previews ? ['youtube', 'bandcamp', 'local', 'spotify'] : PLAY_ORDER);
 
@@ -383,6 +402,7 @@ class Player {
     this.paused = false;
     this.#explicit = explicit;
     this.#tried = [...tried, source];
+    if (this.from === 'context') markPlayed(this.context.playlistId);
     // A music folder on a network share: get this track's file, and the next few, onto this computer first.
     copies.prioritize([track], 3);
     copies.prioritize([...this.upNext.slice(0, 2).map((q) => store.byId.get(q.id)), ...this.upcoming.slice(0, 3).map((u) => u.t)], 2);

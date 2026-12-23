@@ -1,4 +1,14 @@
 const SIDEBAR_HIDDEN = 'playlister:sidebar-hidden';
+const SIDEBAR_SORT = 'playlister:sidebar-sort';
+/** How the sidebar orders playlists (a view: the custom order you arrange stays as it is). */
+export const SIDEBAR_SORTS = {
+  custom: 'Custom order (drag to arrange)',
+  name: 'Name (A–Z)',
+  'name-desc': 'Name (Z–A)',
+  added: 'Recently added',
+  played: 'Recently played',
+  tracks: 'Most tracks',
+};
 function stored(key) {
   try {
     return localStorage.getItem(key);
@@ -10,6 +20,10 @@ function stored(key) {
 /** Transient UI state: open dialogs, the context menu, the mobile sidebar. */
 export const ui = $state({
   sidebarHidden: stored(SIDEBAR_HIDDEN) === '1', // the sidebar is put away (wide screens; remembered)
+  sidebarSort: SIDEBAR_SORTS[stored(SIDEBAR_SORT)] ? stored(SIDEBAR_SORT) : 'custom', // see SIDEBAR_SORTS
+  renaming: null, // { kind: 'playlist' | 'folder', id, where: 'sidebar' | 'hero' }: a name being edited in place
+  nowPlaying: false, // the now-playing panel (above the player)
+  coverView: null, // { src, title, sub }: a cover shown large
   track: null, // TrackDialog: { mode: 'edit', track } | { mode: 'new', draft, playlistId, note }
   settings: false,
   startOver: false,
@@ -26,6 +40,13 @@ export const ui = $state({
   importer: null, // { file, fileName, preview }: importing a newer Spotify export
   coverPicker: null, // { trackId }: choosing a track's (or its album's) cover
 });
+
+export function setSidebarSort(mode) {
+  ui.sidebarSort = mode;
+  try {
+    localStorage.setItem(SIDEBAR_SORT, mode);
+  } catch {}
+}
 
 /** Hides or shows the sidebar (on a phone: opens or closes it). */
 export function toggleSidebar() {
@@ -94,4 +115,4 @@ export function closeMenu() {
 }
 
 export const anyDialogOpen = () =>
-  Boolean(ui.track || ui.settings || ui.startOver || ui.autoLink || ui.batch || ui.picker || ui.prompt || ui.linkSearch || ui.review || ui.spotifyConnect || ui.importer || ui.coverPicker);
+  Boolean(ui.track || ui.settings || ui.startOver || ui.autoLink || ui.batch || ui.picker || ui.prompt || ui.linkSearch || ui.review || ui.spotifyConnect || ui.importer || ui.coverPicker || ui.coverView);

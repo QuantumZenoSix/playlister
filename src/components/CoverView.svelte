@@ -1,0 +1,80 @@
+<script>
+  import { fade, scale } from 'svelte/transition';
+  import Icon from './Icon.svelte';
+  import { ui } from '../lib/ui.svelte.js';
+
+  /**
+   * A cover shown large (the player's cover, or the now-playing panel's): the biggest version there
+   * is (falling back to the one shown if that won't load). A click anywhere or Esc closes it.
+   * ui.coverView = { src, small, title, sub }
+   */
+  let failed = $state(false);
+  const v = $derived(ui.coverView);
+  const close = () => {
+    ui.coverView = null;
+    failed = false;
+  };
+</script>
+
+<svelte:window onkeydown={(e) => e.key === 'Escape' && v && (e.stopPropagation(), close())} />
+
+{#if v}
+  <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+  <div class="lightbox" role="dialog" aria-label="Cover of {v.title}" tabindex="-1" onclick={close} transition:fade={{ duration: 140 }}>
+    <figure transition:scale={{ start: 0.94, duration: 180 }}>
+      <img src={failed ? v.small : v.src} alt="Cover of {v.title}" referrerpolicy="no-referrer" onerror={() => (failed = true)} />
+      <figcaption>
+        <b>{v.title}</b>
+        {#if v.sub}<span>{v.sub}</span>{/if}
+      </figcaption>
+    </figure>
+    <button class="icon-btn close" aria-label="Close" title="Close (Esc)"><Icon name="x" /></button>
+  </div>
+{/if}
+
+<style>
+  .lightbox {
+    position: fixed;
+    inset: 0;
+    z-index: 70;
+    display: grid;
+    place-items: center;
+    padding: 24px;
+    background: rgb(5 5 8 / 0.86);
+    backdrop-filter: blur(10px);
+    cursor: zoom-out;
+  }
+  figure {
+    display: grid;
+    justify-items: center;
+    gap: 14px;
+    margin: 0;
+  }
+  img {
+    display: block;
+    width: min(78vmin, 720px);
+    height: min(78vmin, 720px);
+    border-radius: 12px;
+    object-fit: cover;
+    box-shadow: 0 30px 80px -20px rgb(0 0 0 / 0.9);
+  }
+  figcaption {
+    display: grid;
+    justify-items: center;
+    gap: 2px;
+    max-width: min(78vmin, 720px);
+    text-align: center;
+  }
+  figcaption b {
+    font-size: 16px;
+  }
+  figcaption span {
+    color: var(--text-2);
+    font-size: 13px;
+  }
+  .close {
+    position: absolute;
+    top: 16px;
+    right: 16px;
+  }
+</style>

@@ -4,11 +4,13 @@
   import Cover from './Cover.svelte';
   import PlaylistCover from './PlaylistCover.svelte';
   import SearchBox from './SearchBox.svelte';
+  import InlineName from './InlineName.svelte';
   import { store } from '../lib/store.svelte.js';
   import { player, isPlayable, spotifyPlayback } from '../lib/player.svelte.js';
   import { sourceMeta } from '../lib/sources.js';
   import { fmtCount, fmtLong, fmtWait } from '../lib/util.js';
-  import { openAddMenu, openLibraryMenu, openPlaylistMenu } from '../lib/actions.js';
+  import { openAddMenu, openLibraryMenu, openPlaylistMenu, saveName } from '../lib/actions.js';
+  import { ui } from '../lib/ui.svelte.js';
   import { quiet } from '../lib/quiet.svelte.js';
   import { copies } from '../lib/copies.svelte.js';
   import { spotifyNow } from '../lib/spotifynow.svelte.js';
@@ -92,7 +94,25 @@
     {/if}
     <div class="info">
       <div class="eyebrow">{view.kind === 'playlist' ? 'Playlist' : 'Library'}</div>
-      <h1>{store.viewTitle}</h1>
+      {#if store.currentList && ui.renaming?.where === 'hero' && ui.renaming.id === store.currentList.id}
+        <h1>
+          <InlineName
+            class="title-edit"
+            value={store.currentList.name}
+            label="Playlist name"
+            onsave={(name) => saveName('playlist', store.currentList.id, name)}
+            oncancel={() => (ui.renaming = null)}
+          />
+        </h1>
+      {:else if store.currentList}
+        <h1>
+          <button class="title-btn" title="Rename (click to edit)" onclick={() => (ui.renaming = { kind: 'playlist', id: store.currentList.id, where: 'hero' })}
+            >{store.viewTitle}</button
+          >
+        </h1>
+      {:else}
+        <h1>{store.viewTitle}</h1>
+      {/if}
       {#if store.currentList?.description}<p class="desc">{store.currentList.description}</p>{/if}
       <div class="meta">
         <span>{fmtCount(base.length)} {base.length === 1 ? 'track' : 'tracks'}</span>
@@ -236,6 +256,27 @@
     letter-spacing: -0.045em;
     line-height: 1;
     overflow-wrap: anywhere;
+  }
+  /* A playlist's title: click to rename it in place. */
+  .title-btn {
+    padding: 0;
+    border-radius: 8px;
+    font: inherit;
+    letter-spacing: inherit;
+    line-height: inherit;
+    text-align: left;
+    cursor: text;
+  }
+  .title-btn:hover {
+    text-decoration: underline;
+    text-decoration-color: rgb(255 255 255 / 0.25);
+    text-decoration-thickness: 3px;
+    text-underline-offset: 8px;
+  }
+  h1 :global(.title-edit) {
+    width: 100%;
+    padding: 2px 10px;
+    border-radius: 12px;
   }
   .desc {
     max-width: 720px;
