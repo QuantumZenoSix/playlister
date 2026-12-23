@@ -1,0 +1,267 @@
+<script>
+  import Icon from './Icon.svelte';
+  import SourcePill from './SourcePill.svelte';
+  import { store } from '../lib/store.svelte.js';
+  import { player, isPlayable } from '../lib/player.svelte.js';
+  import { sourceHref, sourceMeta } from '../lib/sources.js';
+  import { hue, playlistHref } from '../lib/util.js';
+  import { chooseLocalFile } from '../lib/actions.js';
+
+  /**
+   * Clicks, right-clicks and drags are handled by TrackList (it knows the selection).
+   * mark: 'before' | 'after' | null — where dragged rows would land.
+   */
+  let { track, pos, showLists, selected = false, dragging = false, mark = null, onmenu } = $props();
+
+  const tags = $derived(showLists ? track.playlists.map((id) => ({ id, name: store.playlistName(id) })) : []);
+
+  const playable = $derived(isPlayable(track));
+  const current = $derived(player.currentId === track.id);
+  const active = $derived(current && !player.paused);
+
+  /** When there's no local file, the row's hover action opens the first streaming link instead. */
+  const link = $derived.by(() => {
+    for (const s of store.sources) {
+      if (s === 'local') continue;
+      const href = sourceHref(s, track[s]);
+      if (href) return { href, label: sourceMeta(s).label };
+    }
+    return null;
+  });
+
+  function ondblclick(e) {
+    if (e.target.closest('a, button')) return;
+    if (playable) player.toggle(track);
+    else chooseLocalFile(track);
+  }
+</script>
+
+<!-- svelte-ignore a11y_no_static_element_interactions -->
+<div
+  class={['row', { current, selected, dragging, 'drop-before': mark === 'before', 'drop-after': mark === 'after' }]}
+  data-pos={pos}
+  data-id={track.id}
+  draggable="true"
+  aria-selected={selected}
+  {ondblclick}
+>
+  <div class="c-idx">
+    {#if current}
+      <span class="eq" aria-hidden="true"><i></i><i></i><i></i></span>
+    {:else}
+      <span class="num">{pos}</span>
+    {/if}
+    {#if playable}
+      <button class="idx-btn" aria-label={active ? 'Pause' : 'Play'} onclick={() => player.toggle(track)}>
+        <Icon name={active ? 'pause' : 'play'} />
+      </button>
+    {:else if link}
+      <a class="idx-btn" href={link.href} target="_blank" rel="noopener noreferrer" title="Open on {link.label}">
+        <Icon name="external" />
+      </a>
+    {/if}
+  </div>
+
+  <div class="c-title">
+    <span class="title">{track.title || 'Untitled'}</span>
+    <span class="artist">{track.artist || 'Unknown artist'}</span>
+  </div>
+
+  <div class="c-album">{track.album}</div>
+
+  {#if showLists}
+    <div class="c-lists">
+      {#each tags as p (p.id)}
+        <a class="tag" href={playlistHref(p.id)} style:--h={hue(p.name)} draggable="false">{p.name}</a>
+      {/each}
+    </div>
+  {/if}
+
+  <div class="c-src">
+    {#each store.sources as s (s)}
+      <SourcePill source={s} {track} />
+    {/each}
+  </div>
+
+  <div class="c-act">
+    <button class="icon-btn sm" title="More" aria-label="More actions" onclick={(e) => onmenu(e.currentTarget, pos)}>
+      <Icon name="more" />
+    </button>
+  </div>
+</div>
+
+<style>
+  .row {
+    height: 60px;
+    border-radius: 10px;
+    color: var(--text-2);
+    transition: background 0.12s;
+  }
+  .row:hover {
+    background: rgb(255 255 255 / 0.045);
+  }
+  .row.current {
+    background: rgb(139 123 255 / 0.07);
+  }
+  .row.current .title {
+    color: var(--accent-2);
+  }
+  .row {
+    user-select: none;
+  }
+  .row.selected {
+    background: rgb(139 123 255 / 0.16);
+  }
+  .row.selected:hover {
+    background: rgb(139 123 255 / 0.22);
+  }
+  .row.selected .title {
+    color: #fff;
+  }
+  .row.dragging {
+    opacity: 0.35;
+  }
+  .row.drop-before {
+    box-shadow: inset 0 2px 0 var(--accent);
+    border-radius: 0;
+  }
+  .row.drop-after {
+    box-shadow: inset 0 -2px 0 var(--accent);
+    border-radius: 0;
+  }
+
+  .c-idx {
+    position: relative;
+    display: grid;
+    place-items: center;
+    height: 100%;
+    color: var(--text-3);
+    font-size: 13.5px;
+    font-variant-numeric: tabular-nums;
+  }
+  .idx-btn {
+    position: absolute;
+    inset: 0;
+    margin: auto;
+    display: grid;
+    place-items: center;
+    width: 32px;
+    height: 32px;
+    border-radius: 50%;
+    color: var(--text);
+    font-size: 15px;
+    opacity: 0;
+    transition: opacity 0.12s, background 0.12s;
+  }
+  .idx-btn:hover {
+    background: var(--hover-strong);
+  }
+  .row:hover .idx-btn,
+  .idx-btn:focus-visible {
+    opacity: 1;
+  }
+  .row:hover .num,
+  .row:hover .eq {
+    opacity: 0;
+  }
+
+  .eq {
+    display: flex;
+    align-items: flex-end;
+    gap: 2px;
+    height: 14px;
+  }
+  .eq i {
+    width: 3px;
+    border-radius: 1px;
+    background: var(--accent-2);
+    animation: eq 0.8s ease-in-out infinite alternate;
+  }
+  .eq i:nth-child(2) {
+    animation-duration: 0.55s;
+    animation-delay: -0.2s;
+  }
+  .eq i:nth-child(3) {
+    animation-duration: 0.7s;
+    animation-delay: -0.4s;
+  }
+  :global(.is-paused) .eq i {
+    animation-play-state: paused;
+  }
+  @keyframes eq {
+    from {
+      height: 3px;
+    }
+    to {
+      height: 14px;
+    }
+  }
+
+  .c-title {
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+    min-width: 0;
+  }
+  .title,
+  .artist,
+  .c-album {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .title {
+    color: var(--text);
+    font-size: 14.5px;
+    font-weight: 500;
+  }
+  .artist {
+    font-size: 13px;
+  }
+  .c-album {
+    font-size: 13.5px;
+  }
+
+  .c-lists {
+    display: flex;
+    gap: 6px;
+    overflow: hidden;
+    mask-image: linear-gradient(90deg, #000 82%, transparent);
+  }
+  .tag {
+    flex: none;
+    padding: 3px 9px;
+    border-radius: 999px;
+    border: 1px solid hsl(var(--h) 60% 60% / 0.2);
+    background: hsl(var(--h) 60% 50% / 0.13);
+    color: hsl(var(--h) 85% 80%);
+    font-size: 11.5px;
+    font-weight: 500;
+    transition: background 0.15s;
+  }
+  .tag:hover {
+    background: hsl(var(--h) 60% 50% / 0.24);
+  }
+
+  .c-src {
+    display: flex;
+    gap: 6px;
+  }
+  .c-act {
+    display: flex;
+    justify-content: center;
+    opacity: 0;
+    transition: opacity 0.12s;
+  }
+  .row:hover .c-act,
+  .row.selected .c-act,
+  .c-act:focus-within {
+    opacity: 1;
+  }
+
+  @media (hover: none) {
+    .c-act {
+      opacity: 1;
+    }
+  }
+</style>

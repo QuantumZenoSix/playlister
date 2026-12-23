@@ -1,0 +1,277 @@
+<script>
+  import Icon from './Icon.svelte';
+  import ExportHelp from './ExportHelp.svelte';
+  import { store } from '../lib/store.svelte.js';
+  import { toast } from '../lib/toast.svelte.js';
+  import { fmtCount } from '../lib/util.js';
+  import { chooseSpotifyExport, openSettings, restoreBackup } from '../lib/actions.js';
+
+  let picked = $state.raw(null); // { file, summary }
+  let busy = $state('');
+  let error = $state('');
+
+  async function choose() {
+    const r = await chooseSpotifyExport();
+    if (r) picked = r;
+  }
+
+  async function setup(body, done) {
+    busy = body.source;
+    error = '';
+    try {
+      const r = await store.setup(body);
+      location.hash = '#/';
+      toast(done(r));
+    } catch (err) {
+      error = err.message;
+    } finally {
+      busy = '';
+    }
+  }
+
+  const importIt = () =>
+    setup({ source: 'spotify', file: picked.file }, (r) => `Imported ${fmtCount(r.playlists)} playlists and ${fmtCount(r.tracks)} tracks`);
+  const startEmpty = () => setup({ source: 'empty' }, () => 'Your library is ready. Create a playlist to get going.');
+
+  async function onRestore(e) {
+    const file = e.currentTarget.files?.[0];
+    e.currentTarget.value = '';
+    if (file) await restoreBackup(file);
+  }
+</script>
+
+<div class="welcome">
+  <div class="card">
+    <div class="brand"><span class="logo"><Icon name="wave" /></span>Playlister</div>
+    <h1>Bring your music together</h1>
+    <p class="lead">
+      Playlists that mix Spotify, files on your drive and YouTube. Start from your Spotify library, or from nothing.
+    </p>
+
+    <div class="options">
+      <section class="option">
+        <div class="ico spotify"><Icon name="spotify" /></div>
+        <h2>Import from Spotify</h2>
+        <p>
+          Use <code>Playlist1.json</code> from the “Spotify Account Data” folder of your Spotify data download. It’s read once;
+          from then on your playlists live here.
+        </p>
+        <ExportHelp />
+        {#if picked}
+          <div class="summary">
+            <Icon name="check" />
+            <span>
+              <b>{picked.summary.files.join(', ')}</b>
+              {fmtCount(picked.summary.playlists)} playlists · {fmtCount(picked.summary.tracks)} tracks ({fmtCount(picked.summary.localTracks)} local files)
+            </span>
+          </div>
+          <div class="row">
+            <button class="btn primary" disabled={Boolean(busy)} onclick={importIt}>
+              {busy === 'spotify' ? 'Importing…' : `Import ${fmtCount(picked.summary.playlists)} playlists`}
+            </button>
+            <button class="btn ghost" disabled={Boolean(busy)} onclick={choose}>Change…</button>
+          </div>
+        {:else}
+          <button class="btn primary" onclick={choose} title="Playlist1.json, inside “Spotify Account Data” in my_spotify_data.zip">
+            <Icon name="file" />Choose Playlist1.json…
+          </button>
+        {/if}
+      </section>
+
+      <section class="option">
+        <div class="ico"><Icon name="plus" /></div>
+        <h2>Start from scratch</h2>
+        <p>Create playlists yourself and add tracks from your music folder or from YouTube links.</p>
+        <button class="btn ghost" disabled={Boolean(busy)} onclick={startEmpty}>
+          {busy === 'empty' ? 'Setting up…' : 'Start with an empty library'}
+        </button>
+      </section>
+    </div>
+
+    {#if error}<p class="error" role="alert"><Icon name="alert" />{error}</p>{/if}
+
+    <div class="foot">
+      <button class="link folder" onclick={openSettings} title="Change the music folder">
+        <Icon name="folder" /><span>Music folder</span><code>{store.info.musicDir}</code>
+        {#if !store.info.musicDirFound}<span class="warn">not found</span>{/if}
+      </button>
+      <label class="link">
+        <Icon name="upload" />Restore a backup…
+        <input type="file" accept=".zip,application/zip" hidden onchange={onRestore} />
+      </label>
+    </div>
+  </div>
+</div>
+
+<style>
+  .welcome {
+    display: grid;
+    place-items: center;
+    min-height: 100dvh;
+    padding: 32px 16px;
+    overflow-y: auto;
+    background:
+      radial-gradient(60% 50% at 20% 0%, rgb(139 123 255 / 0.22), transparent 70%),
+      radial-gradient(50% 50% at 90% 10%, rgb(62 197 255 / 0.1), transparent 70%),
+      var(--bg);
+  }
+  .card {
+    width: min(860px, 100%);
+  }
+  .brand {
+    display: flex;
+    align-items: center;
+    gap: 11px;
+    font-size: 16.5px;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+  }
+  .logo {
+    display: grid;
+    place-items: center;
+    width: 34px;
+    height: 34px;
+    border-radius: 10px;
+    background: linear-gradient(135deg, #8b7bff, #5a8dff 60%, #3ec5ff);
+    color: #fff;
+    font-size: 18px;
+    box-shadow: 0 8px 24px -8px rgb(139 123 255 / 0.7);
+  }
+  h1 {
+    margin: 36px 0 10px;
+    font-size: clamp(32px, 5vw, 52px);
+    font-weight: 800;
+    letter-spacing: -0.04em;
+    line-height: 1.05;
+  }
+  .lead {
+    max-width: 560px;
+    margin: 0 0 32px;
+    color: var(--text-2);
+    font-size: 15px;
+    line-height: 1.6;
+  }
+  .options {
+    display: grid;
+    grid-template-columns: 1.15fr 1fr;
+    gap: 16px;
+  }
+  .option {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    padding: 24px;
+    border-radius: 18px;
+    border: 1px solid var(--border-2);
+    background: rgb(20 20 24 / 0.7);
+  }
+  .ico {
+    display: grid;
+    place-items: center;
+    width: 44px;
+    height: 44px;
+    margin-bottom: 16px;
+    border-radius: 12px;
+    background: var(--panel-2);
+    color: var(--text-2);
+    font-size: 20px;
+  }
+  .ico.spotify {
+    background: rgb(30 215 96 / 0.12);
+    color: #1ed760;
+  }
+  h2 {
+    margin: 0 0 6px;
+    font-size: 17px;
+    font-weight: 700;
+    letter-spacing: -0.01em;
+  }
+  .option p {
+    flex: 1;
+    margin: 0 0 20px;
+    color: var(--text-2);
+    font-size: 13.5px;
+    line-height: 1.6;
+  }
+  .summary {
+    display: flex;
+    gap: 10px;
+    margin: -6px 0 16px;
+    padding: 10px 12px;
+    border-radius: 10px;
+    background: rgb(95 211 141 / 0.08);
+    box-shadow: inset 0 0 0 1px rgb(95 211 141 / 0.25);
+    color: var(--text-2);
+    font-size: 12.5px;
+    line-height: 1.5;
+  }
+  .summary :global(svg) {
+    flex: none;
+    margin-top: 2px;
+    color: #5fd38d;
+  }
+  .summary b {
+    display: block;
+    color: var(--text);
+  }
+  .row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .foot {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 12px 24px;
+    margin-top: 22px;
+  }
+  .link {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    color: var(--text-3);
+    font-size: 13px;
+    cursor: pointer;
+    transition: color 0.15s;
+  }
+  .link:hover {
+    color: var(--text);
+  }
+  .folder {
+    min-width: 0;
+    max-width: 100%;
+  }
+  .folder span {
+    flex: none;
+  }
+  .folder code {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .warn {
+    color: var(--warn);
+  }
+  .error {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin: 16px 0 0;
+    padding: 10px 12px;
+    border-radius: 10px;
+    background: rgb(255 93 108 / 0.1);
+    color: #ff9aa4;
+    font-size: 13px;
+  }
+
+  @media (max-width: 720px) {
+    .options {
+      grid-template-columns: 1fr;
+    }
+    h1 {
+      margin-top: 28px;
+    }
+  }
+</style>

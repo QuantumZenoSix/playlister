@@ -1,0 +1,133 @@
+/**
+ * The library database: three CSV files in the data folder.
+ *
+ *   tracks.csv           id,title,artist,album,duration,origin,spotify,local,youtube,bandcamp,added_at
+ *   playlists.csv        id,name,description,folder_id,position,created_at
+ *   playlist_tracks.csv  playlist_id,track_id,added_at     (row order = playlist order)
+ *   folders.csv          id,name,parent_id,position,created_at
+ *
+ * `origin` is how a track got here: spotify (the export; details locked), local, youtube,
+ * bandcamp, spotify_link or manual. Folders nest; folders and playlists that share a parent are
+ * ordered together by `position`.
+ * Extra columns added by hand are kept; link columns like `soundcloud` show up as sources.
+ */
+import fsp from 'node:fs/promises';
+import path from 'node:path';
+import { parseCsv, stringifyCsv } from './csv.js';
+import { HttpError, fileSig, writeAtomic } from './util.js';
+
+export const TABLES = {
+  tracks: {
+    file: 'tracks.csv',
+    columns: ['id', 'title', 'artist', 'album', 'duration', 'origin', 'spotify', 'local', 'youtube', 'bandcamp', 'added_at'],
+  },
+  playlists: { file: 'playlists.csv', columns: ['id', 'name', 'description', 'folder_id', 'position', 'created_at'] },
+  entries: { file: 'playlist_tracks.csv', columns: ['playlist_id', 'track_id', 'added_at'] },
+  folders: { file: 'folders.csv', columns: ['id', 'name', 'parent_id', 'position', 'created_at'] },
+};
+const NAMES = Object.keys(TABLES);
+export const DATA_FILES = NAMES.map((n) => TABLES[n].file);
+
+function normalizeHeader(raw) {
+  const out = [];
+  raw.forEach((name, i) => {
+    const base =
+      String(name).trim().toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '') || `column_${i + 1}`;
+    let col = base;
+    for (let n = 2; out.includes(col); n++) col = `${base}_${n}`;
+    out.push(col);
+  });
+  return out;
+}
+
+/** Parses one table's CSV text; required columns come first, extras are kept after them. */
+export function parseTable(name, text) {
+  const rows = parseCsv(text);
+  const header = rows.length ? normalizeHeader(rows[0]) : [];
+  const required = TABLES[name].columns;
+  const columns = [...required, ...header.filter((c) => !required.includes(c))];
+  return {
+    columns,
+    rows: rows.slice(1).map((row) => {
+      const o = Object.fromEntries(header.map((c, i) => [c, String(row[i] ?? '').trim()]));
+      for (const c of columns) o[c] ??= '';
+      return o;
+    }),
+  };
+}
+
+export const tableText = (t) => stringifyCsv([t.columns, ...t.rows.map((r) => t.columns.map((c) => r[c] ?? ''))]);
+
+export const emptyDb = () =>
+  Object.fromEntries(NAMES.map((n) => [n, { columns: [...TABLES[n].columns], rows: [] }]));
+
+export function createDb(dataDir) {
+  const fileOf = (name) => path.join(dataDir, TABLES[name].file);
+  let cache = null;
+  let queue = Promise.resolve();
+
+  async function readTable(name) {
+    try {
+      return parseTable(name, await fsp.readFile(fileOf(name), 'utf8'));
+    } catch (err) {
+      if (err.code === 'ENOENT') return null;
+      throw err;
+    }
+  }
+
+  /** The whole database, or null if the library hasn't been set up yet. */
+  async function readAll() {
+    const [tracks, playlists, entries, folders] = await Promise.all(NAMES.map(readTable));
+    if (!tracks || !playlists) return null;
+    const empty = emptyDb();
+    return { tracks, playlists, entries: entries ?? empty.entries, folders: folders ?? empty.folders };
+  }
+
+  async function load() {
+    const sig = (await Promise.all(NAMES.map((n) => fileSig(fileOf(n))))).join('|');
+    if (cache?.sig !== sig) cache = { sig, db: await readAll() };
+    return cache.db;
+  }
+
+  /** Runs `fn` on a fresh copy (writes are serialized), then saves the named tables. */
+  function mutate(names, fn, { create = false } = {}) {
+    const run = queue.then(async () => {
+      let db = await readAll();
+      if (!db) {
+        if (!create) throw new HttpError(409, 'Set up your library first');
+        db = emptyDb();
+      }
+      const result = await fn(db);
+      for (const n of names) await writeAtomic(fileOf(n), tableText(db[n]));
+      cache = null;
+      return result;
+    });
+    queue = run.catch(() => {});
+    return run;
+  }
+
+  /** Replaces every table (setup, start over, restore). */
+  const replace = (next) =>
+    mutate(
+      NAMES,
+      (db) => {
+        for (const n of NAMES) db[n] = next[n];
+      },
+      { create: true },
+    );
+
+  /** Raw file contents for a backup. */
+  async function rawFiles() {
+    const out = {};
+    for (const n of NAMES) {
+      try {
+        out[TABLES[n].file] = await fsp.readFile(fileOf(n));
+      } catch (err) {
+        if (err.code !== 'ENOENT') throw err;
+      }
+    }
+    return out;
+  }
+
+  return { load, mutate, replace, rawFiles };
+}

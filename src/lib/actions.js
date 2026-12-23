@@ -1,0 +1,706 @@
+import { store } from './store.svelte.js';
+import { player, isPlayable } from './player.svelte.js';
+import { jobs } from './jobs.svelte.js';
+import { selection } from './selection.svelte.js';
+import { ui, ask, openMenu, pickPath } from './ui.svelte.js';
+import { toast } from './toast.svelte.js';
+import { undoable } from './undo.js';
+import { api, download } from './api.js';
+import { sourceHref, sourceMeta } from './sources.js';
+import { dirname, fmtCount, hue, playlistHref } from './util.js';
+
+const report = (err) => toast(err.message, 'error');
+const named = (t) => `“${t.title || 'Untitled'}”`;
+const plural = (n, word, many = `${word}s`) => `${fmtCount(n)} ${n === 1 ? word : many}`;
+const listName = (id) => `“${store.playlistName(id)}”`;
+const AUDIO = /\.(mp3|m4a|aac|flac|wav|ogg|oga|opus|weba|webm|mp4|m4v)$/i;
+
+export const openSettings = () => (ui.settings = true);
+export const openStartOver = () => (ui.startOver = true);
+
+/** Opens a menu below an element, or at the pointer for a right-click event. */
+function show(where, items) {
+  if (where instanceof Event) {
+    where.preventDefault();
+    where.stopPropagation();
+    openMenu({ x: where.clientX, y: where.clientY }, items);
+  } else openMenu(where, items);
+}
+
+// ── Track dialogs ────────────────────────────────────────────────────────
+
+export const editTrack = (track) => (ui.track = { mode: 'edit', track });
+
+/** The track dialog for a new track, optionally prefilled and added to a playlist. */
+export const newTrack = ({ playlistId = null, draft = {}, note = '', origin = null } = {}) =>
+  (ui.track = { mode: 'new', playlistId, draft, note, origin });
+
+export const openBatch = (opts) => (ui.batch = opts);
+
+// ── Local files ──────────────────────────────────────────────────────────
+
+/** Mapped paths are relative to the music folder unless they start with / or ~ (or are file:// URLs). */
+const isRelative = (p) => Boolean(p) && !/^(\/|~|file:)/.test(p);
+
+/** Picks the file for a track (starts where its file is, or in the best-matching folder). */
+export function browseLocalFile(track = null, current = track?.local) {
+  const rel = isRelative(current) ? current : null;
+  return pickPath({
+    mode: 'file',
+    scope: 'music',
+    show: 'audio',
+    title: track ? 'Choose local file' : 'Choose a local file',
+    track: track?.id ? track : null,
+    start: rel == null ? null : dirname(rel),
+    selected: rel,
+  });
+}
+
+export async function chooseLocalFile(track) {
+  const file = await browseLocalFile(track);
+  if (file == null || file === track.local) return;
+  try {
+    await store.updateTrack(track.id, { local: file });
+    toast(`Linked ${named(track)} to a local file`);
+  } catch (err) {
+    report(err);
+  }
+}
+
+export async function unlinkLocalFile(track) {
+  try {
+    await store.updateTrack(track.id, { local: '' });
+    if (player.currentId === track.id) player.close();
+    toast('Local file unlinked');
+  } catch (err) {
+    report(err);
+  }
+}
+
+/** When a file/link is already in the library, offer that track instead of a duplicate. */
+async function offerExisting(existing, playlistId) {
+  const inList = playlistId && store.listById.get(playlistId)?.ids.includes(existing.id);
+  if (!playlistId || inList) {
+    toast(inList ? `${named(existing)} is already in ${listName(playlistId)}` : `${named(existing)} is already in your library`);
+    return;
+  }
+  const ok = await ask({
+    title: 'Already in your library',
+    message: `This is ${named(existing)}${existing.artist ? ` by ${existing.artist}` : ''}. Add it to ${listName(playlistId)}?`,
+    confirm: 'Add to playlist',
+  });
+  if (ok) await addTracks(playlistId, [existing.id]);
+}
+
+/** One file → the track dialog (details filled in from its tags); several → the batch review. */
+export async function addLocalPaths(paths, playlistId = null) {
+  if (!paths?.length) return;
+  if (paths.length > 1) {
+    return openBatch({ title: `Add ${plural(paths.length, 'local file')}`, playlistId, paths, origin: 'local' });
+  }
+  try {
+    const [found] = await api('/inspect/local', { method: 'POST', body: { paths } });
+    if (found.error) return toast(found.error, 'error');
+    if (found.existing) return offerExisting(found.existing, playlistId);
+    const { title, artist, album, duration, local } = found;
+    newTrack({
+      playlistId,
+      origin: 'local',
+      draft: { title, artist, album, duration, local },
+      note:
+        found.from === 'tags'
+          ? 'Filled in from the file’s tags. Change anything you like, then Save.'
+          : 'Guessed from the file name and folders. Change anything you like, then Save.',
+    });
+  } catch (err) {
+    report(err);
+  }
+}
+
+export async function addFromLocal(playlistId = null) {
+  const paths = await pickPath({
+    mode: 'file',
+    multiple: true,
+    scope: 'music',
+    show: 'audio',
+    title: 'Add local files',
+    subtitle: 'Click files to select them (Shift for a range), or “Select all” for a whole album.',
+  });
+  if (paths?.length) await addLocalPaths(paths, playlistId);
+}
+
+// ── Links (Spotify / YouTube / Bandcamp) ─────────────────────────────────
+
+const LINK_PROMPTS = {
+  spotify: {
+    title: 'Add from Spotify',
+    message: 'Paste a Spotify link to a track, album or playlist (Share → Copy link). Albums and playlists add every track.',
+    placeholder: 'https://open.spotify.com/track/…',
+  },
+  youtube: {
+    title: 'Add from YouTube',
+    message: 'Paste a YouTube video link. Its title and channel are used to suggest the details.',
+    placeholder: 'https://www.youtube.com/watch?v=…',
+  },
+  bandcamp: {
+    title: 'Add from Bandcamp',
+    message: 'Paste a Bandcamp track or album link. Albums add every track.',
+    placeholder: 'https://artist.bandcamp.com/track/…',
+  },
+};
+const ORIGIN = { spotify: 'spotify_link', youtube: 'youtube', bandcamp: 'bandcamp' };
+
+/** Looks up a link: one track → the track dialog; an album/playlist → the batch review. */
+export async function addLinkUrl(url, playlistId = null) {
+  toast('Looking up the link…');
+  try {
+    const r = await api(`/inspect/link?url=${encodeURIComponent(url)}`);
+    const origin = ORIGIN[r.source];
+    if (r.tracks.length === 1) {
+      const t = r.tracks[0];
+      if (t.existing) return offerExisting(t.existing, playlistId);
+      const { existing, ...draft } = t;
+      newTrack({
+        playlistId,
+        origin,
+        draft,
+        note: `Filled in from ${sourceMeta(r.source).label}. Change anything you like, then Save.`,
+      });
+    } else {
+      openBatch({ title: `Add ${r.kind} “${r.name}”`, playlistId, items: r.tracks, origin });
+    }
+  } catch (err) {
+    report(err);
+  }
+}
+
+export async function addFromLink(source, playlistId = null) {
+  const url = await ask({ ...LINK_PROMPTS[source], value: '', confirm: 'Look it up' });
+  if (url) await addLinkUrl(url, playlistId);
+}
+
+export const addMenuItems = (playlistId = null) => [
+  { label: 'Local files…', icon: 'drive', run: () => addFromLocal(playlistId) },
+  { label: 'Spotify link…', icon: 'spotify', run: () => addFromLink('spotify', playlistId) },
+  { label: 'YouTube link…', icon: 'youtube', run: () => addFromLink('youtube', playlistId) },
+  { label: 'Bandcamp link…', icon: 'bandcamp', run: () => addFromLink('bandcamp', playlistId) },
+  '-',
+  { label: 'Type in the details…', icon: 'edit', run: () => newTrack({ playlistId, origin: 'manual' }) },
+];
+
+export const openAddMenu = (where, playlistId = null) => show(where, addMenuItems(playlistId));
+
+/** Files dragged from the desktop or a link dragged from another tab. */
+export async function handleExternalDrop(dt, playlistId = null) {
+  const files = [...(dt.files ?? [])];
+  if (files.length) {
+    const audio = files.filter((f) => AUDIO.test(f.name));
+    if (!audio.length) return toast('Only audio files can be dropped here', 'error');
+    try {
+      const { files: matched } = await api('/inspect/dropped', {
+        method: 'POST',
+        body: { files: audio.map((f) => ({ name: f.name, size: f.size })) },
+      });
+      const paths = matched.filter((m) => m.local).map((m) => m.local);
+      const missing = matched.filter((m) => !m.local);
+      if (missing.length) {
+        toast(
+          `${plural(missing.length, 'file')} ${missing.length === 1 ? 'isn’t' : 'aren’t'} in your music folder (${store.info.musicDir}): ${missing
+            .slice(0, 3)
+            .map((m) => m.name)
+            .join(', ')}${missing.length > 3 ? ', …' : ''}`,
+          'error',
+        );
+      }
+      await addLocalPaths(paths, playlistId);
+    } catch (err) {
+      report(err);
+    }
+    return;
+  }
+  const url = (dt.getData('text/uri-list') || dt.getData('text/plain') || '')
+    .split(/\r?\n/)
+    .find((l) => l && !l.startsWith('#'));
+  if (url) await addLinkUrl(url.trim(), playlistId);
+}
+
+// ── Playlist contents (undoable) ─────────────────────────────────────────
+
+export async function addTracks(playlistId, trackIds) {
+  const before = [...(store.listById.get(playlistId)?.ids ?? [])];
+  try {
+    const { added } = await store.addToPlaylist(playlistId, trackIds);
+    if (!added) return toast(trackIds.length === 1 ? `Already in ${listName(playlistId)}` : `All already in ${listName(playlistId)}`);
+    const after = [...(store.listById.get(playlistId)?.ids ?? [])];
+    const skipped = trackIds.length - added;
+    undoable(
+      `Added ${plural(added, 'track')} to ${listName(playlistId)}${skipped ? ` (${fmtCount(skipped)} already there)` : ''}`,
+      () => store.setEntries(playlistId, before, after),
+    );
+  } catch (err) {
+    report(err);
+  }
+}
+
+/** Removes the entries at 0-based `positions` (duplicates of a track elsewhere stay). */
+export async function removeAt(playlistId, positions) {
+  const ids = [...(store.listById.get(playlistId)?.ids ?? [])];
+  const drop = new Set(positions);
+  const next = ids.filter((_, i) => !drop.has(i));
+  selection.clear();
+  try {
+    await store.setEntries(playlistId, next, ids);
+    undoable(`Removed ${plural(ids.length - next.length, 'track')} from ${listName(playlistId)}`, () =>
+      store.setEntries(playlistId, ids, next),
+    );
+  } catch (err) {
+    report(err);
+  }
+}
+
+/**
+ * Moves the entries at 0-based `positions` so they land before index `target` (in the current
+ * order). Returns the new 1-based positions so the selection can follow.
+ */
+export async function moveTo(playlistId, positions, target) {
+  const ids = [...(store.listById.get(playlistId)?.ids ?? [])];
+  const moving = [...new Set(positions)].sort((a, b) => a - b);
+  const block = moving.map((i) => ids[i]);
+  const rest = ids.filter((_, i) => !moving.includes(i));
+  const at = Math.max(0, Math.min(rest.length, target - moving.filter((i) => i < target).length));
+  rest.splice(at, 0, ...block);
+  if (rest.every((t, i) => t === ids[i])) return null;
+  selection.set(block.map((_, k) => at + k + 1));
+  try {
+    await store.setEntries(playlistId, rest, ids);
+    undoable(`Moved ${plural(block.length, 'track')}`, () => store.setEntries(playlistId, ids, rest));
+  } catch (err) {
+    report(err);
+  }
+}
+
+export async function confirmDeleteTracks(tracks) {
+  const n = tracks.length;
+  const ok = await ask({
+    title: n === 1 ? 'Delete this track?' : `Delete ${plural(n, 'track')}?`,
+    message:
+      n === 1
+        ? `${named(tracks[0])} will be removed from your library and every playlist it’s in. Your files aren’t touched.`
+        : `They’ll be removed from your library and every playlist. Your files aren’t touched.`,
+    confirm: 'Delete',
+    danger: true,
+  });
+  if (!ok) return false;
+  try {
+    await store.deleteTracks(tracks.map((t) => t.id));
+    if (tracks.some((t) => t.id === player.currentId)) player.close();
+    selection.clear();
+    toast(n === 1 ? 'Track deleted' : `${plural(n, 'track')} deleted`);
+    return true;
+  } catch (err) {
+    report(err);
+    return false;
+  }
+}
+
+// ── Playlists ────────────────────────────────────────────────────────────
+
+/** Creates a playlist (optionally in a folder, with tracks). Navigates to it unless tracks were added. */
+export async function promptNewPlaylist({ trackIds = null, folderId = '' } = {}) {
+  const name = await ask({ title: 'New playlist', value: '', placeholder: 'Playlist name', confirm: 'Create' });
+  if (!name) return null;
+  try {
+    const { id } = await store.createPlaylist({ name, folderId });
+    if (trackIds?.length) await addTracks(id, trackIds);
+    else location.hash = playlistHref(id);
+    return id;
+  } catch (err) {
+    report(err);
+    return null;
+  }
+}
+
+async function renamePlaylist(id) {
+  const current = store.playlistName(id);
+  const name = await ask({ title: 'Rename playlist', value: current, placeholder: 'Playlist name', confirm: 'Rename' });
+  if (!name || name === current) return;
+  try {
+    await store.updatePlaylist(id, { name });
+  } catch (err) {
+    report(err);
+  }
+}
+
+async function editDescription(id) {
+  const value = await ask({
+    title: 'Playlist description',
+    value: store.listById.get(id)?.description ?? '',
+    placeholder: 'What’s this playlist about?',
+    confirm: 'Save',
+    allowEmpty: true,
+  });
+  if (value == null) return;
+  try {
+    await store.updatePlaylist(id, { description: value });
+  } catch (err) {
+    report(err);
+  }
+}
+
+async function duplicatePlaylist(id) {
+  try {
+    const { id: copy } = await store.duplicatePlaylist(id);
+    location.hash = playlistHref(copy);
+    toast(`Duplicated ${listName(id)}`);
+  } catch (err) {
+    report(err);
+  }
+}
+
+export async function deletePlaylists(ids) {
+  const one = ids.length === 1;
+  const n = one ? (store.listById.get(ids[0])?.ids.length ?? 0) : 0;
+  const ok = await ask({
+    title: one ? `Delete ${listName(ids[0])}?` : `Delete ${plural(ids.length, 'playlist')}?`,
+    message: one
+      ? n
+        ? `Its ${plural(n, 'track')} stay in your library.`
+        : 'This playlist is empty.'
+      : 'Their tracks stay in your library.',
+    confirm: one ? 'Delete playlist' : 'Delete playlists',
+    danger: true,
+  });
+  if (!ok) return;
+  try {
+    await store.deletePlaylists(ids);
+    if (store.view.kind === 'playlist' && ids.includes(store.view.id)) location.hash = '#/';
+    toast(one ? 'Playlist deleted' : `${plural(ids.length, 'playlist')} deleted`);
+  } catch (err) {
+    report(err);
+  }
+}
+
+export async function findYouTubeLinks(target) {
+  const ids = target.playlistId ? (store.listById.get(target.playlistId)?.ids ?? []) : target.trackIds;
+  const todo = new Set(ids.filter((t) => !store.byId.get(t)?.youtube)).size;
+  const where = target.playlistId ? `in ${listName(target.playlistId)}` : 'selected';
+  if (!todo) return toast(`Every track ${where} already has a YouTube link`);
+  const ok = await ask({
+    title: 'Find YouTube links?',
+    message: `Searches YouTube for the ${plural(todo, 'track')} ${where} without a link and saves the best match for each. It runs in the background (about ${Math.max(1, Math.round((todo * 1.2) / 60))} min); existing links are left alone.`,
+    confirm: 'Find links',
+  });
+  if (!ok) return;
+  try {
+    await jobs.startYouTube(target.playlistId ? { playlistId: target.playlistId } : { trackIds: [...new Set(target.trackIds)] });
+  } catch (err) {
+    report(err);
+  }
+}
+
+export const openAutoLink = (trackIds, title) => (ui.autoLink = { trackIds, title });
+
+function playTracks(tracks) {
+  const first = tracks.find(isPlayable);
+  if (first) player.play(first, tracks);
+  else toast('None of these have a local file to play', 'error');
+}
+
+/** "Add to playlist" submenu: folders as submenus, plus search. */
+function playlistTargets(onPick, { checked = new Set(), exclude = null } = {}) {
+  const build = (nodes) =>
+    nodes.map((n) =>
+      n.kind === 'folder'
+        ? { label: n.name, icon: 'folder', items: () => (n.children.length ? build(n.children) : [{ heading: 'Empty folder' }]) }
+        : { label: n.name, hue: hue(n.name), checked: checked.has(n.id), disabled: n.id === exclude, run: () => onPick(n.id) },
+    );
+  return [{ label: 'New playlist…', icon: 'plus', run: () => onPick(null) }, '-', ...build(store.tree)];
+}
+
+export function playlistMenuItems(id) {
+  const list = store.listById.get(id);
+  if (!list) return [];
+  const tracks = list.ids.map((t) => store.byId.get(t)).filter(Boolean);
+  const running = jobs.current?.status === 'running';
+  return [
+    { label: 'Play', icon: 'play', disabled: !tracks.some(isPlayable), run: () => playTracks(tracks) },
+    { label: 'Add track', icon: 'plus', items: addMenuItems(id) },
+    '-',
+    { label: 'Find YouTube links', icon: 'youtube', disabled: running, run: () => findYouTubeLinks({ playlistId: id }) },
+    { label: 'Auto-link local files…', icon: 'sparkles', run: () => openAutoLink([...new Set(list.ids)], list.name) },
+    '-',
+    { label: 'Rename…', icon: 'edit', run: () => renamePlaylist(id) },
+    { label: list.description ? 'Edit description…' : 'Add a description…', icon: 'file', run: () => editDescription(id) },
+    { label: 'Duplicate', icon: 'copy', run: () => duplicatePlaylist(id) },
+    { label: 'Move to folder', icon: 'folder', items: () => folderTargets([{ kind: 'playlist', id }]) },
+    '-',
+    { label: 'Delete playlist', icon: 'trash', danger: true, run: () => deletePlaylists([id]) },
+  ];
+}
+
+export const openPlaylistMenu = (where, id) => show(where, playlistMenuItems(id));
+
+export function openLibraryMenu(where) {
+  show(where, [
+    { label: 'Add track', icon: 'plus', items: addMenuItems(null) },
+    { label: 'Auto-link local files…', icon: 'sparkles', run: () => openAutoLink(null, 'your library') },
+    '-',
+    { label: 'New playlist…', icon: 'list-plus', run: () => promptNewPlaylist() },
+    { label: 'New folder…', icon: 'folder-plus', run: () => promptNewFolder() },
+  ]);
+}
+
+// ── Folders and the sidebar ──────────────────────────────────────────────
+
+export async function moveItems(items, parentId, index) {
+  try {
+    await store.moveItems(items, parentId, index);
+  } catch (err) {
+    report(err);
+  }
+}
+
+export async function promptNewFolder({ parentId = '', items = null } = {}) {
+  const name = await ask({ title: 'New folder', value: '', placeholder: 'Folder name', confirm: 'Create' });
+  if (!name) return null;
+  try {
+    const { id } = await store.createFolder({ name, parentId });
+    if (items?.length) await store.moveItems(items, id);
+    return id;
+  } catch (err) {
+    report(err);
+    return null;
+  }
+}
+
+/** "Move to folder" submenu for sidebar items (folders can't go into themselves). */
+function folderTargets(items) {
+  const blocked = new Set(items.filter((i) => i.kind === 'folder').map((i) => i.id));
+  const build = (nodes) =>
+    nodes
+      .filter((n) => n.kind === 'folder' && !blocked.has(n.id))
+      .flatMap((n) => {
+        const sub = build(n.children);
+        const here = { label: n.name, icon: 'folder', run: () => moveItems(items, n.id) };
+        return sub.length ? [{ label: n.name, icon: 'folder', items: () => [{ ...here, label: `Into “${n.name}”`, icon: 'folder-open' }, '-', ...sub] }] : [here];
+      });
+  return [
+    { label: 'Top level', icon: 'library', run: () => moveItems(items, '') },
+    ...build(store.tree),
+    '-',
+    { label: 'New folder…', icon: 'folder-plus', run: () => promptNewFolder({ items }) },
+  ];
+}
+
+async function renameFolder(id) {
+  const current = store.folderById.get(id)?.name ?? '';
+  const name = await ask({ title: 'Rename folder', value: current, placeholder: 'Folder name', confirm: 'Rename' });
+  if (!name || name === current) return;
+  try {
+    await store.renameFolder(id, name);
+  } catch (err) {
+    report(err);
+  }
+}
+
+async function deleteFolder(id) {
+  const f = store.folderById.get(id);
+  const ok = await ask({
+    title: `Delete folder “${f?.name}”?`,
+    message: 'The playlists and folders inside it move up a level; nothing else is deleted.',
+    confirm: 'Delete folder',
+    danger: true,
+  });
+  if (!ok) return;
+  try {
+    await store.deleteFolder(id);
+  } catch (err) {
+    report(err);
+  }
+}
+
+async function sortFolder(parentId) {
+  try {
+    await store.sortFolder(parentId);
+  } catch (err) {
+    report(err);
+  }
+}
+
+export function openFolderMenu(where, id) {
+  show(where, [
+    { label: 'New playlist here…', icon: 'list-plus', run: () => promptNewPlaylist({ folderId: id }) },
+    { label: 'New folder here…', icon: 'folder-plus', run: () => promptNewFolder({ parentId: id }) },
+    '-',
+    { label: 'Rename…', icon: 'edit', run: () => renameFolder(id) },
+    { label: 'Sort A–Z', icon: 'sort', run: () => sortFolder(id) },
+    { label: 'Move to folder', icon: 'folder', items: () => folderTargets([{ kind: 'folder', id }]) },
+    '-',
+    { label: 'Delete folder', icon: 'trash', danger: true, run: () => deleteFolder(id) },
+  ]);
+}
+
+export function openSidebarMenu(where) {
+  show(where, [
+    { label: 'New playlist…', icon: 'list-plus', run: () => promptNewPlaylist() },
+    { label: 'New folder…', icon: 'folder-plus', run: () => promptNewFolder() },
+    '-',
+    { label: 'Sort A–Z', icon: 'sort', run: () => sortFolder('') },
+  ]);
+}
+
+/** Right-click on several selected sidebar items. */
+export function openSidebarSelectionMenu(where, items) {
+  const playlists = items.filter((i) => i.kind === 'playlist').map((i) => i.id);
+  show(where, [
+    { heading: `${fmtCount(items.length)} selected` },
+    { label: 'Move to folder', icon: 'folder', items: () => folderTargets(items) },
+    { label: 'New folder with these…', icon: 'folder-plus', run: () => promptNewFolder({ items }) },
+    '-',
+    {
+      label: `Delete ${plural(playlists.length, 'playlist')}`,
+      icon: 'trash',
+      danger: true,
+      disabled: !playlists.length,
+      run: () => deletePlaylists(playlists),
+    },
+  ]);
+}
+
+// ── Track menus ──────────────────────────────────────────────────────────
+
+/** The menu for one or more rows ({ t, pos }) of the current view. */
+export function trackMenuItems(rows) {
+  const here = store.currentList?.id ?? null;
+  const tracks = rows.map((r) => r.t);
+  const ids = [...new Set(tracks.map((t) => t.id))];
+  const positions = rows.map((r) => r.pos - 1);
+  const pick = (target) => (target ? addTracks(target, ids) : promptNewPlaylist({ trackIds: ids }));
+  const items = [];
+
+  if (rows.length === 1) {
+    const t = tracks[0];
+    if (isPlayable(t)) {
+      const active = player.currentId === t.id && !player.paused;
+      items.push({ label: active ? 'Pause' : 'Play', icon: active ? 'pause' : 'play', run: () => player.toggle(t) });
+    }
+  } else {
+    items.push({ heading: `${fmtCount(rows.length)} selected` });
+    if (tracks.some(isPlayable)) items.push({ label: `Play ${plural(rows.length, 'track')}`, icon: 'play', run: () => playTracks(tracks) });
+  }
+
+  const inAll = here ? null : new Set(tracks.length === 1 ? tracks[0].playlists : []);
+  items.push({
+    label: 'Add to playlist',
+    icon: 'list-plus',
+    search: true,
+    items: () => playlistTargets(pick, { checked: inAll ?? new Set(), exclude: here }),
+  });
+  if (here) {
+    items.push({ label: 'Remove from this playlist', icon: 'x', kbd: 'Del', run: () => removeAt(here, positions) });
+    if (store.canReorder) {
+      const last = (store.currentList?.ids.length ?? 1) - 1;
+      const atTop = positions.every((p, i) => p === i);
+      const atBottom = [...positions].sort((a, b) => a - b).every((p, i, a) => p === last - (a.length - 1 - i));
+      if (!atTop) items.push({ label: 'Move to top', icon: 'up', run: () => moveTo(here, positions, 0) });
+      if (!atBottom) items.push({ label: 'Move to bottom', icon: 'down', run: () => moveTo(here, positions, last + 1) });
+    }
+  }
+  items.push('-');
+
+  if (rows.length === 1) {
+    const t = tracks[0];
+    items.push({ label: t.local ? 'Change local file…' : 'Choose local file…', icon: 'folder', run: () => chooseLocalFile(t) });
+    if (t.local) items.push({ label: 'Unlink local file', icon: 'unlink', run: () => unlinkLocalFile(t) });
+    items.push({ label: t.locked ? 'Links & local file…' : 'Edit details…', icon: 'edit', run: () => editTrack(t) });
+    const open = store.sources
+      .filter((s) => s !== 'local')
+      .map((s) => ({ s, href: sourceHref(s, t[s]) }))
+      .filter((x) => x.href)
+      .map(({ s, href }) => ({ label: `Open on ${sourceMeta(s).label}`, icon: sourceMeta(s).icon, run: () => window.open(href, '_blank', 'noopener') }));
+    items.push(...open);
+    if (t.playlists.length) {
+      items.push({
+        label: `In ${plural(t.playlists.length, 'playlist')}`,
+        icon: 'library',
+        items: () => t.playlists.map((id) => ({ label: store.playlistName(id), hue: hue(store.playlistName(id)), checked: id === here, run: () => (location.hash = playlistHref(id)) })),
+      });
+    }
+  } else {
+    items.push(
+      { label: 'Auto-link local files…', icon: 'sparkles', run: () => openAutoLink(ids, `${plural(ids.length, 'selected track')}`) },
+      { label: 'Find YouTube links', icon: 'youtube', disabled: jobs.current?.status === 'running', run: () => findYouTubeLinks({ trackIds: ids }) },
+    );
+  }
+  items.push('-', {
+    label: rows.length === 1 ? 'Delete from library' : `Delete ${plural(ids.length, 'track')} from library`,
+    icon: 'trash',
+    danger: true,
+    run: () => confirmDeleteTracks(ids.map((id) => store.byId.get(id)).filter(Boolean)),
+  });
+  return items;
+}
+
+export const openTrackMenu = (where, rows) => show(where, trackMenuItems(rows));
+
+/** Just the "Add to playlist" list (with search), e.g. from the selection bar. */
+export function openAddToPlaylistMenu(anchor, rows) {
+  const ids = [...new Set(rows.map((r) => r.t.id))];
+  const here = store.currentList?.id ?? null;
+  openMenu(anchor, playlistTargets((target) => (target ? addTracks(target, ids) : promptNewPlaylist({ trackIds: ids })), { exclude: here }), {
+    search: true,
+  });
+}
+
+// ── Setup, backups ───────────────────────────────────────────────────────
+
+/** Picks a Playlist1.json and returns { file, summary } (or null). */
+export async function chooseSpotifyExport() {
+  const file = await pickPath({
+    mode: 'file',
+    scope: 'fs',
+    show: 'json',
+    title: 'Choose your Spotify export',
+    subtitle: 'Playlist1.json, inside the “Spotify Account Data” folder of my_spotify_data.zip.',
+    start: store.info.dataPath || null,
+  });
+  if (!file) return null;
+  try {
+    return { file, summary: await api(`/spotify/inspect?path=${encodeURIComponent(file)}`) };
+  } catch (err) {
+    report(err);
+    return null;
+  }
+}
+
+export async function downloadBackup() {
+  try {
+    const name = await download('/backup');
+    toast(`Saved ${name}`);
+    return true;
+  } catch (err) {
+    report(err);
+    return false;
+  }
+}
+
+/** Restores a backup zip chosen by the user (asks first if a library exists). */
+export async function restoreBackup(file) {
+  if (store.info.initialized) {
+    const ok = await ask({
+      title: 'Restore this backup?',
+      message: `Your current library is replaced by the one in ${file.name}. It’s backed up to ${store.info.dataDir}/backups/ first.`,
+      confirm: 'Restore',
+      danger: true,
+    });
+    if (!ok) return false;
+  }
+  try {
+    const r = await store.restore(file);
+    toast(`Restored ${fmtCount(r.playlists)} playlists and ${fmtCount(r.tracks)} tracks`);
+    return true;
+  } catch (err) {
+    report(err);
+    return false;
+  }
+}

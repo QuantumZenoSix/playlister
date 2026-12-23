@@ -1,0 +1,47 @@
+export function fmtTime(sec) {
+  if (!Number.isFinite(sec) || sec < 0) sec = 0;
+  sec = Math.floor(sec);
+  const h = Math.floor(sec / 3600);
+  const m = Math.floor((sec % 3600) / 60);
+  const ss = String(sec % 60).padStart(2, '0');
+  return h ? `${h}:${String(m).padStart(2, '0')}:${ss}` : `${m}:${ss}`;
+}
+
+/** Stable hue (0–359) for a string — used for generated playlist art. */
+export function hue(str) {
+  let h = 2166136261;
+  for (const ch of String(str)) {
+    h ^= ch.codePointAt(0);
+    h = Math.imul(h, 16777619);
+  }
+  return (h >>> 0) % 360;
+}
+
+export function initials(name) {
+  const words = String(name)
+    .replace(/[^\p{L}\p{N}\s]/gu, ' ')
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean);
+  const first = (w) => (w ? Array.from(w)[0] : '');
+  return (first(words[0]) + first(words[1])).toUpperCase();
+}
+
+export const titleCase = (key) =>
+  String(key)
+    .split(/[_\s]+/)
+    .filter(Boolean)
+    .map((w) => w[0].toUpperCase() + w.slice(1))
+    .join(' ');
+
+export const playlistHref = (name) => `#/p/${encodeURIComponent(name)}`;
+
+export const fmtCount = (n) => n.toLocaleString();
+
+/** "a/b/c.flac" → "a/b" ; "c.flac" → "" (works for "/abs" and "~/…" paths too) */
+export const dirname = (p) => {
+  const i = String(p).lastIndexOf('/');
+  return i > 0 ? p.slice(0, i) : i === 0 ? '/' : '';
+};
+
+export const basename = (p) => String(p).slice(String(p).lastIndexOf('/') + 1);

@@ -1,0 +1,381 @@
+<script>
+  import { tick } from 'svelte';
+  import Icon from './Icon.svelte';
+  import TrackRow from './TrackRow.svelte';
+  import { store } from '../lib/store.svelte.js';
+  import { selection } from '../lib/selection.svelte.js';
+  import { drag, startDrag, endDrag } from '../lib/dnd.svelte.js';
+  import { addFromLink, addFromLocal, moveTo, newTrack, openTrackMenu, promptNewPlaylist } from '../lib/actions.js';
+
+  // Only the rows near the viewport are rendered — libraries run to thousands of tracks.
+  const ROW_H = 60; // keep in sync with .row height in TrackRow
+  const OVERSCAN = 10;
+
+  const showLists = $derived(store.view.kind === 'all');
+  const rows = $derived(store.visible);
+  const sortDir = (key) => (store.sort?.key === key ? store.sort.dir : null);
+  const listId = $derived(store.currentList?.id ?? null);
+
+  let body = $state();
+  let win = $state({ top: 0, height: 1200 }); // the scroller's viewport, in list-body coordinates
+
+  function measure() {
+    const scroller = body?.closest('main');
+    if (!scroller) return;
+    win = {
+      top: scroller.getBoundingClientRect().top - body.getBoundingClientRect().top,
+      height: scroller.clientHeight,
+    };
+  }
+
+  $effect(() => {
+    const scroller = body?.closest('main');
+    if (!scroller) return;
+    measure();
+    scroller.addEventListener('scroll', measure, { passive: true });
+    const ro = new ResizeObserver(measure);
+    ro.observe(scroller);
+    return () => {
+      scroller.removeEventListener('scroll', measure);
+      ro.disconnect();
+    };
+  });
+
+  // The hero above the list changes height between views.
+  $effect(() => {
+    void rows;
+    tick().then(measure);
+  });
+
+  const start = $derived(Math.max(0, Math.floor(win.top / ROW_H) - OVERSCAN));
+  const end = $derived(Math.min(rows.length, Math.max(0, Math.ceil((win.top + win.height) / ROW_H)) + OVERSCAN));
+  const slice = $derived(rows.slice(start, end));
+
+  // ── Selection & menus ──────────────────────────────────────────────────
+  const rowEl = (e) => e.target.closest?.('.row');
+  const interactive = (e) => e.target.closest?.('a, button, input, label');
+
+  /** Makes sure `pos` is selected (keeping a multi-selection it's part of). */
+  function focusRow(pos) {
+    if (!selection.has(pos)) selection.click(pos, {}, rows);
+  }
+
+  function onclick(e) {
+    const row = rowEl(e);
+    if (!row) return;
+    if (interactive(e)) return;
+    selection.click(Number(row.dataset.pos), e, rows);
+  }
+
+  function oncontextmenu(e) {
+    const row = rowEl(e);
+    if (!row || e.target.closest('input')) return;
+    focusRow(Number(row.dataset.pos));
+    openTrackMenu(e, selection.rows(rows));
+  }
+
+  function onmenu(anchor, pos) {
+    focusRow(pos);
+    openTrackMenu(anchor, selection.rows(rows));
+  }
+
+  // ── Dragging rows (to reorder, or onto a playlist in the sidebar) ──────
+  let over = $state(null); // { index, after } — where reordered rows would land
+
+  const reordering = $derived(drag.item?.kind === 'tracks' && store.canReorder && drag.item.playlistId === listId && listId);
+
+  function ondragstart(e) {
+    const row = rowEl(e);
+    if (!row) return;
+    focusRow(Number(row.dataset.pos));
+    const picked = selection.rows(rows);
+    const label = picked.length === 1 ? picked[0].t.title || 'Untitled' : `${picked.length} tracks`;
+    startDrag(
+      e,
+      {
+        kind: 'tracks',
+        trackIds: [...new Set(picked.map((r) => r.t.id))],
+        positions: picked.map((r) => r.pos - 1),
+        playlistId: listId,
+      },
+      label,
+    );
+  }
+
+  function ondragover(e) {
+    if (!reordering) return;
+    const row = rowEl(e);
+    if (!row) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = 'move';
+    const r = row.getBoundingClientRect();
+    const index = Number(row.dataset.pos) - 1;
+    const after = e.clientY > r.top + r.height / 2;
+    if (over?.index !== index || over.after !== after) over = { index, after };
+  }
+
+  async function ondrop(e) {
+    if (!reordering || !over) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const target = over.index + (over.after ? 1 : 0);
+    const { positions } = drag.item;
+    over = null;
+    endDrag();
+    await moveTo(listId, positions, target);
+  }
+
+  function ondragend() {
+    over = null;
+    endDrag();
+  }
+
+  // Scroll the list while dragging near its top/bottom edge.
+  $effect(() => {
+    const scroller = body?.closest('main');
+    if (!scroller) return;
+    const edge = (e) => {
+      if (!drag.item) return;
+      const r = scroller.getBoundingClientRect();
+      const top = r.top + 110; // below the sticky top bar + list header
+      if (e.clientY < top) scroller.scrollBy(0, -Math.min(40, (top - e.clientY) / 2 + 6));
+      else if (e.clientY > r.bottom - 60) scroller.scrollBy(0, Math.min(40, (e.clientY - (r.bottom - 60)) / 2 + 6));
+    };
+    scroller.addEventListener('dragover', edge);
+    return () => scroller.removeEventListener('dragover', edge);
+  });
+
+  const markFor = (pos) => (reordering && over?.index === pos - 1 ? (over.after ? 'after' : 'before') : null);
+</script>
+
+<svelte:window {ondragend} />
+
+{#snippet sortButton(key, label)}
+  <button class={['sort', { active: sortDir(key) }]} onclick={() => store.cycleSort(key)} title="Sort by {key}">
+    {label}
+    {#if sortDir(key)}<Icon name={sortDir(key) === 'asc' ? 'up' : 'down'} />{/if}
+  </button>
+{/snippet}
+
+{#snippet addButtons(playlistId)}
+  <div class="buttons">
+    <button class="btn primary" onclick={() => addFromLocal(playlistId)}><Icon name="drive" />Local files</button>
+    <button class="btn ghost" onclick={() => addFromLink('spotify', playlistId)}><Icon name="spotify" />Spotify link</button>
+    <button class="btn ghost" onclick={() => addFromLink('youtube', playlistId)}><Icon name="youtube" />YouTube link</button>
+    <button class="btn ghost" onclick={() => addFromLink('bandcamp', playlistId)}><Icon name="bandcamp" />Bandcamp link</button>
+    <button class="btn ghost" onclick={() => newTrack({ playlistId, origin: 'manual' })}><Icon name="edit" />Type it in</button>
+  </div>
+  <p class="drop-hint">…or drop audio files from your music folder, or a link from another tab, anywhere here.</p>
+{/snippet}
+
+<section class={['tracks', { 'show-lists': showLists }]} style:--src-cols={Math.max(1, store.sources.length)}>
+  {#if store.error && !store.tracks.length}
+    <div class="empty">
+      <div class="empty-icon error"><Icon name="alert" /></div>
+      <h3>Couldn’t load your library</h3>
+      <p>{store.error}</p>
+      <button class="btn ghost" onclick={() => store.refresh()}>Try again</button>
+    </div>
+  {:else if rows.length}
+    <div class="list-head">
+      <div class="c-idx">
+        <button class="sort" onclick={() => (store.sort = null)} title={store.currentList ? 'Playlist order' : 'Library order'}>#</button>
+      </div>
+      <div class="c-title">
+        {@render sortButton('title', 'Title')}
+        <span class="sep">/</span>
+        {@render sortButton('artist', 'Artist')}
+      </div>
+      <div class="c-album">{@render sortButton('album', 'Album')}</div>
+      {#if showLists}<div class="c-lists">Playlists</div>{/if}
+      <div class="c-src">Sources</div>
+      <div class="c-act"></div>
+    </div>
+    <!-- svelte-ignore a11y_no_static_element_interactions, a11y_click_events_have_key_events -->
+    <div
+      class="list-body"
+      role="listbox"
+      aria-multiselectable="true"
+      tabindex="-1"
+      bind:this={body}
+      style:height="{rows.length * ROW_H}px"
+      {onclick}
+      {oncontextmenu}
+      {ondragstart}
+      {ondragover}
+      {ondrop}
+    >
+      <div class="window" style:transform="translateY({start * ROW_H}px)">
+        {#each slice as row (row.pos)}
+          <TrackRow
+            track={row.t}
+            pos={row.pos}
+            {showLists}
+            selected={selection.has(row.pos)}
+            dragging={Boolean(drag.item?.kind === 'tracks') && selection.has(row.pos)}
+            mark={markFor(row.pos)}
+            {onmenu}
+          />
+        {/each}
+      </div>
+    </div>
+    <p class="tip">
+      Click to select · Shift/{navigator.platform.startsWith('Mac') ? '⌘' : 'Ctrl'}-click for more · right-click for options ·
+      drag onto a playlist in the sidebar{store.canReorder ? ', or up and down to reorder' : ''}
+    </p>
+  {:else if store.loaded}
+    <div class="empty">
+      {#if store.hasFilters}
+        <div class="empty-icon"><Icon name="search" /></div>
+        <h3>No matching tracks</h3>
+        <p>Nothing in {store.viewTitle} matches your search or source filters.</p>
+        <button class="btn ghost" onclick={() => store.clearFilters()}>Clear filters</button>
+      {:else if store.view.kind === 'playlist' && !store.currentList}
+        <div class="empty-icon"><Icon name="library" /></div>
+        <h3>This playlist doesn’t exist</h3>
+        <p>It may have been deleted. Have a look in <a href="#/">All tracks</a>.</p>
+      {:else if store.currentList}
+        <div class="empty-icon"><Icon name="note" /></div>
+        <h3>This playlist is empty</h3>
+        <p>
+          Add tracks below, or drag tracks you already have from <a href="#/">All tracks</a> (or any playlist) onto it in the
+          sidebar.
+        </p>
+        {@render addButtons(store.currentList.id)}
+      {:else}
+        <div class="empty-icon"><Icon name="wave" /></div>
+        <h3>Your library is empty</h3>
+        <p>Add your first track, or start with a playlist.</p>
+        {@render addButtons(null)}
+        <button class="btn ghost new-list" onclick={() => promptNewPlaylist()}><Icon name="plus" />New playlist</button>
+      {/if}
+    </div>
+  {/if}
+</section>
+
+<style>
+  .tracks {
+    padding: 8px 20px 64px;
+  }
+
+  .list-head {
+    position: sticky;
+    top: var(--topbar-h);
+    z-index: 5;
+    height: 40px;
+    margin-bottom: 8px;
+    border-bottom: 1px solid var(--border);
+    background: var(--bg);
+    color: var(--text-3);
+    font-size: 11.5px;
+    font-weight: 600;
+    letter-spacing: 0.07em;
+    text-transform: uppercase;
+  }
+  .list-head .c-idx {
+    display: grid;
+    place-items: center;
+  }
+  .list-head .c-title {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .sep {
+    opacity: 0.5;
+  }
+  .sort {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 4px 0;
+    color: inherit;
+    font: inherit;
+    letter-spacing: inherit;
+    text-transform: inherit;
+    transition: color 0.15s;
+  }
+  .sort:hover,
+  .sort.active {
+    color: var(--text);
+  }
+  .sort :global(svg) {
+    font-size: 14px;
+  }
+
+  .list-body {
+    position: relative;
+    outline: none;
+  }
+  .window {
+    will-change: transform;
+  }
+  .tip {
+    margin: 14px 12px 0;
+    color: var(--text-3);
+    font-size: 12px;
+  }
+  @media (hover: none) {
+    .tip {
+      display: none;
+    }
+  }
+
+  .empty {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding: 72px 24px;
+    text-align: center;
+    color: var(--text-2);
+  }
+  .empty-icon {
+    display: grid;
+    place-items: center;
+    width: 64px;
+    height: 64px;
+    margin-bottom: 18px;
+    border-radius: 20px;
+    border: 1px solid var(--border);
+    background: rgb(255 255 255 / 0.04);
+    font-size: 26px;
+  }
+  .empty-icon.error {
+    color: var(--danger);
+  }
+  .empty h3 {
+    margin: 0 0 6px;
+    color: var(--text);
+    font-size: 18px;
+    letter-spacing: -0.01em;
+  }
+  .empty p {
+    max-width: 480px;
+    margin: 0 0 22px;
+    line-height: 1.6;
+  }
+  .empty a {
+    color: var(--accent-2);
+  }
+  .buttons {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 8px;
+    max-width: 640px;
+  }
+  .empty .drop-hint {
+    margin: 16px 0 0;
+    color: var(--text-3);
+    font-size: 12.5px;
+  }
+  .new-list {
+    margin-top: 10px;
+  }
+
+  @media (max-width: 760px) {
+    .tracks {
+      padding: 4px 8px 48px;
+    }
+  }
+</style>

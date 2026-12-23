@@ -1,0 +1,222 @@
+/**
+ * Connect-style middleware exposing the library over /api/*.
+ *
+ *   GET    /api/library                      everything the app shows
+ *   GET    /api/local/:id                    stream a track's local file (Range supported)
+ *
+ *   GET    /api/spotify/inspect?path=        what a Spotify export contains
+ *   POST   /api/setup                        { source: 'spotify', file, keepLinks?, reset? } | { source: 'empty', reset? }
+ *   GET    /api/backup                       download a zip of the library
+ *   POST   /api/backup/restore               upload a zip (replaces the library; a backup is saved first)
+ *   PUT    /api/settings                     { musicDir }
+ *
+ *   POST   /api/tracks                       create { title, artist, album, duration, local, youtube, …, playlistId? }
+ *   POST   /api/tracks/batch                 { items: [track | { existingId }], playlistId? }
+ *   POST   /api/tracks/delete                { ids }
+ *   PATCH  /api/tracks/:id                   update (details are locked for Spotify imports)
+ *   GET    /api/tracks/:id/local-matches     where to look for a track's file
+ *   POST   /api/inspect/local                { paths } → suggested details from tags/paths
+ *   GET    /api/inspect/link?url=            details for a Spotify/YouTube/Bandcamp link
+ *   POST   /api/inspect/dropped              { files: [{ name, size }] } → files in the music folder
+ *
+ *   POST   /api/playlists                    { name, description?, folderId?, index? }
+ *   POST   /api/playlists/delete             { ids }
+ *   PATCH  /api/playlists/:id                { name?, description? }
+ *   POST   /api/playlists/:id/add            { trackIds } (appends, skips ones already in it)
+ *   PUT    /api/playlists/:id/tracks         { trackIds, from? } replace the order (reorder/remove/undo)
+ *   POST   /api/playlists/:id/duplicate
+ *   POST   /api/folders                      { name, parentId?, index? }
+ *   PATCH  /api/folders/:id                  { name }
+ *   DELETE /api/folders/:id                  (its contents move up)
+ *   POST   /api/tree/move                    { items: [{ kind, id }], parentId, index }
+ *   POST   /api/tree/sort                    { parentId }
+ *
+ *   POST   /api/youtube/find                 { playlistId } | { trackIds } (background job)
+ *   GET    /api/jobs/current                 progress of that job
+ *   POST   /api/jobs/current/cancel
+ *
+ *   POST   /api/auto-link/preview            { trackIds? } → proposed local files
+ *   POST   /api/auto-link/apply              { links: [{ id, local }] }
+ *
+ *   GET    /api/browse?scope=&path=&show=    folder listing for the picker
+ *   GET    /api/local-files?q=               search the music folder
+ *
+ * Every request except audio streaming must send `X-Playlister: 1`. Browsers can't add custom
+ * headers to cross-site requests without a CORS preflight, so other websites can't read your
+ * folders or change your library.
+ */
+import fs from 'node:fs';
+import fsp from 'node:fs/promises';
+import { pipeline } from 'node:stream/promises';
+import { createLibrary } from './library.js';
+import { mediaType } from './files.js';
+import { HttpError } from './util.js';
+
+export function createApi(options) {
+  const library = createLibrary(options);
+
+  const routes = [
+    ['GET', 'library', () => library.snapshot()],
+    ['GET', 'spotify/inspect', ({ q }) => library.inspectSpotify(q.get('path'))],
+    ['POST', 'setup', ({ json }) => json().then(library.setup)],
+    ['GET', 'backup', ({ res }) => sendBackup(res)],
+    ['POST', 'backup/restore', ({ req }) => readBody(req, 200_000_000).then(library.restore)],
+    ['PUT', 'settings', ({ json }) => json().then(library.saveSettings)],
+
+    ['POST', 'tracks', ({ json }) => json().then(library.createTrack)],
+    ['POST', 'tracks/batch', ({ json }) => json().then(library.createTracks)],
+    ['POST', 'tracks/delete', ({ json }) => json().then(library.deleteTracks)],
+    ['PATCH', 'tracks/:id', ({ id, json }) => json().then((b) => library.updateTrack(id, b))],
+    ['GET', 'tracks/:id/local-matches', ({ id }) => library.localMatches(id)],
+    ['GET', 'inspect/local', ({ q }) => library.inspectLocal(q.getAll('path')).then((r) => r[0])],
+    ['POST', 'inspect/local', ({ json }) => json().then((b) => library.inspectLocal(b.paths))],
+    ['GET', 'inspect/link', ({ q }) => library.inspectLink(q.get('url'))],
+    ['POST', 'inspect/dropped', ({ json }) => json().then(library.matchDropped)],
+
+    ['POST', 'playlists', ({ json }) => json().then(library.createPlaylist)],
+    ['POST', 'playlists/delete', ({ json }) => json().then(library.deletePlaylists)],
+    ['PATCH', 'playlists/:id', ({ id, json }) => json().then((b) => library.updatePlaylist(id, b))],
+    ['POST', 'playlists/:id/add', ({ id, json }) => json().then((b) => library.addToPlaylist(id, b))],
+    ['PUT', 'playlists/:id/tracks', ({ id, json }) => json().then((b) => library.setEntries(id, b))],
+    ['POST', 'playlists/:id/duplicate', ({ id }) => library.duplicatePlaylist(id)],
+
+    ['POST', 'folders', ({ json }) => json().then(library.createFolder)],
+    ['PATCH', 'folders/:id', ({ id, json }) => json().then((b) => library.updateFolder(id, b))],
+    ['DELETE', 'folders/:id', ({ id }) => library.deleteFolder(id)],
+    ['POST', 'tree/move', ({ json }) => json().then(library.moveItems)],
+    ['POST', 'tree/sort', ({ json }) => json().then(library.sortFolder)],
+
+    ['POST', 'youtube/find', ({ json }) => json().then(library.startYouTube)],
+    ['GET', 'jobs/current', () => ({ job: library.job() })],
+    ['POST', 'jobs/current/cancel', () => ({ job: library.cancelJob() })],
+
+    ['POST', 'auto-link/preview', ({ json }) => json().then(library.autoLinkPreview)],
+    ['POST', 'auto-link/apply', ({ json }) => json().then(library.autoLinkApply)],
+
+    ['GET', 'browse', ({ q }) => library.browse({ scope: q.get('scope'), at: q.get('path'), show: q.get('show') })],
+    ['GET', 'local-files', async ({ q }) => ({ files: await library.searchFiles(q.get('q') ?? '') })],
+  ].map(([method, pattern, fn]) => ({ method, parts: pattern.split('/'), fn }));
+
+  function match(method, parts) {
+    for (const r of routes) {
+      if (r.method !== (method === 'HEAD' ? 'GET' : method) || r.parts.length !== parts.length) continue;
+      let id;
+      if (r.parts.every((p, i) => (p === ':id' ? ((id = parts[i]), true) : p === parts[i]))) return { route: r, id };
+    }
+    return null;
+  }
+
+  async function handle(req, res) {
+    const url = new URL(req.url, 'http://localhost');
+    let parts;
+    try {
+      parts = url.pathname.split('/').filter(Boolean).slice(1).map(decodeURIComponent);
+    } catch {
+      throw new HttpError(400, 'Malformed URL');
+    }
+    const reading = req.method === 'GET' || req.method === 'HEAD';
+
+    // <audio> elements can't send headers; this route only serves files tracks point to.
+    if (parts[0] === 'local' && parts.length === 2 && reading) return streamLocal(req, res, parts[1]);
+    if (req.headers['x-playlister'] !== '1') throw new HttpError(403, 'Missing X-Playlister header');
+
+    const found = match(req.method, parts);
+    if (!found) throw new HttpError(404, 'Not found');
+    const result = await found.route.fn({ req, res, id: found.id, q: url.searchParams, json: () => readJson(req) });
+    if (!res.headersSent) sendJson(res, req.method === 'POST' && parts.length === 1 ? 201 : 200, result ?? { ok: true });
+  }
+
+  async function sendBackup(res) {
+    const zip = await library.backupZip();
+    res.writeHead(200, {
+      'Content-Type': 'application/zip',
+      'Content-Length': zip.byteLength,
+      'Content-Disposition': `attachment; filename="${library.backupName()}"`,
+      'Cache-Control': 'no-store',
+    });
+    res.end(Buffer.from(zip.buffer, zip.byteOffset, zip.byteLength));
+  }
+
+  async function streamLocal(req, res, id) {
+    const file = await library.localFile(id);
+    if (!file) throw new HttpError(404, 'This track has no local file');
+    const type = mediaType(file);
+    if (!type) throw new HttpError(415, 'Unsupported media type');
+    const stat = await fsp.stat(file).catch(() => null);
+    if (!stat?.isFile()) throw new HttpError(404, 'Local file not found');
+
+    const size = stat.size;
+    const headers = { 'Content-Type': type, 'Accept-Ranges': 'bytes', 'Cache-Control': 'no-cache' };
+    let start = 0;
+    let end = size - 1;
+    let status = 200;
+
+    const range = /^bytes=(\d*)-(\d*)$/.exec(req.headers.range ?? '');
+    if (range && (range[1] || range[2])) {
+      if (range[1]) {
+        start = Number(range[1]);
+        if (range[2]) end = Math.min(Number(range[2]), size - 1);
+      } else {
+        start = Math.max(0, size - Number(range[2]));
+      }
+      if (start > end || start >= size) {
+        res.writeHead(416, { 'Content-Range': `bytes */${size}` });
+        return res.end();
+      }
+      status = 206;
+      headers['Content-Range'] = `bytes ${start}-${end}/${size}`;
+    }
+    headers['Content-Length'] = Math.max(0, end - start + 1);
+    res.writeHead(status, headers);
+    if (req.method === 'HEAD' || size === 0) return res.end();
+    // Browsers abort range requests all the time while seeking — that's not an error.
+    await pipeline(fs.createReadStream(file, { start, end }), res).catch(() => {});
+  }
+
+  async function middleware(req, res, next) {
+    if (!req.url?.startsWith('/api/') || req.method === 'OPTIONS') return next();
+    try {
+      await handle(req, res);
+    } catch (err) {
+      const status = err instanceof HttpError ? err.status : 500;
+      if (status === 500) console.error('[playlister]', err);
+      if (res.headersSent) return res.destroy();
+      sendJson(res, status, { error: status === 500 ? 'Internal server error' : err.message });
+    }
+  }
+
+  return { middleware, library };
+}
+
+function sendJson(res, status, data) {
+  const body = JSON.stringify(data);
+  res.writeHead(status, {
+    'Content-Type': 'application/json; charset=utf-8',
+    'Content-Length': Buffer.byteLength(body),
+    'Cache-Control': 'no-store',
+  });
+  res.end(body);
+}
+
+async function readBody(req, limit) {
+  const chunks = [];
+  let size = 0;
+  for await (const chunk of req) {
+    size += chunk.length;
+    if (size > limit) throw new HttpError(413, 'Request body too large');
+    chunks.push(chunk);
+  }
+  return Buffer.concat(chunks);
+}
+
+async function readJson(req) {
+  const raw = await readBody(req, 5_000_000);
+  let data;
+  try {
+    data = JSON.parse(raw.toString('utf8') || '{}');
+  } catch {
+    throw new HttpError(400, 'Invalid JSON');
+  }
+  if (!data || typeof data !== 'object' || Array.isArray(data)) throw new HttpError(400, 'Expected a JSON object');
+  return data;
+}

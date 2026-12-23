@@ -1,0 +1,512 @@
+/**
+ * Everything about the music folder: resolving/streaming paths, browsing, reading tags,
+ * suggesting files for a track and bulk auto-linking.
+ */
+import fsp from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { parseFile } from 'music-metadata';
+import { norm } from './spotify.js';
+import { HttpError, expandHome, isInside, slashes, tildify, writeAtomic } from './util.js';
+
+export const MEDIA_TYPES = {
+  '.mp3': 'audio/mpeg',
+  '.m4a': 'audio/mp4',
+  '.aac': 'audio/aac',
+  '.flac': 'audio/flac',
+  '.wav': 'audio/wav',
+  '.ogg': 'audio/ogg',
+  '.oga': 'audio/ogg',
+  '.opus': 'audio/ogg',
+  '.weba': 'audio/webm',
+  '.webm': 'video/webm',
+  '.mp4': 'video/mp4',
+  '.m4v': 'video/mp4',
+};
+export const mediaType = (file) => MEDIA_TYPES[path.extname(file).toLowerCase()];
+
+const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
+const words = (s) => norm(s).split(' ').filter(Boolean);
+const hasPhrase = (hay, phrase) => Boolean(phrase) && ` ${hay} `.includes(` ${phrase} `);
+const tidy = (s) => String(s ?? '').replace(/\s+/g, ' ').trim();
+
+// ── Paths ────────────────────────────────────────────────────────────────
+
+export function resolveLocal(musicDir, value) {
+  let p = String(value ?? '').trim();
+  if (!p) return null;
+  if (p.startsWith('file://')) {
+    try {
+      p = fileURLToPath(p);
+    } catch {
+      return null;
+    }
+  }
+  p = expandHome(p);
+  return path.isAbsolute(p) ? path.normalize(p) : path.resolve(musicDir, p);
+}
+
+/** Paths inside the music folder are stored relative to it, so the folder can move. */
+export function toStoredLocal(musicDir, value) {
+  const file = resolveLocal(musicDir, value);
+  if (!file) return '';
+  return isInside(musicDir, file) && file !== musicDir ? slashes(path.relative(musicDir, file)) : tildify(file);
+}
+
+// Network shares make every stat() slow, so answer from the folder index when we can and
+// remember recent answers otherwise.
+const statCache = new Map();
+
+export async function localStatus(musicDir, value) {
+  const file = resolveLocal(musicDir, value);
+  if (!file) return 'missing';
+  if (!mediaType(file)) return 'unsupported';
+  if (index?.dir === musicDir && isInside(musicDir, file) && index.rels.has(slashes(path.relative(musicDir, file)))) {
+    return 'ok';
+  }
+  const hit = statCache.get(file);
+  if (hit && Date.now() - hit.at < (hit.status === 'ok' ? 300_000 : 20_000)) return hit.status;
+  let status = 'missing';
+  try {
+    if ((await fsp.stat(file)).isFile()) status = 'ok';
+  } catch {}
+  statCache.set(file, { status, at: Date.now() });
+  return status;
+}
+
+export const forgetStatus = (musicDir, value) => {
+  const file = resolveLocal(musicDir, value);
+  if (file) statCache.delete(file);
+};
+
+/** "Song - Remastered 2011" / "Song (feat. X)" → "Song" */
+export function coreTitle(title) {
+  const t = String(title ?? '')
+    .replace(/\s+[-–—]\s+.*$/, '')
+    .replace(/\s*[([][^)\]]*[)\]]/g, '')
+    .trim();
+  return t || String(title ?? '');
+}
+
+// ── Index of the music folder ────────────────────────────────────────────
+
+const MAX_FILES = 100_000;
+const MAX_AGE = 10 * 60_000;
+let index = null;
+let building = null;
+let cacheFile = null; // the last scan is saved here so restarts don't wait for a rescan
+
+export const useIndexCache = (file) => {
+  cacheFile = file;
+};
+
+/** Lists every media file below `root`, reading many folders at once (network shares are slow). */
+function walk(root) {
+  const out = [];
+  const queue = [root];
+  let active = 0;
+  return new Promise((resolve) => {
+    const pump = () => {
+      while (active < 32 && queue.length && out.length < MAX_FILES) {
+        const dir = queue.shift();
+        active++;
+        fsp
+          .readdir(dir, { withFileTypes: true })
+          .then(
+            (entries) => {
+              for (const e of entries) {
+                if (e.name.startsWith('.')) continue;
+                const full = path.join(dir, e.name);
+                if (e.isDirectory()) queue.push(full);
+                else if (mediaType(e.name)) out.push(slashes(path.relative(root, full)));
+              }
+            },
+            () => {},
+          )
+          .finally(() => {
+            active--;
+            pump();
+          });
+      }
+      if (!active) resolve(out.slice(0, MAX_FILES).sort());
+    };
+    pump();
+  });
+}
+
+function makeIndex(dir, rels, at) {
+  const files = rels.map((rel) => {
+    const slash = rel.lastIndexOf('/');
+    const name = norm(rel.slice(slash + 1).replace(/\.[^.]+$/, ''));
+    return { rel, name, dir: norm(rel.slice(0, Math.max(0, slash))), words: new Set(name.split(' ').filter(Boolean)) };
+  });
+  const byWord = new Map();
+  files.forEach((f, i) => {
+    for (const w of f.words) {
+      let list = byWord.get(w);
+      if (!list) byWord.set(w, (list = []));
+      list.push(i);
+    }
+  });
+  const byBase = new Map();
+  for (const rel of rels) {
+    const base = rel.slice(rel.lastIndexOf('/') + 1).toLowerCase();
+    let list = byBase.get(base);
+    if (!list) byBase.set(base, (list = []));
+    list.push(rel);
+  }
+  return { dir, at, files, byWord, byBase, rels: new Set(rels) };
+}
+
+async function loadCached(dir) {
+  if (!cacheFile) return null;
+  try {
+    const saved = JSON.parse(await fsp.readFile(cacheFile, 'utf8'));
+    return saved?.dir === dir && Array.isArray(saved.files) ? makeIndex(dir, saved.files, saved.at) : null;
+  } catch {
+    return null;
+  }
+}
+
+function build(dir) {
+  if (building?.dir === dir) return building.promise;
+  const promise = (async () => {
+    const rels = await walk(dir);
+    index = makeIndex(dir, rels, Date.now());
+    if (cacheFile) writeAtomic(cacheFile, JSON.stringify({ dir, at: index.at, files: rels })).catch(() => {});
+    return index;
+  })().finally(() => {
+    if (building?.promise === promise) building = null;
+  });
+  building = { dir, promise };
+  return promise;
+}
+
+/**
+ * All media files under the music folder, with normalized words for matching. An index older
+ * than 10 minutes (or loaded from the last run) is used while a fresh one is built in the background.
+ */
+export async function fileIndex(dir) {
+  if (index?.dir !== dir) {
+    const cached = building?.dir === dir ? null : await loadCached(dir);
+    if (!cached) return build(dir);
+    index = cached;
+  }
+  if (Date.now() - index.at > MAX_AGE) build(dir).catch(() => {});
+  return index;
+}
+
+export const invalidateIndex = () => {
+  index = null;
+  statCache.clear();
+};
+
+/** Load the saved index (if any) and rescan in the background, e.g. at startup. */
+export const warmIndex = (dir) => {
+  loadCached(dir)
+    .then((cached) => {
+      if (cached && index?.dir !== dir) index = cached;
+      return build(dir);
+    })
+    .catch(() => {});
+};
+
+/** Files whose name contains every one of the given words. */
+function candidates(idx, titleWords) {
+  let smallest = null;
+  for (const w of titleWords) {
+    const list = idx.byWord.get(w);
+    if (!list) return [];
+    if (!smallest || list.length < smallest.length) smallest = list;
+  }
+  return (smallest ?? []).map((i) => idx.files[i]).filter((f) => titleWords.every((w) => f.words.has(w)));
+}
+
+/** Words that mean "a different recording" when the track's own title doesn't have them. */
+const VARIANTS = ['remix', 'rmx', 'live', 'cover', 'instrumental', 'demo', 'acoustic', 'karaoke', 'reprise', 'acapella', 'unplugged', 'nightcore', 'sped', 'slowed'];
+
+function score(f, track) {
+  const artist = norm(track.artist);
+  const mainArtist = norm(String(track.artist ?? '').split(/\s*(?:,|;|&|\bfeat\.?\s|\bft\.?\s)\s*/i)[0]);
+  const album = norm(track.album);
+  const full = new Set(words(track.title));
+  const artistWords = new Set(artist.split(' '));
+  const artistHit = [artist, mainArtist].some((a) => hasPhrase(f.dir, a) || hasPhrase(f.name, a));
+  const albumHit = hasPhrase(f.dir, album);
+  let extra = 0;
+  for (const w of f.words) if (!full.has(w) && !/^\d+$/.test(w) && !artistWords.has(w)) extra++;
+  let missing = 0;
+  for (const w of full) if (!f.words.has(w)) missing++;
+  const variant = VARIANTS.some((v) => f.words.has(v) && !full.has(v));
+  return {
+    f,
+    artistHit,
+    albumHit,
+    variant,
+    exact: extra === 0 && missing === 0,
+    off: extra + missing,
+    score: (artistHit ? 4 : 0) + (albumHit ? 3 : 0) - 0.3 * (extra + missing),
+  };
+}
+
+const ranked = (idx, track) =>
+  candidates(idx, words(coreTitle(track.title)))
+    .map((f) => score(f, track))
+    .sort((a, b) => b.score - a.score);
+
+export async function suggestFiles(dir, track) {
+  return ranked(await fileIndex(dir), track)
+    .slice(0, 8)
+    .map((s) => s.f.rel);
+}
+
+/**
+ * Proposes a file for each track — but only when there's one clear winner whose folder (or file
+ * name) also matches the artist or album. Everything else is left for a human.
+ */
+export async function autoLink(dir, tracks) {
+  const idx = await fileIndex(dir);
+  const links = [];
+  let unsure = 0;
+  let none = 0;
+  for (const t of tracks) {
+    const all = ranked(idx, t);
+    if (!all.length) {
+      none++;
+      continue;
+    }
+    const [best, second] = all.filter((s) => (s.artistHit || s.albumHit) && !s.variant);
+    const clear =
+      best &&
+      (!second
+        ? best.off <= 3
+        : (best.exact && !second.exact && best.score >= second.score) || best.score - second.score >= 2.5);
+    if (!clear) {
+      unsure++;
+      continue;
+    }
+    links.push({ id: t.id, local: best.f.rel, by: [best.artistHit && 'artist', best.albumHit && 'album'].filter(Boolean) });
+  }
+  return { links, unsure, none, files: idx.files.length };
+}
+
+/**
+ * Files dropped in from the desktop: browsers only tell us their name and size, so find the one
+ * file in the music folder with that name (and size). Rescans once if the index might be stale.
+ */
+export async function matchDropped(dir, items) {
+  const find = async (idx, { name, size }) => {
+    const cands = idx.byBase.get(String(name ?? '').toLowerCase()) ?? [];
+    if (!cands.length) return null;
+    if (!Number(size)) return cands.length === 1 ? cands[0] : null;
+    const same = [];
+    for (const rel of cands.slice(0, 25)) {
+      const st = await fsp.stat(path.join(dir, rel)).catch(() => null);
+      if (st?.size === Number(size)) same.push(rel);
+    }
+    return same.length === 1 ? same[0] : null;
+  };
+  let idx = await fileIndex(dir);
+  let out = await Promise.all(items.map(async (it) => ({ name: String(it?.name ?? ''), local: await find(idx, it ?? {}) })));
+  if (out.some((o) => !o.local) && Date.now() - idx.at > 30_000) {
+    idx = await build(dir);
+    out = await Promise.all(out.map(async (o, i) => (o.local ? o : { ...o, local: await find(idx, items[i] ?? {}) })));
+  }
+  return out;
+}
+
+export async function searchFiles(dir, query) {
+  const terms = words(query);
+  if (!terms.length) return [];
+  const out = [];
+  for (const f of (await fileIndex(dir)).files) {
+    const hay = ` ${f.dir} ${f.name} `;
+    if (terms.every((t) => hay.includes(t)) && out.push(f.rel) >= 50) break;
+  }
+  return out;
+}
+
+// ── Folder guessing ──────────────────────────────────────────────────────
+
+async function subdirs(dir) {
+  const ds = await fsp.readdir(dir, { withFileTypes: true }).catch(() => []);
+  return ds.filter((d) => !d.name.startsWith('.') && (d.isDirectory() || d.isSymbolicLink())).map((d) => d.name);
+}
+
+/** The folder name that best matches an artist/album name, or null. */
+function bestDir(names, target) {
+  const want = norm(target);
+  if (!want) return null;
+  const bare = (s) => s.replace(/^the /, '');
+  let best = null;
+  let bestScore = 0;
+  for (const name of names) {
+    const n = norm(name);
+    const s = bare(n) === bare(want) ? 3 : want.length >= 3 && hasPhrase(n, want) ? 2 : n.length >= 4 && hasPhrase(want, n) ? 1 : 0;
+    if (s > bestScore) [best, bestScore] = [name, s];
+  }
+  return best;
+}
+
+/** Where a track's file probably lives: "Artist/Album", "Artist" or "". */
+export async function guessFolder(dir, track) {
+  const top = await subdirs(dir);
+  const main = String(track.artist ?? '').split(/\s*(?:,|;|&|\bfeat\.?\s|\bft\.?\s)\s*/i)[0];
+  const artistDir = bestDir(top, track.artist) ?? bestDir(top, main);
+  if (!artistDir) return bestDir(top, track.album) ?? '';
+  const albumDir = bestDir(await subdirs(path.join(dir, artistDir)), track.album);
+  return albumDir ? `${artistDir}/${albumDir}` : artistDir;
+}
+
+// ── Details for a new track from a file ──────────────────────────────────
+
+/** Artist/Album/01 - Title.flac, Artist/Title.mp3, "Artist - Title.mp3" → best guesses. */
+function guessFromPath(rel) {
+  const parts = rel.split('/');
+  const file = parts.pop() ?? '';
+  let title = file
+    .replace(/\.[^.]+$/, '')
+    .replace(/^(?:\d{1,2}[-.])?\d{1,3}\s*[-._)]\s*|^\d{1,2}-\d{2}\s+|^0\d\s+/, '')
+    .replace(/_/g, ' ')
+    .replace(/^[-–\s]+/, '')
+    .trim();
+  let artist = parts[0] ?? '';
+  const album = parts.length >= 2 ? parts[parts.length - 1].replace(/^\(?\d{4}\)?\s*[-–.]?\s*|\s*[([]\d{4}[)\]]$/g, '') : '';
+  const m = /^(.+?)\s+[-–]\s+(.+)$/.exec(title);
+  if (m && (!artist || norm(m[1]) === norm(artist))) {
+    artist ||= m[1];
+    title = m[2];
+  }
+  return { title: tidy(title) || file, artist: tidy(artist), album: tidy(album) };
+}
+
+export async function readDetails(musicDir, value) {
+  const file = resolveLocal(musicDir, value);
+  if (!file) throw new HttpError(400, 'No file given');
+  if (!mediaType(file)) throw new HttpError(415, 'That isn’t a supported audio file');
+  const stat = await fsp.stat(file).catch(() => null);
+  if (!stat?.isFile()) throw new HttpError(404, 'File not found');
+
+  const rel = isInside(musicDir, file) ? slashes(path.relative(musicDir, file)) : path.basename(file);
+  const guess = guessFromPath(rel);
+  let tags = {};
+  try {
+    const m = await parseFile(file, { skipCovers: true, duration: false });
+    tags = {
+      title: tidy(m.common.title),
+      artist: tidy(m.common.artist ?? m.common.albumartist),
+      album: tidy(m.common.album),
+      duration: m.format.duration,
+    };
+  } catch {} // unreadable tags: fall back to the path
+  return {
+    title: tags.title || guess.title,
+    artist: tags.artist || guess.artist,
+    album: tags.album || guess.album,
+    duration: tags.duration ? String(Math.round(tags.duration)) : '',
+    local: toStoredLocal(musicDir, file),
+    from: tags.title || tags.artist ? 'tags' : 'path',
+  };
+}
+
+// ── Browsing (the folder/file picker) ────────────────────────────────────
+
+async function places() {
+  const out = [{ name: 'Home', path: os.homedir(), icon: 'home' }];
+  let user = '';
+  try {
+    user = os.userInfo().username;
+  } catch {}
+  const roots = [user && `/run/media/${user}`, user && `/media/${user}`, '/media', '/mnt', '/Volumes'].filter(Boolean);
+  for (const base of roots) {
+    for (const name of await subdirs(base)) {
+      if (base === '/media' && name === user) continue;
+      out.push({ name, path: path.join(base, name), icon: 'drive' });
+    }
+  }
+  return out.slice(0, 12);
+}
+
+const SHOW = {
+  audio: (name) => Boolean(mediaType(name)),
+  csv: (name) => /\.csv$/i.test(name),
+  json: (name) => /\.json$/i.test(name),
+};
+const MAX_ENTRIES = 5000;
+
+/**
+ * Lists a folder. scope "music": paths are relative to the music folder and can't leave it.
+ * scope "fs": absolute paths anywhere (used to pick the music folder / export file).
+ */
+export async function browse(musicDir, { scope, at, show }) {
+  const inMusic = scope !== 'fs';
+  const top = musicDir;
+  let dir;
+  if (inMusic) {
+    dir = path.resolve(top, String(at ?? '').replace(/^[\\/]+/, ''));
+    if (!isInside(top, dir)) throw new HttpError(400, 'That’s outside your music folder');
+  } else {
+    const p = expandHome(String(at ?? '').trim()) || os.homedir();
+    if (!path.isAbsolute(p)) throw new HttpError(400, 'Expected an absolute path');
+    dir = path.resolve(p);
+  }
+
+  let dirents;
+  try {
+    dirents = await fsp.readdir(dir, { withFileTypes: true });
+  } catch (err) {
+    if (err.code === 'ENOENT') {
+      throw new HttpError(404, inMusic && dir === top ? `Your music folder (${tildify(top)}) doesn’t exist` : 'Folder not found');
+    }
+    if (err.code === 'ENOTDIR') throw new HttpError(400, 'Not a folder');
+    if (err.code === 'EACCES' || err.code === 'EPERM') throw new HttpError(403, 'Permission denied');
+    throw err;
+  }
+
+  const wants = SHOW[show] ?? (() => false);
+  const entries = [];
+  for (const d of dirents) {
+    if (d.name.startsWith('.')) continue;
+    let isDir = d.isDirectory();
+    let isFile = d.isFile();
+    if (d.isSymbolicLink()) {
+      const st = await fsp.stat(path.join(dir, d.name)).catch(() => null);
+      isDir = Boolean(st?.isDirectory());
+      isFile = Boolean(st?.isFile());
+    }
+    if (isDir || (isFile && wants(d.name))) entries.push({ name: d.name, dir: isDir });
+  }
+  entries.sort((a, b) => Number(b.dir) - Number(a.dir) || collator.compare(a.name, b.name));
+
+  const out = (p) => (inMusic ? slashes(path.relative(top, p)) : p);
+  const crumbs = [];
+  let base;
+  if (inMusic) {
+    crumbs.push({ name: path.basename(top) || top, path: '' });
+    base = top;
+  } else if (isInside(os.homedir(), dir)) {
+    crumbs.push({ name: '~', path: os.homedir() });
+    base = os.homedir();
+  } else {
+    base = path.parse(dir).root;
+    crumbs.push({ name: base, path: base });
+  }
+  let acc = base;
+  for (const part of path.relative(base, dir).split(path.sep).filter(Boolean)) {
+    acc = path.join(acc, part);
+    crumbs.push({ name: part, path: out(acc) });
+  }
+
+  const stop = inMusic ? top : path.parse(dir).root;
+  return {
+    scope: inMusic ? 'music' : 'fs',
+    path: out(dir),
+    display: inMusic ? slashes(path.relative(top, dir)) : tildify(dir),
+    parent: dir === stop ? null : out(path.dirname(dir)),
+    crumbs,
+    entries: entries.slice(0, MAX_ENTRIES).map((e) => ({ ...e, path: out(path.join(dir, e.name)) })),
+    truncated: entries.length > MAX_ENTRIES,
+    places: inMusic ? null : await places(),
+  };
+}

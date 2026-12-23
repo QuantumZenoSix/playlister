@@ -1,0 +1,172 @@
+/**
+ * YouTube without an API key:
+ * - search: the public results page (its embedded `ytInitialData`), falling back to yt-dlp
+ * - details for a link: the public oEmbed endpoint
+ */
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
+import { norm } from './spotify.js';
+import { coreTitle } from './files.js';
+import { HttpError } from './util.js';
+
+const run = promisify(execFile);
+const UA = 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36';
+const HEADERS = { 'User-Agent': UA, 'Accept-Language': 'en-US,en;q=0.8', Cookie: 'SOCS=CAI' };
+
+/** Video id from any common YouTube URL form (or a bare 11-character id). */
+export function videoId(value) {
+  const v = String(value ?? '').trim();
+  if (/^[\w-]{11}$/.test(v)) return v;
+  let url;
+  try {
+    url = new URL(/^[a-z]+:\/\//i.test(v) ? v : `https://${v}`);
+  } catch {
+    return null;
+  }
+  const host = url.hostname.replace(/^(www|m|music)\./, '');
+  let id = null;
+  if (host === 'youtu.be') id = url.pathname.slice(1).split('/')[0];
+  else if (host === 'youtube.com' || host === 'youtube-nocookie.com') {
+    id = url.searchParams.get('v') ?? /^\/(?:shorts|embed|live|v)\/([\w-]{11})/.exec(url.pathname)?.[1] ?? null;
+  }
+  return id && /^[\w-]{11}$/.test(id) ? id : null;
+}
+
+export const watchUrl = (id) => `https://www.youtube.com/watch?v=${id}`;
+
+const text = (t) => t?.simpleText ?? t?.runs?.map((r) => r.text).join('') ?? '';
+const seconds = (s) => (s ? String(s).split(':').reduce((acc, n) => acc * 60 + Number(n), 0) : 0);
+
+async function scrape(query) {
+  const url = `https://www.youtube.com/results?search_query=${encodeURIComponent(query)}&sp=EgIQAQ%253D%253D`;
+  const res = await fetch(url, { headers: HEADERS, signal: AbortSignal.timeout(12_000) });
+  if (!res.ok) throw new Error(`YouTube returned ${res.status}`);
+  const m = /var ytInitialData\s*=\s*(\{.+?\});\s*<\/script>/s.exec(await res.text());
+  if (!m) throw new Error('Unexpected response from YouTube');
+  const found = [];
+  (function walk(o) {
+    if (!o || typeof o !== 'object' || found.length >= 10) return;
+    if (o.videoRenderer?.videoId) {
+      found.push(o.videoRenderer);
+      return;
+    }
+    for (const k in o) walk(o[k]);
+  })(JSON.parse(m[1]));
+  return found.map((v) => ({
+    id: v.videoId,
+    title: text(v.title),
+    channel: text(v.ownerText),
+    seconds: seconds(v.lengthText?.simpleText),
+  }));
+}
+
+let ytDlp; // undefined = unknown, then true/false
+async function viaYtDlp(query) {
+  if (ytDlp === false) return null;
+  try {
+    const { stdout } = await run(
+      'yt-dlp',
+      ['--flat-playlist', '--no-warnings', '--print', '%(id)s\t%(title)s\t%(channel)s\t%(duration)s', `ytsearch5:${query}`],
+      { timeout: 45_000 },
+    );
+    ytDlp = true;
+    return stdout
+      .split('\n')
+      .filter(Boolean)
+      .map((line) => {
+        const [id, title, channel, dur] = line.split('\t');
+        return { id, title, channel: channel === 'NA' ? '' : channel, seconds: Number(dur) || 0 };
+      });
+  } catch (err) {
+    if (err.code === 'ENOENT') ytDlp = false;
+    return null;
+  }
+}
+
+export async function searchYouTube(query) {
+  let error;
+  try {
+    const results = await scrape(query);
+    if (results.length) return results;
+  } catch (err) {
+    error = err;
+  }
+  const fallback = await viaYtDlp(query);
+  if (fallback) return fallback;
+  if (error) throw error;
+  return [];
+}
+
+const SKIP = /\b(live|cover|karaoke|reaction|remix|instrumental|sped up|slowed|nightcore|8d|tutorial|lesson)\b/;
+const NOISE = new Set(['official', 'video', 'audio', 'music', 'mv', 'hd', 'hq', 'lyrics', 'lyric', '4k', 'remastered', 'remaster', 'feat', 'ft']);
+
+/** The result that's most likely the track itself, or null if none of them really fits. */
+export function pickVideo(results, track) {
+  const want = norm(coreTitle(track.title)).split(' ').filter(Boolean);
+  const artist = norm(track.artist).split(' ').filter(Boolean);
+  const wantSet = new Set(norm(track.title).split(' '));
+  const artistSet = new Set(artist);
+  const own = norm(track.title);
+  let best = null;
+  let bestScore = -Infinity;
+  results.slice(0, 8).forEach((r, i) => {
+    const title = norm(r.title);
+    const titleWords = new Set(title.split(' '));
+    if (!want.length || !want.every((w) => titleWords.has(w))) return;
+    const channel = norm(r.channel);
+    const channelWords = new Set(channel.split(' '));
+    let s = -0.4 * i;
+    if (artist.length) {
+      // Any word order: YouTube often has "Utada Hikaru" where Spotify says "Hikaru Utada".
+      const credited = artist.every((w) => titleWords.has(w) || channelWords.has(w));
+      s += credited ? 3 : -2;
+    }
+    if (channel.endsWith(' topic')) s += 1; // "Artist - Topic" = the album version
+    // "Artist - Title …" is how proper uploads are named; fan uploads pile on extra words.
+    const words = title.split(' ');
+    if (artist.length && words.slice(0, artist.length).every((w) => artistSet.has(w)) && want.every((w, k) => words[artist.length + k] === w)) {
+      s += 1.5;
+    }
+    let extra = 0;
+    for (const w of titleWords) if (!wantSet.has(w) && !artistSet.has(w) && !NOISE.has(w) && !/^\d+$/.test(w)) extra++;
+    s -= 0.15 * Math.min(extra, 10);
+    const skip = SKIP.exec(title)?.[1];
+    if (skip && !own.includes(skip)) s -= 1.5;
+    if (s > bestScore) [best, bestScore] = [r, s];
+  });
+  return bestScore > -1 ? best : null;
+}
+
+const JUNK =
+  /\s*[([](?:official(?:\s+(?:music|lyrics?|hd|4k))?\s+(?:video|audio|visuali[sz]er)|(?:music|lyrics?)\s+video|lyrics?|audio|hd|hq|4k|visuali[sz]er|explicit|official|remaster(?:ed)?(?:\s+\d{4})?)[)\]]/gi;
+
+/** "Daft Punk - Digital Love (Official Video)" by "Daft Punk" → { artist, title } */
+export function splitVideoTitle(title, channel) {
+  let t = String(title ?? '').replace(JUNK, '').replace(/\s+/g, ' ').trim();
+  const ch = String(channel ?? '').trim();
+  let artist = '';
+  if (/ - Topic$/i.test(ch)) artist = ch.replace(/ - Topic$/i, '');
+  else {
+    const m = /^(.+?)\s+[-–—|]\s+(.+)$/.exec(t);
+    if (m) [artist, t] = [m[1], m[2]];
+    else artist = ch.replace(/\s*(?:VEVO|Official|Music)$/i, '') || ch;
+  }
+  return { title: t.replace(/^["“]|["”]$/g, '').trim(), artist: artist.trim() };
+}
+
+/** Suggested details for a YouTube link (via oEmbed — no key needed). */
+export async function youtubeDetails(value) {
+  const id = videoId(value);
+  if (!id) throw new HttpError(400, 'That doesn’t look like a YouTube link');
+  const url = `https://www.youtube.com/oembed?format=json&url=${encodeURIComponent(watchUrl(id))}`;
+  let res;
+  try {
+    res = await fetch(url, { headers: HEADERS, signal: AbortSignal.timeout(10_000) });
+  } catch {
+    throw new HttpError(502, 'Couldn’t reach YouTube');
+  }
+  if ([400, 401, 403, 404].includes(res.status)) throw new HttpError(404, 'Couldn’t find that video. It may be private or removed.');
+  if (!res.ok) throw new HttpError(502, `YouTube returned ${res.status}`);
+  const data = await res.json();
+  return { id, youtube: watchUrl(id), album: '', duration: '', ...splitVideoTitle(data.title, data.author_name) };
+}

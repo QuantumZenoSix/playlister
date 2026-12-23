@@ -1,0 +1,54 @@
+/** Transient UI state: open dialogs, the context menu, the mobile sidebar. */
+export const ui = $state({
+  track: null, // TrackDialog: { mode: 'edit', track } | { mode: 'new', draft, playlistId, note }
+  settings: false,
+  startOver: false,
+  autoLink: null, // { trackIds, title }
+  batch: null, // BatchAddDialog: { title, playlistId, items?, paths?, origin }
+  picker: null, // { mode, scope, show, start, selected, title, subtitle, track, resolve }
+  prompt: null, // { title, message, value, placeholder, confirm, danger, resolve }
+  menu: null, // { anchor: HTMLElement | { x, y }, items, search? }
+  sidebarOpen: false,
+});
+
+/** Opens the prompt dialog. Resolves to the entered text (if `value` is given), `true`, or `null` if cancelled. */
+export function ask(options) {
+  return new Promise((resolve) => {
+    ui.prompt?.resolve(null);
+    ui.prompt = { ...options, resolve };
+  });
+}
+
+/**
+ * Opens the file/folder picker. Resolves to the chosen path, or null if cancelled.
+ *
+ * - mode "file" | "dir"
+ * - scope "music": browse inside the music folder; paths are relative to it
+ *   scope "fs": browse anywhere; paths are absolute
+ * - show "audio" | "json" | "dirs": which files to list
+ */
+export function pickPath(options) {
+  return new Promise((resolve) => {
+    ui.picker?.resolve(null);
+    ui.picker = { ...options, resolve };
+  });
+}
+
+/** Opens a menu at an element (toggles if it's already open there) or at a point (right-click). */
+export function openMenu(anchor, items, { search = false } = {}) {
+  ui.menu = anchor instanceof Element && ui.menu?.anchor === anchor ? null : { anchor, items, search };
+}
+
+/** Right-click helper: opens `items()` at the pointer. */
+export function contextMenu(e, items) {
+  e.preventDefault();
+  e.stopPropagation();
+  ui.menu = { anchor: { x: e.clientX, y: e.clientY }, items: typeof items === 'function' ? items() : items };
+}
+
+export function closeMenu() {
+  if (ui.menu) ui.menu = null;
+}
+
+export const anyDialogOpen = () =>
+  Boolean(ui.track || ui.settings || ui.startOver || ui.autoLink || ui.batch || ui.picker || ui.prompt);

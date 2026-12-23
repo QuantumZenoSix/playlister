@@ -1,0 +1,212 @@
+import { api } from './api.js';
+import { hue } from './util.js';
+
+export function parseRoute(hash = location.hash) {
+  const h = hash.replace(/^#\/?/, '');
+  if (h.startsWith('p/')) {
+    try {
+      const id = decodeURIComponent(h.slice(2));
+      if (id) return { kind: 'playlist', id };
+    } catch {}
+  }
+  return { kind: 'all' };
+}
+
+const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
+const enc = encodeURIComponent;
+
+function sortRows(rows, { key, dir }) {
+  const sign = dir === 'asc' ? 1 : -1;
+  const get = (r) => String(r.t[key] ?? '').trim();
+  return [...rows].sort((a, b) => {
+    const va = get(a);
+    const vb = get(b);
+    if (!va !== !vb) return va ? -1 : 1; // blanks always sink to the bottom
+    return collator.compare(va, vb) * sign || a.pos - b.pos;
+  });
+}
+
+const EMPTY_INFO = { initialized: true, musicDir: '', musicDirFound: true, dataDir: '', library: null };
+
+/**
+ * Sidebar tree from flat folders + playlists. Nodes: { kind, id, name, parentId, children?, count }.
+ * Folders that can't be reached from the top (a cycle from hand edits) are shown at the top.
+ */
+function buildTree(folders, lists) {
+  const kids = new Map();
+  const add = (parent, node) => {
+    if (!kids.has(parent)) kids.set(parent, []);
+    kids.get(parent).push(node);
+  };
+  for (const f of folders) add(f.parentId || '', { kind: 'folder', id: f.id, name: f.name, parentId: f.parentId || '', position: f.position });
+  for (const l of lists) add(l.folderId || '', { kind: 'playlist', id: l.id, name: l.name, parentId: l.folderId || '', position: l.position, count: l.ids.length });
+  const seen = new Set();
+  const build = (parent) =>
+    (kids.get(parent) ?? [])
+      .sort((a, b) => a.position - b.position || collator.compare(a.name, b.name))
+      .filter((n) => !seen.has(n.id) && seen.add(n.id))
+      .map((n) => (n.kind === 'folder' ? { ...n, children: build(n.id) } : n));
+  const roots = build('');
+  for (const f of folders) if (!seen.has(f.id)) roots.push({ kind: 'folder', id: f.id, name: f.name, parentId: '', children: build(f.id) });
+  const count = (n) => (n.kind === 'folder' ? (n.count = n.children.reduce((s, c) => s + (c.kind === 'folder' ? count(c) : 1), 0)) : 1);
+  roots.forEach(count);
+  return roots;
+}
+
+class Store {
+  // Data from the server (replaced wholesale on refresh, never mutated)
+  tracks = $state.raw([]);
+  lists = $state.raw([]); // [{ id, name, description, folderId, position, ids }] — ids in playlist order, may repeat
+  folders = $state.raw([]); // [{ id, name, parentId, position }]
+  sources = $state.raw([]);
+  info = $state.raw(EMPTY_INFO);
+  loaded = $state(false);
+  error = $state('');
+  lastRefresh = 0;
+  #lastBody = '';
+
+  // View state
+  view = $state(parseRoute());
+  query = $state('');
+  sort = $state(null); // { key, dir }
+  filters = $state({}); // { [source]: 'has' | 'missing' }
+
+  byId = $derived(new Map(this.tracks.map((t) => [t.id, t])));
+  listById = $derived(new Map(this.lists.map((l) => [l.id, l])));
+
+  folderById = $derived(new Map(this.folders.map((f) => [f.id, f])));
+  tree = $derived(buildTree(this.folders, this.lists));
+  /** Every playlist in sidebar order, with its folder path. */
+  playlists = $derived.by(() => {
+    const out = [];
+    const walk = (nodes, path) => {
+      for (const n of nodes) {
+        if (n.kind === 'folder') walk(n.children, [...path, n.name]);
+        else out.push({ id: n.id, name: n.name, count: n.count, path: path.join(' / ') });
+      }
+    };
+    walk(this.tree, []);
+    return out;
+  });
+
+  currentList = $derived(this.view.kind === 'playlist' ? (this.listById.get(this.view.id) ?? null) : null);
+
+  baseTracks = $derived.by(() => {
+    if (this.view.kind !== 'playlist') return this.tracks;
+    return (this.currentList?.ids ?? []).map((id) => this.byId.get(id)).filter(Boolean);
+  });
+
+  /** Rows for the current view after search, source filters and sorting. `pos` is the position in the playlist. */
+  visible = $derived.by(() => {
+    let rows = this.baseTracks.map((t, i) => ({ t, pos: i + 1 }));
+    const terms = this.query.trim().toLowerCase().split(/\s+/).filter(Boolean);
+    if (terms.length) rows = rows.filter(({ t }) => terms.every((w) => t.hay.includes(w)));
+    for (const [source, mode] of Object.entries(this.filters)) {
+      rows = rows.filter(({ t }) => Boolean(t[source]) === (mode === 'has'));
+    }
+    return this.sort ? sortRows(rows, this.sort) : rows;
+  });
+
+  viewTitle = $derived(this.view.kind === 'playlist' ? (this.currentList?.name ?? 'Playlist') : 'All tracks');
+  viewHue = $derived(this.view.kind === 'playlist' ? hue(this.currentList?.name ?? '') : 258);
+  hasFilters = $derived(this.query.trim() !== '' || Object.keys(this.filters).length > 0);
+  /** Drag-and-drop reordering only makes sense on an unsorted, unfiltered playlist. */
+  canReorder = $derived(this.view.kind === 'playlist' && !this.sort && !this.hasFilters);
+  /** Editable link columns (YouTube, …). */
+  linkSources = $derived(this.sources.filter((s) => s !== 'spotify' && s !== 'local'));
+
+  playlistName = (id) => this.listById.get(id)?.name ?? '';
+
+  async refresh() {
+    try {
+      const body = await api('/library', { text: true });
+      if (body !== this.#lastBody) {
+        const data = JSON.parse(body);
+        const names = new Map(data.playlists.map((p) => [p.id, p.name]));
+        for (const t of data.tracks) {
+          t.hay = [t.title, t.artist, t.album, ...t.playlists.map((id) => names.get(id))].join(' ').toLowerCase();
+        }
+        this.tracks = data.tracks;
+        this.lists = data.playlists;
+        this.folders = data.folders ?? [];
+        this.sources = data.sources;
+        this.info = data.info;
+        this.#lastBody = body;
+      }
+      this.error = '';
+    } catch (err) {
+      this.error = err.message;
+    }
+    this.loaded = true;
+    this.lastRefresh = Date.now();
+  }
+
+  setRoute() {
+    this.view = parseRoute();
+    this.sort = null;
+    this.filters = {};
+  }
+
+  cycleSort(key) {
+    const s = this.sort;
+    this.sort = s?.key !== key ? { key, dir: 'asc' } : s.dir === 'asc' ? { key, dir: 'desc' } : null;
+  }
+
+  /** all → only tracks that have it → only tracks missing it → all */
+  cycleFilter(source) {
+    const next = { ...this.filters };
+    if (!next[source]) next[source] = 'has';
+    else if (next[source] === 'has') next[source] = 'missing';
+    else delete next[source];
+    this.filters = next;
+  }
+
+  clearFilters() {
+    this.query = '';
+    this.filters = {};
+  }
+
+  // ── Writes (each one re-syncs from the server afterwards) ──────────────
+  async #write(path, method, body, opts) {
+    try {
+      return await api(path, { method, body, ...opts });
+    } finally {
+      await this.refresh();
+    }
+  }
+
+  setup = (body) => this.#write('/setup', 'POST', body);
+  restore = (file) => this.#write('/backup/restore', 'POST', file, { raw: true });
+  saveSettings = (body) => this.#write('/settings', 'PUT', body);
+
+  createTrack = (fields) => this.#write('/tracks', 'POST', fields);
+  createTracks = (body) => this.#write('/tracks/batch', 'POST', body);
+  updateTrack = (id, fields) => this.#write(`/tracks/${enc(id)}`, 'PATCH', fields);
+  deleteTracks = (ids) => this.#write('/tracks/delete', 'POST', { ids });
+
+  createPlaylist = (fields) => this.#write('/playlists', 'POST', fields);
+  updatePlaylist = (id, fields) => this.#write(`/playlists/${enc(id)}`, 'PATCH', fields);
+  deletePlaylists = (ids) => this.#write('/playlists/delete', 'POST', { ids });
+  duplicatePlaylist = (id) => this.#write(`/playlists/${enc(id)}/duplicate`, 'POST');
+  addToPlaylist = (id, trackIds) => this.#write(`/playlists/${enc(id)}/add`, 'POST', { trackIds });
+
+  /**
+   * Replaces a playlist's track order (reorder / remove / undo). The list updates right away;
+   * `from` makes the server refuse if the playlist changed in the meantime.
+   */
+  setEntries(id, trackIds, from = this.listById.get(id)?.ids) {
+    this.lists = this.lists.map((l) => (l.id === id ? { ...l, ids: [...trackIds] } : l));
+    return this.#write(`/playlists/${enc(id)}/tracks`, 'PUT', { trackIds, from });
+  }
+
+  createFolder = (fields) => this.#write('/folders', 'POST', fields);
+  renameFolder = (id, name) => this.#write(`/folders/${enc(id)}`, 'PATCH', { name });
+  deleteFolder = (id) => this.#write(`/folders/${enc(id)}`, 'DELETE');
+  /** items: [{ kind, id }], parentId ('' = top level), index (omit = end) */
+  moveItems = (items, parentId, index) => this.#write('/tree/move', 'POST', { items, parentId, index });
+  sortFolder = (parentId) => this.#write('/tree/sort', 'POST', { parentId });
+
+  autoLinkApply = (links) => this.#write('/auto-link/apply', 'POST', { links });
+}
+
+export const store = new Store();

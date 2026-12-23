@@ -1,0 +1,687 @@
+<script>
+  import { onMount } from 'svelte';
+  import { SvelteSet } from 'svelte/reactivity';
+  import Icon from './Icon.svelte';
+  import Cover from './Cover.svelte';
+  import { store } from '../lib/store.svelte.js';
+  import { drag, startDrag, endDrag, isExternalDrag } from '../lib/dnd.svelte.js';
+  import {
+    addTracks,
+    handleExternalDrop,
+    moveItems,
+    openFolderMenu,
+    openPlaylistMenu,
+    openSettings,
+    openSidebarMenu,
+    openSidebarSelectionMenu,
+    promptNewFolder,
+    promptNewPlaylist,
+  } from '../lib/actions.js';
+  import { fmtCount, playlistHref } from '../lib/util.js';
+
+  const view = $derived(store.view);
+
+  // ── Resizing: drag the right edge (remembered per browser); double-click resets ──
+  const MIN = 200;
+  const MAX = 420;
+  const DEFAULT = 264;
+  const KEY = 'playlister:sidebar-width';
+  let aside = $state();
+  let resizing = $state(false);
+
+  const clamp = (w) => Math.round(Math.min(MAX, Math.max(MIN, w)));
+  const apply = (w) => document.documentElement.style.setProperty('--sidebar-w', `${w}px`);
+  function remember(key, value) {
+    try {
+      localStorage.setItem(key, typeof value === 'string' ? value : JSON.stringify(value));
+    } catch {}
+  }
+  function recall(key) {
+    try {
+      return localStorage.getItem(key);
+    } catch {
+      return null;
+    }
+  }
+
+  onMount(() => {
+    const w = Number(recall(KEY));
+    if (w) apply(clamp(w));
+  });
+
+  function onResizeStart(e) {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    const handle = e.currentTarget;
+    handle.setPointerCapture(e.pointerId);
+    const startX = e.clientX;
+    const startW = aside.getBoundingClientRect().width;
+    let width = startW;
+    resizing = true;
+    const move = (ev) => apply((width = clamp(startW + ev.clientX - startX)));
+    const end = () => {
+      resizing = false;
+      remember(KEY, String(width));
+      handle.removeEventListener('pointermove', move);
+      handle.removeEventListener('pointerup', end);
+      handle.removeEventListener('pointercancel', end);
+    };
+    handle.addEventListener('pointermove', move);
+    handle.addEventListener('pointerup', end);
+    handle.addEventListener('pointercancel', end);
+  }
+
+  function onResizeKey(e) {
+    if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+    e.preventDefault();
+    const w = clamp(aside.getBoundingClientRect().width + (e.key === 'ArrowRight' ? 16 : -16));
+    apply(w);
+    remember(KEY, String(w));
+  }
+
+  function resetWidth() {
+    apply(DEFAULT);
+    remember(KEY, String(DEFAULT));
+  }
+
+  // ── The tree, flattened into visible rows ──────────────────────────────
+  const COLLAPSED_KEY = 'playlister:collapsed-folders';
+  const collapsed = new SvelteSet(
+    (() => {
+      try {
+        const saved = JSON.parse(recall(COLLAPSED_KEY) ?? '[]');
+        return Array.isArray(saved) ? saved : [];
+      } catch {
+        return [];
+      }
+    })(),
+  );
+
+  function toggleFolder(id) {
+    if (collapsed.has(id)) collapsed.delete(id);
+    else collapsed.add(id);
+    remember(COLLAPSED_KEY, [...collapsed]);
+  }
+
+  const rows = $derived.by(() => {
+    const out = [];
+    const walk = (nodes, depth) =>
+      nodes.forEach((n, index) => {
+        out.push({ ...n, depth, index, key: `${n.kind}:${n.id}` });
+        if (n.kind === 'folder' && !collapsed.has(n.id)) walk(n.children, depth + 1);
+      });
+    walk(store.tree, 0);
+    return out;
+  });
+
+  // ── Selecting several playlists/folders (to move or delete them together) ──
+  const picked = new SvelteSet();
+  let anchor = null;
+  const pickedItems = () => rows.filter((r) => picked.has(r.key)).map((r) => ({ kind: r.kind, id: r.id }));
+
+  function onItemClick(e, row) {
+    if (e.metaKey || e.ctrlKey) {
+      e.preventDefault();
+      if (picked.size === 0 && view.kind === 'playlist') picked.add(`playlist:${view.id}`);
+      if (picked.has(row.key)) picked.delete(row.key);
+      else picked.add(row.key);
+      anchor = row.key;
+      return;
+    }
+    if (e.shiftKey && anchor) {
+      e.preventDefault();
+      const keys = rows.map((r) => r.key);
+      const [i, j] = [keys.indexOf(anchor), keys.indexOf(row.key)].sort((a, b) => a - b);
+      if (i >= 0) for (const k of keys.slice(i, j + 1)) picked.add(k);
+      return;
+    }
+    picked.clear();
+    anchor = row.key;
+    if (row.kind === 'folder') toggleFolder(row.id);
+  }
+
+  function onItemContext(e, row) {
+    if (picked.size > 1 && picked.has(row.key)) return openSidebarSelectionMenu(e, pickedItems());
+    picked.clear();
+    if (row.kind === 'folder') openFolderMenu(e, row.id);
+    else openPlaylistMenu(e, row.id);
+  }
+
+  function onFolderKey(e, row) {
+    if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault();
+      toggleFolder(row.id);
+    }
+  }
+
+  // ── Drag and drop ──────────────────────────────────────────────────────
+  let target = $state(null); // { key, mode: 'before' | 'after' | 'into' }
+  let expandTimer;
+
+  /** Is `row` one of the dragged items, or inside a dragged folder? */
+  function insideDragged(row, items) {
+    const moving = new Set(items.filter((i) => i.kind === 'folder').map((i) => i.id));
+    if (items.some((i) => i.kind === row.kind && i.id === row.id)) return true;
+    for (let p = row.parentId; p; p = store.folderById.get(p)?.parentId) if (moving.has(p)) return true;
+    return row.kind === 'folder' && moving.has(row.id);
+  }
+
+  function onItemDragStart(e, row) {
+    const items = picked.has(row.key) && picked.size > 1 ? pickedItems() : [{ kind: row.kind, id: row.id }];
+    startDrag(e, { kind: 'tree', items }, items.length > 1 ? `${items.length} items` : row.name);
+  }
+
+  function dropModeFor(e, row) {
+    const d = drag.item;
+    if (d?.kind === 'tracks') return row.kind === 'playlist' && row.id !== d.playlistId ? 'into' : null;
+    if (d?.kind === 'tree') {
+      if (insideDragged(row, d.items)) return null;
+      const r = e.currentTarget.getBoundingClientRect();
+      const y = (e.clientY - r.top) / r.height;
+      if (row.kind === 'playlist') return y < 0.5 ? 'before' : 'after';
+      if (y < 0.25) return 'before';
+      if (y > 0.75 && (collapsed.has(row.id) || !row.children.length)) return 'after';
+      return 'into';
+    }
+    if (isExternalDrag(e) && row.kind === 'playlist') return 'into';
+    return null;
+  }
+
+  function onItemDragOver(e, row) {
+    const mode = dropModeFor(e, row);
+    if (!mode) return;
+    e.preventDefault();
+    e.stopPropagation();
+    e.dataTransfer.dropEffect = drag.item?.kind === 'tree' ? 'move' : 'copy';
+    if (target?.key !== row.key || target.mode !== mode) {
+      target = { key: row.key, mode };
+      clearTimeout(expandTimer);
+      // Hovering over a closed folder opens it so you can drop deeper.
+      if (row.kind === 'folder' && mode === 'into' && collapsed.has(row.id)) expandTimer = setTimeout(() => toggleFolder(row.id), 650);
+    }
+  }
+
+  function onItemDragLeave(e, row) {
+    if (target?.key === row.key && !e.currentTarget.contains(e.relatedTarget)) {
+      target = null;
+      clearTimeout(expandTimer);
+    }
+  }
+
+  async function onItemDrop(e, row) {
+    const t = target;
+    const d = drag.item;
+    target = null;
+    clearTimeout(expandTimer);
+    if (!t) return;
+    e.preventDefault();
+    e.stopPropagation();
+    endDrag();
+    if (d?.kind === 'tracks') return addTracks(row.id, d.trackIds);
+    if (d?.kind === 'tree') {
+      picked.clear();
+      if (t.mode === 'into') {
+        collapsed.delete(row.id);
+        return moveItems(d.items, row.id);
+      }
+      return moveItems(d.items, row.parentId, row.index + (t.mode === 'after' ? 1 : 0));
+    }
+    return handleExternalDrop(e.dataTransfer, row.id);
+  }
+
+  // The empty space under the list: top level for playlists/folders, "new playlist" for tracks.
+  const endLabel = $derived(
+    drag.item?.kind === 'tracks'
+      ? `Drop to make a new playlist with ${drag.item.trackIds.length === 1 ? 'this track' : `these ${drag.item.trackIds.length} tracks`}`
+      : drag.item?.kind === 'tree'
+        ? 'Drop here to move to the top level'
+        : '',
+  );
+
+  function onEndDragOver(e) {
+    if (!drag.item) return;
+    e.preventDefault();
+    target = { key: 'end', mode: 'into' };
+  }
+
+  async function onEndDrop(e) {
+    const d = drag.item;
+    target = null;
+    if (!d) return;
+    e.preventDefault();
+    endDrag();
+    if (d.kind === 'tracks') return promptNewPlaylist({ trackIds: d.trackIds });
+    picked.clear();
+    return moveItems(d.items, '');
+  }
+
+  function onAllDragOver(e) {
+    if (!isExternalDrag(e)) return;
+    e.preventDefault();
+    target = { key: 'all', mode: 'into' };
+  }
+
+  function onAllDrop(e) {
+    target = null;
+    if (!isExternalDrag(e)) return;
+    e.preventDefault();
+    handleExternalDrop(e.dataTransfer, null);
+  }
+
+  function ondragend() {
+    target = null;
+    clearTimeout(expandTimer);
+  }
+
+  const markOf = (key) => (target?.key === key ? `drop-${target.mode}` : '');
+</script>
+
+<svelte:window {ondragend} />
+
+<aside class={['sidebar', { resizing }]} bind:this={aside}>
+  <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
+  <div
+    class="resizer"
+    role="separator"
+    aria-orientation="vertical"
+    aria-label="Resize sidebar"
+    title="Drag to resize · double-click to reset"
+    tabindex="0"
+    onpointerdown={onResizeStart}
+    onkeydown={onResizeKey}
+    ondblclick={resetWidth}
+  ></div>
+
+  <a class="brand" href="#/">
+    <span class="logo"><Icon name="wave" /></span>
+    Playlister
+  </a>
+
+  <!-- svelte-ignore a11y_no_static_element_interactions -->
+  <nav oncontextmenu={(e) => !e.target.closest('.item') && openSidebarMenu(e)}>
+    <a
+      class={['item', 'top', markOf('all'), { active: view.kind === 'all' }]}
+      href="#/"
+      ondragover={onAllDragOver}
+      ondragleave={() => target?.key === 'all' && (target = null)}
+      ondrop={onAllDrop}
+    >
+      <span class="ico"><Icon name="library" /></span>
+      <span class="label">All tracks</span>
+      <span class="count">{store.tracks.length ? fmtCount(store.tracks.length) : ''}</span>
+    </a>
+
+    <div class="heading">
+      <span>Playlists</span>
+      <span class="tools">
+        <button class="icon-btn xs" title="New folder" aria-label="New folder" onclick={() => promptNewFolder()}>
+          <Icon name="folder-plus" />
+        </button>
+        <button class="icon-btn xs" title="New playlist" aria-label="New playlist" onclick={() => promptNewPlaylist()}>
+          <Icon name="plus" />
+        </button>
+      </span>
+    </div>
+
+    <div class="tree" role="tree" aria-multiselectable="true">
+      {#each rows as row (row.key)}
+        {#if row.kind === 'folder'}
+          <!-- svelte-ignore a11y_click_events_have_key_events -->
+          <div
+            class={['item', 'folder', markOf(row.key), { picked: picked.has(row.key) }]}
+            style:--depth={row.depth}
+            role="treeitem"
+            aria-expanded={!collapsed.has(row.id)}
+            aria-selected={picked.has(row.key)}
+            tabindex="0"
+            draggable="true"
+            title={row.name}
+            onclick={(e) => onItemClick(e, row)}
+            onkeydown={(e) => onFolderKey(e, row)}
+            oncontextmenu={(e) => onItemContext(e, row)}
+            ondragstart={(e) => onItemDragStart(e, row)}
+            ondragover={(e) => onItemDragOver(e, row)}
+            ondragleave={(e) => onItemDragLeave(e, row)}
+            ondrop={(e) => onItemDrop(e, row)}
+          >
+            <span class={['chev', { open: !collapsed.has(row.id) }]}><Icon name="chevron" /></span>
+            <span class="ico folder-ico"><Icon name={collapsed.has(row.id) ? 'folder' : 'folder-open'} /></span>
+            <span class="label">{row.name}</span>
+            <span class="count">{row.count || ''}</span>
+          </div>
+        {:else}
+          <a
+            class={['item', markOf(row.key), { active: view.kind === 'playlist' && view.id === row.id, picked: picked.has(row.key) }]}
+            style:--depth={row.depth}
+            href={playlistHref(row.id)}
+            role="treeitem"
+            aria-selected={picked.has(row.key)}
+            draggable="true"
+            title={row.name}
+            onclick={(e) => onItemClick(e, row)}
+            oncontextmenu={(e) => onItemContext(e, row)}
+            ondragstart={(e) => onItemDragStart(e, row)}
+            ondragover={(e) => onItemDragOver(e, row)}
+            ondragleave={(e) => onItemDragLeave(e, row)}
+            ondrop={(e) => onItemDrop(e, row)}
+          >
+            <span class="spacer-chev"></span>
+            <Cover name={row.name} size="xs" />
+            <span class="label">{row.name}</span>
+            <span class="count">{row.count || ''}</span>
+          </a>
+        {/if}
+      {:else}
+        <p class="none">
+          {#if store.loaded}No playlists yet. <button class="new" onclick={() => promptNewPlaylist()}>Create one</button>{:else}Loading…{/if}
+        </p>
+      {/each}
+    </div>
+
+    <!-- svelte-ignore a11y_no_static_element_interactions -->
+    <div
+      class={['end', markOf('end'), { active: Boolean(endLabel) }]}
+      ondragover={onEndDragOver}
+      ondragleave={() => target?.key === 'end' && (target = null)}
+      ondrop={onEndDrop}
+    >
+      {#if endLabel}<span>{endLabel}</span>{/if}
+    </div>
+  </nav>
+
+  <button class="footer" onclick={openSettings} title="Settings">
+    <span class="line" title="Library data folder: {store.info.dataPath}">
+      <Icon name="library" /><span class="path">{store.info.dataDir ? `${store.info.dataDir}/` : '…'}</span>
+    </span>
+    <span class="line" title="Music folder: {store.info.musicDir}">
+      <Icon name="folder" /><span class="path">{store.info.musicDir || '…'}</span>
+    </span>
+    <span class="gear"><Icon name="settings" /></span>
+  </button>
+</aside>
+
+<style>
+  .sidebar {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    border-right: 1px solid var(--border);
+    background: var(--bg-2);
+  }
+
+  .resizer {
+    position: absolute;
+    top: 0;
+    right: -4px;
+    bottom: 0;
+    z-index: 6;
+    width: 8px;
+    cursor: col-resize;
+    touch-action: none;
+  }
+  .resizer::after {
+    content: '';
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: 3px;
+    width: 2px;
+    background: var(--accent);
+    opacity: 0;
+    transition: opacity 0.15s;
+  }
+  .resizer:hover::after,
+  .resizer:focus-visible::after,
+  .resizing .resizer::after {
+    opacity: 0.7;
+  }
+  .resizer:focus-visible {
+    outline: none;
+  }
+  .resizing {
+    user-select: none;
+  }
+
+  .brand {
+    display: flex;
+    align-items: center;
+    gap: 11px;
+    padding: 22px 22px 18px;
+    font-size: 16.5px;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+  }
+  .logo {
+    display: grid;
+    place-items: center;
+    width: 32px;
+    height: 32px;
+    border-radius: 10px;
+    background: linear-gradient(135deg, #8b7bff, #5a8dff 60%, #3ec5ff);
+    color: #fff;
+    font-size: 17px;
+    box-shadow:
+      0 8px 24px -8px rgb(139 123 255 / 0.7),
+      inset 0 1px 0 rgb(255 255 255 / 0.25);
+  }
+
+  nav {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-height: 0;
+    overflow-y: auto;
+    padding: 4px 12px 8px;
+  }
+  .item {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-height: 40px;
+    padding: 4px 10px 4px calc(4px + var(--depth, 0) * 16px);
+    border-radius: 10px;
+    color: var(--text-2);
+    font-weight: 500;
+    cursor: pointer;
+    user-select: none;
+    transition:
+      background 0.15s,
+      color 0.15s;
+  }
+  .item.top {
+    padding-left: 6px;
+  }
+  .item + .item {
+    margin-top: 1px;
+  }
+  .item:hover {
+    background: var(--hover);
+    color: var(--text);
+  }
+  .item.active {
+    background: var(--active);
+    color: var(--text);
+  }
+  .item.picked {
+    background: rgb(139 123 255 / 0.16);
+    color: var(--text);
+  }
+  .item:focus-visible {
+    outline-offset: -2px;
+  }
+  .item.drop-into {
+    background: rgb(139 123 255 / 0.18);
+    box-shadow: inset 0 0 0 2px var(--accent);
+    color: var(--text);
+  }
+  .item.drop-before::before,
+  .item.drop-after::after {
+    content: '';
+    position: absolute;
+    right: 6px;
+    left: calc(6px + var(--depth, 0) * 16px);
+    height: 2px;
+    border-radius: 2px;
+    background: var(--accent);
+  }
+  .item.drop-before::before {
+    top: -1px;
+  }
+  .item.drop-after::after {
+    bottom: -1px;
+  }
+  .ico {
+    display: grid;
+    place-items: center;
+    width: 32px;
+    height: 32px;
+    border-radius: 8px;
+    background: var(--panel-2);
+    font-size: 16px;
+  }
+  .folder-ico {
+    width: 30px;
+    background: none;
+    color: var(--warn);
+    font-size: 17px;
+  }
+  .item.active .ico {
+    color: var(--accent-2);
+  }
+  .chev,
+  .spacer-chev {
+    flex: none;
+    width: 12px;
+  }
+  .chev {
+    display: grid;
+    place-items: center;
+    color: var(--text-3);
+    font-size: 12px;
+    transition: transform 0.15s;
+  }
+  .chev.open {
+    transform: rotate(90deg);
+  }
+  .label {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .count {
+    color: var(--text-3);
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .heading {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin: 22px 0 6px;
+    padding: 0 2px 0 10px;
+    color: var(--text-3);
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.09em;
+    text-transform: uppercase;
+  }
+  .tools {
+    display: flex;
+    gap: 2px;
+  }
+  .none {
+    margin: 0;
+    padding: 6px 10px;
+    color: var(--text-3);
+    font-size: 13px;
+  }
+  .new {
+    color: var(--accent-2);
+  }
+  .end {
+    flex: 1;
+    min-height: 48px;
+    margin-top: 6px;
+    border-radius: 10px;
+  }
+  .end.active {
+    display: grid;
+    place-items: center;
+    padding: 10px;
+    border: 1px dashed var(--border-2);
+    color: var(--text-3);
+    font-size: 12.5px;
+    text-align: center;
+  }
+  .end.drop-into {
+    border-color: var(--accent);
+    background: rgb(139 123 255 / 0.1);
+    color: var(--text);
+  }
+
+  .footer {
+    position: relative;
+    display: grid;
+    gap: 6px;
+    padding: 14px 48px 18px 20px;
+    border-top: 1px solid var(--border);
+    color: var(--text-3);
+    font-size: 12px;
+    text-align: left;
+    transition:
+      background 0.15s,
+      color 0.15s;
+  }
+  .footer:hover {
+    background: var(--hover);
+    color: var(--text-2);
+  }
+  .line {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+  }
+  .path {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-family: ui-monospace, 'JetBrains Mono', 'SF Mono', Menlo, monospace;
+    font-size: 11.5px;
+  }
+  .gear {
+    position: absolute;
+    top: 50%;
+    right: 18px;
+    font-size: 16px;
+    transform: translateY(-50%);
+    transition: transform 0.3s;
+  }
+  .footer:hover .gear {
+    color: var(--text);
+    transform: translateY(-50%) rotate(60deg);
+  }
+
+  @media (max-width: 760px) {
+    .resizer {
+      display: none;
+    }
+    .sidebar {
+      position: fixed;
+      inset: 0 auto 0 0;
+      z-index: 40;
+      width: min(300px, 86vw);
+      transform: translateX(-100%);
+      transition: transform 0.28s cubic-bezier(0.2, 0.8, 0.2, 1);
+    }
+    :global(.sidebar-open) .sidebar {
+      transform: none;
+      box-shadow: 0 0 80px rgb(0 0 0 / 0.6);
+    }
+  }
+</style>

@@ -1,0 +1,85 @@
+<script>
+  import { fly } from 'svelte/transition';
+  import Icon from './Icon.svelte';
+  import { store } from '../lib/store.svelte.js';
+  import { selection } from '../lib/selection.svelte.js';
+  import { openAddToPlaylistMenu, openTrackMenu, removeAt } from '../lib/actions.js';
+  import { fmtCount } from '../lib/util.js';
+
+  const rows = $derived(selection.rows(store.visible));
+  const here = $derived(store.currentList?.id ?? null);
+  const mod = navigator.platform.startsWith('Mac') ? '⌘' : 'Ctrl';
+</script>
+
+{#if rows.length}
+  <div class="bar" role="toolbar" aria-label="Selected tracks" transition:fly={{ y: 20, duration: 180 }}>
+    <span class="count"><b>{fmtCount(rows.length)}</b> selected</span>
+    <button class="btn ghost sm" onclick={(e) => openAddToPlaylistMenu(e.currentTarget, rows)}>
+      <Icon name="list-plus" />Add to playlist
+    </button>
+    {#if here}
+      <button class="btn ghost sm" title="Remove from this playlist (Delete)" onclick={() => removeAt(here, rows.map((r) => r.pos - 1))}>
+        <Icon name="x" />Remove
+      </button>
+    {/if}
+    <button class="btn ghost sm" onclick={(e) => openTrackMenu(e.currentTarget, rows)}><Icon name="more" />More</button>
+    <span class="hint">{mod}+A all · Esc clear</span>
+    <button class="icon-btn sm" aria-label="Clear selection" title="Clear selection (Esc)" onclick={() => selection.clear()}>
+      <Icon name="x" />
+    </button>
+  </div>
+{/if}
+
+<style>
+  .bar {
+    position: fixed;
+    left: calc(50% + var(--sidebar-w) / 2);
+    bottom: 20px;
+    z-index: 45;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 8px 8px 16px;
+    border-radius: 999px;
+    border: 1px solid rgb(139 123 255 / 0.4);
+    background: #1b1830;
+    box-shadow: 0 20px 50px -12px rgb(0 0 0 / 0.8);
+    transform: translateX(-50%);
+    white-space: nowrap;
+    transition: bottom 0.3s;
+  }
+  :global(.has-player) ~ .bar {
+    bottom: calc(var(--player-h) + 14px);
+  }
+  .count {
+    margin-right: 6px;
+    color: var(--text-2);
+    font-size: 13px;
+  }
+  .count b {
+    color: var(--text);
+  }
+  .hint {
+    margin: 0 4px 0 6px;
+    color: var(--text-3);
+    font-size: 11.5px;
+  }
+  @media (max-width: 1100px) {
+    .hint {
+      display: none;
+    }
+  }
+  @media (max-width: 760px) {
+    :global(.sidebar-open) ~ .bar {
+      display: none;
+    }
+    .bar {
+      left: 50%;
+      max-width: calc(100vw - 16px);
+      padding-left: 12px;
+    }
+    .bar :global(.btn) {
+      padding: 0 10px;
+    }
+  }
+</style>

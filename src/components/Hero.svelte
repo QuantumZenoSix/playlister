@@ -1,0 +1,296 @@
+<script>
+  import Icon from './Icon.svelte';
+  import Cover from './Cover.svelte';
+  import { store } from '../lib/store.svelte.js';
+  import { player, isPlayable } from '../lib/player.svelte.js';
+  import { sourceMeta } from '../lib/sources.js';
+  import { fmtCount } from '../lib/util.js';
+  import { openAddMenu, openLibraryMenu, openPlaylistMenu } from '../lib/actions.js';
+
+  const view = $derived(store.view);
+  const base = $derived(store.baseTracks);
+  const brokenLocal = $derived(base.filter((t) => t.local && t.local_status !== 'ok').length);
+  const firstPlayable = $derived(store.visible.find((r) => isPlayable(r.t))?.t);
+  const playingHere = $derived(player.currentId !== null && store.visible.some((r) => r.t.id === player.currentId));
+  const stats = $derived(
+    store.sources.map((s) => ({
+      s,
+      meta: sourceMeta(s),
+      count: base.filter((t) => t[s]).length,
+      mode: store.filters[s],
+    })),
+  );
+
+  function playAll() {
+    if (playingHere) player.toggle();
+    else if (firstPlayable) player.play(firstPlayable);
+  }
+
+  function filterTitle(label, mode) {
+    if (!mode) return `Show only tracks on ${label}`;
+    if (mode === 'has') return `Show only tracks missing ${label}`;
+    return 'Clear this filter';
+  }
+</script>
+
+<!-- svelte-ignore a11y_no_static_element_interactions -->
+<section
+  class="hero"
+  style:--h={store.viewHue}
+  oncontextmenu={(e) => {
+    if (e.target.closest('button, a, input')) return;
+    if (store.currentList) openPlaylistMenu(e, store.currentList.id);
+    else if (view.kind === 'all') openLibraryMenu(e);
+  }}
+>
+  <div class="top">
+    {#if view.kind === 'playlist'}
+      <Cover name={store.viewTitle} size="lg" />
+    {:else}
+      <Cover size="lg" h={store.viewHue} icon="library" />
+    {/if}
+    <div class="info">
+      <div class="eyebrow">{view.kind === 'playlist' ? 'Playlist' : 'Library'}</div>
+      <h1>{store.viewTitle}</h1>
+      {#if store.currentList?.description}<p class="desc">{store.currentList.description}</p>{/if}
+      <div class="meta">
+        <span>{fmtCount(base.length)} {base.length === 1 ? 'track' : 'tracks'}</span>
+        {#if view.kind === 'all' && store.lists.length}
+          <span class="dot">•</span><span>{store.lists.length} playlists</span>
+        {/if}
+        {#if brokenLocal}
+          <span class="dot">•</span>
+          <span class="warn"><Icon name="alert" />{brokenLocal} local {brokenLocal === 1 ? 'file' : 'files'} not found</span>
+        {/if}
+      </div>
+    </div>
+  </div>
+
+  <div class="actionbar">
+    {#if firstPlayable || playingHere}
+      <button
+        class="play"
+        onclick={playAll}
+        title={playingHere && !player.paused ? 'Pause' : 'Play local files'}
+        aria-label={playingHere && !player.paused ? 'Pause' : 'Play local files'}
+      >
+        <Icon name={playingHere && !player.paused ? 'pause' : 'play'} />
+      </button>
+    {/if}
+
+    {#if base.length}
+      <div class="stats" role="group" aria-label="Filter by source">
+        {#each stats as { s, meta, count, mode } (s)}
+          <button
+            class={['stat', mode]}
+            style:--c={meta.color}
+            title={filterTitle(meta.label, mode)}
+            onclick={() => store.cycleFilter(s)}
+          >
+            <Icon name={meta.icon} />
+            <span>{mode === 'missing' ? `No ${meta.label}` : meta.label}</span>
+            <b>{fmtCount(mode === 'missing' ? base.length - count : count)}</b>
+          </button>
+        {/each}
+      </div>
+    {/if}
+
+    <span class="spacer"></span>
+
+    {#if view.kind === 'all' || store.currentList}
+      <button
+        class="btn ghost add"
+        onclick={(e) => openAddMenu(e.currentTarget, store.currentList?.id ?? null)}
+        title={store.currentList ? 'Add a track to this playlist' : 'Add a track to your library'}
+      >
+        <Icon name="plus" /><span>Add track</span><span class="caret"><Icon name="chevron-down" /></span>
+      </button>
+      <button
+        class="icon-btn"
+        title={store.currentList ? 'Playlist options' : 'Library options'}
+        aria-label={store.currentList ? 'Playlist options' : 'Library options'}
+        onclick={(e) => (store.currentList ? openPlaylistMenu(e.currentTarget, store.currentList.id) : openLibraryMenu(e.currentTarget))}
+      >
+        <Icon name="more" />
+      </button>
+    {/if}
+  </div>
+</section>
+
+<style>
+  .hero {
+    margin-top: calc(-1 * var(--topbar-h));
+    padding: calc(var(--topbar-h) + 28px) 32px 20px;
+    background:
+      radial-gradient(70% 120% at 0% 0%, hsl(var(--h) 75% 45% / 0.36), transparent 62%),
+      radial-gradient(50% 90% at 80% 0%, hsl(calc(var(--h) + 40) 75% 50% / 0.14), transparent 70%),
+      linear-gradient(180deg, hsl(var(--h) 40% 14% / 0.55), transparent);
+    transition: background 0.4s;
+  }
+  .top {
+    display: flex;
+    align-items: flex-end;
+    gap: 28px;
+  }
+  .info {
+    flex: 1;
+    min-width: 0;
+    padding-bottom: 4px;
+  }
+  .eyebrow {
+    color: rgb(255 255 255 / 0.72);
+    font-size: 12px;
+    font-weight: 600;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+  }
+  h1 {
+    margin: 8px 0 14px;
+    font-size: clamp(34px, 5.4vw, 76px);
+    font-weight: 800;
+    letter-spacing: -0.045em;
+    line-height: 1;
+    overflow-wrap: anywhere;
+  }
+  .desc {
+    max-width: 720px;
+    margin: -4px 0 12px;
+    color: var(--text-2);
+    font-size: 13.5px;
+    line-height: 1.5;
+  }
+  .spacer {
+    flex: 1;
+  }
+  .caret {
+    margin-left: -2px;
+    opacity: 0.6;
+  }
+  .caret :global(svg) {
+    font-size: 14px;
+  }
+  .meta {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 10px;
+    color: var(--text-2);
+    font-weight: 500;
+  }
+  .dot {
+    opacity: 0.5;
+  }
+  .warn {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    color: var(--warn);
+  }
+
+  .actionbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 14px 16px;
+    margin-top: 28px;
+  }
+  .play {
+    display: grid;
+    place-items: center;
+    width: 56px;
+    height: 56px;
+    border-radius: 50%;
+    background: var(--accent);
+    color: #0d0a22;
+    font-size: 22px;
+    box-shadow: 0 14px 34px -12px var(--accent);
+    transition:
+      transform 0.15s,
+      background 0.15s;
+  }
+  .play:hover {
+    transform: scale(1.06);
+    background: var(--accent-2);
+  }
+
+  .stats {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .stat {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    height: 32px;
+    padding: 0 13px 0 11px;
+    border-radius: 999px;
+    border: 1px solid var(--border-2);
+    background: rgb(255 255 255 / 0.04);
+    color: var(--text-2);
+    font-size: 12.5px;
+    font-weight: 500;
+    transition:
+      background 0.15s,
+      border-color 0.15s,
+      color 0.15s;
+  }
+  .stat :global(svg) {
+    color: var(--c);
+    font-size: 14px;
+  }
+  .stat b {
+    color: var(--text);
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+  }
+  .stat:hover {
+    background: rgb(255 255 255 / 0.08);
+    color: var(--text);
+  }
+  .stat.has {
+    border-color: color-mix(in srgb, var(--c) 50%, transparent);
+    background: color-mix(in srgb, var(--c) 15%, transparent);
+    color: var(--text);
+  }
+  .stat.missing {
+    border-style: dashed;
+    border-color: color-mix(in srgb, var(--c) 55%, transparent);
+    color: var(--text);
+  }
+  .stat.missing :global(svg) {
+    opacity: 0.5;
+  }
+
+  @media (max-width: 760px) {
+    .hero {
+      padding: calc(var(--topbar-h) + 12px) 16px 16px;
+    }
+    .top {
+      flex-direction: column;
+      align-items: flex-start;
+      gap: 18px;
+    }
+    .actionbar {
+      margin-top: 20px;
+    }
+    /* play … add ⋯ on one row, source filters underneath */
+    .stats {
+      order: 3;
+      flex-basis: 100%;
+    }
+    .add span,
+    .add .caret {
+      display: none;
+    }
+    .add {
+      width: 38px;
+      padding: 0;
+    }
+    .play {
+      width: 50px;
+      height: 50px;
+      font-size: 19px;
+    }
+  }
+</style>
