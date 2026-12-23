@@ -57,8 +57,18 @@ function markPlayed(id) {
   } catch {}
 }
 
-/** The order sources are tried in: Spotify last when it only plays previews here. */
-export const playOrder = () => (spotifyPlayback.previews ? ['youtube', 'bandcamp', 'local', 'spotify'] : PLAY_ORDER);
+// ── YouTube not starting videos (this session) ───────────────────────────
+// When YouTube's player won't start videos here (its "confirm you're not a bot" check, on a VPN),
+// a video that didn't start goes to the end of its track's sources for this session, and after
+// two in a row YouTube goes to the end for every track, until a YouTube video plays again.
+export const youtubeTrouble = $state({ stalled: 0, on: false });
+const stalledVideos = new Set();
+
+/** The order sources are tried in: Spotify last when it only plays previews here; YouTube last while it won't start videos. */
+export function playOrder() {
+  const order = spotifyPlayback.previews ? ['youtube', 'bandcamp', 'local', 'spotify'] : PLAY_ORDER;
+  return youtubeTrouble.on ? [...order.filter((s) => s !== 'youtube'), 'youtube'] : order;
+}
 
 /** What to hand the engine for `source` (null if the track can't play from it). */
 function target(t, source) {
@@ -74,7 +84,11 @@ function target(t, source) {
   return null;
 }
 
-export const playableSources = (t) => playOrder().filter((s) => target(t, s));
+export function playableSources(t) {
+  const order = playOrder().filter((s) => target(t, s));
+  // (A video that didn't start this session: the track's other sources first.)
+  return stalledVideos.has(youtubeId(t?.youtube)) && order.length > 1 ? [...order.filter((s) => s !== 'youtube'), 'youtube'] : order;
+}
 /** The track only plays as a Spotify preview here (nothing else to play it from). */
 export const onlyPreview = (t) => spotifyPlayback.previews && playableSources(t).join() === 'spotify';
 export const canPlayFrom = (t, source) => Boolean(target(t, source));
@@ -190,6 +204,7 @@ class Player {
         if (self.#engine !== engine) return;
         self.paused = paused;
         if (!paused) self.loading = false;
+        if (!paused && kind === 'youtube') self.#youtubeStarted();
       },
       time(t, d) {
         if (self.#engine !== engine) return;
@@ -202,8 +217,9 @@ class Player {
       },
       error(message, info) {
         if (self.#engine !== engine) return;
-        if (info?.youtube) self.#youtubeRefused(info.youtube);
-        self.#failed(message);
+        if (info?.youtube === 'stalled') self.#youtubeStalled();
+        else if (info?.youtube) self.#youtubeRefused(info.youtube);
+        self.#failed(message, { stalled: info?.youtube === 'stalled' });
       },
     };
     if (kind === 'youtube') engine = new YouTubeEngine(on, this.#hosts.youtube);
@@ -457,6 +473,32 @@ class Player {
     }
   }
 
+  /** A YouTube video didn't start (see engines.js): its other sources first; after two in a row, YouTube last for now. */
+  #youtubeStalled() {
+    const id = youtubeId(this.current?.youtube);
+    if (id) stalledVideos.add(id);
+    youtubeTrouble.stalled++;
+    if (youtubeTrouble.stalled >= 2 && !youtubeTrouble.on) {
+      youtubeTrouble.on = true;
+      toast(
+        'YouTube isn’t starting videos here right now: it’s probably asking to confirm you’re not a bot, which happens on a VPN. Until a YouTube video plays again, tracks play from their other sources first (YouTube only when there’s nothing else).',
+        'wait',
+        { duration: 14_000 },
+      );
+    }
+  }
+
+  /** A YouTube video plays: YouTube is fine again. */
+  #youtubeStarted() {
+    const id = youtubeId(this.current?.youtube);
+    if (id) stalledVideos.delete(id);
+    youtubeTrouble.stalled = 0;
+    if (youtubeTrouble.on) {
+      youtubeTrouble.on = false;
+      toast('YouTube is playing videos again');
+    }
+  }
+
   /**
    * YouTube's player refused the video (100: removed or private; 101/150: not allowed on other
    * sites). Some browsers get that for every video, so it isn't taken on trust: the server asks
@@ -471,7 +513,7 @@ class Player {
   }
 
   /** A source failed: try the next one the track has (unless that source was asked for). */
-  #failed(message) {
+  #failed(message, { stalled = false } = {}) {
     const track = this.current;
     const label = sourceMeta(this.source ?? '').label;
     const next = !this.#explicit && track ? playableSources(track).find((s) => !this.#tried.includes(s)) : null;
@@ -480,9 +522,12 @@ class Player {
       this.#start(track, next, { explicit: false, tried: this.#tried });
     } else {
       // (Nothing else to play it from: a YouTube video can be swapped for another right here.)
+      // (A video that didn't start can usually be watched on YouTube itself, after signing in there.)
       const action =
         this.source === 'youtube' && track
-          ? { label: 'Find another video', run: () => import('./actions.js').then((m) => m.findOnYouTube(track)) }
+          ? stalled
+            ? { label: 'Watch on YouTube', run: () => window.open(`https://www.youtube.com/watch?v=${youtubeId(track.youtube)}`, '_blank', 'noopener') }
+            : { label: 'Find another video', run: () => import('./actions.js').then((m) => m.findOnYouTube(track)) }
           : null;
       toast(`Couldn’t play “${track?.title ?? 'this track'}” from ${label}: ${message}`, 'error', { action, duration: action ? 10_000 : 0 });
       this.loading = false;

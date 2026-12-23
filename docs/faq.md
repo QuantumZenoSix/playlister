@@ -49,6 +49,14 @@ Its video won't play outside youtube.com: the owner turned that off, or the vide
 made private. The track plays from its other sources instead. Click the icon to find a playable
 video (an official "Topic" upload usually is), paste another link, or watch it on YouTube itself.
 
+### YouTube says "Sign in to confirm you're not a bot"
+
+That's YouTube distrusting the network's address, usually a VPN. Signing in elsewhere doesn't help
+the embedded player. Turn the VPN off, switch to another VPN server, or leave Playlister's browser
+(and Playlister itself) out of the VPN with your VPN's split tunneling. Meanwhile Playlister skips
+such videos after about 10 seconds and plays the track's other sources first; see
+[Sources and playback](sources-and-playback.md#youtube).
+
 ### Why YouTube, and not YouTube Music?
 
 YouTube has everything YouTube Music has, plus what it doesn't: live recordings, fan uploads, rare

@@ -87,15 +87,29 @@ const YT_ERRORS = {
   150: 'the owner doesn’t allow it to be played on other sites',
 };
 
+/**
+ * A video YouTube's player won't start: its "Sign in to confirm you're not a bot" screen (common on
+ * a VPN) doesn't report an error, the video just never plays. So a video that hasn't started after
+ * this long (counting only while the page is visible, and not once you've paused it) counts as
+ * failed, and the player moves on to the track's next source.
+ */
+const YT_START_WITHIN = 10_000;
+
 export class YouTubeEngine {
   constructor(on, host) {
     this.on = on;
     this.host = host;
     this.p = null;
     this.timer = 0;
+    this.started = false; // the current video has played
+    this.waited = 0; // ms it has been waiting to start (while the page is visible)
+    this.held = false; // you paused it before it started: don't count that as failing
   }
   async load(id) {
     const YT = await loadYouTubeApi();
+    this.started = false;
+    this.waited = 0;
+    this.held = false;
     if (!this.p) {
       const el = document.createElement('div');
       this.host.replaceChildren(el);
@@ -114,7 +128,10 @@ export class YouTubeEngine {
               resolve();
             },
             onStateChange: (e) => {
-              if (e.data === YT.PlayerState.PLAYING) this.on.state(false);
+              if (e.data === YT.PlayerState.PLAYING) {
+                this.started = true;
+                this.on.state(false);
+              }
               else if (e.data === YT.PlayerState.PAUSED) this.on.state(true);
               else if (e.data === YT.PlayerState.ENDED) {
                 this.on.state(true);
@@ -130,13 +147,25 @@ export class YouTubeEngine {
     }
     clearInterval(this.timer);
     this.timer = setInterval(() => {
-      if (this.p?.getCurrentTime) this.on.time(this.p.getCurrentTime() || 0, this.p.getDuration() || 0);
+      const t = this.p?.getCurrentTime?.() || 0;
+      if (this.p?.getCurrentTime) this.on.time(t, this.p.getDuration() || 0);
+      if (t > 0) this.started = true;
+      // Not started yet: give it a while, then call it failed (see YT_START_WITHIN).
+      if (!this.started && !this.held && !document.hidden) {
+        this.waited += 400;
+        if (this.waited >= YT_START_WITHIN) {
+          this.held = true; // (once)
+          this.on.error('it didn’t start (YouTube may be asking to confirm you’re not a bot, which happens on a VPN)', { youtube: 'stalled' });
+        }
+      }
     }, 400);
   }
   play() {
+    this.held = false;
     this.p?.playVideo?.();
   }
   pause() {
+    this.held = true;
     this.p?.pauseVideo?.();
   }
   seek(s) {

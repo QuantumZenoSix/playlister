@@ -88,6 +88,11 @@ platform).
   through, the track plays from its other sources, and *Find a playable video…* finds another one
   (an official "Topic" upload usually plays). Videos found automatically are checked before
   they're linked.
+- **A video that doesn't start** (YouTube's "Sign in to confirm you're not a bot", which it shows
+  on many VPNs, reports no error: the video just never plays) is given about 10 seconds, then the
+  track moves on to its next source, with a note saying why. After two in a row, Playlister plays
+  other sources first for the rest of the session (YouTube only when a track has nothing else),
+  until a YouTube video plays again. A track only YouTube has offers *Watch on YouTube* instead.
 
 ### Bandcamp
 
