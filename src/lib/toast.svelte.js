@@ -2,14 +2,32 @@ export const toasts = $state([]);
 
 let seq = 0;
 
-/** Shows a toast. `action: { label, run }` adds a button (e.g. Undo) and keeps it up longer. */
-export function toast(message, kind = 'info', { action = null } = {}) {
+/**
+ * Shows a toast. `action: { label, run }` adds a button (e.g. Undo) and keeps it up longer;
+ * `duration` (ms) overrides how long it stays.
+ */
+export function toast(message, kind = 'info', { action = null, duration = 0 } = {}) {
   const id = ++seq;
   toasts.push({ id, message, kind, action });
-  setTimeout(() => dismissToast(id), action ? 7000 : kind === 'error' ? 5000 : 2600);
+  setTimeout(() => dismissToast(id), duration || (action ? 7000 : kind === 'error' ? 5000 : 2600));
 }
 
 export function dismissToast(id) {
   const i = toasts.findIndex((t) => t.id === id);
   if (i >= 0) toasts.splice(i, 1);
 }
+
+const AFTER_RELOAD = 'playlister:toast-after-reload';
+
+/** Shows a toast once the page has reloaded. */
+export function toastAfterReload(message, kind = 'info') {
+  try {
+    sessionStorage.setItem(AFTER_RELOAD, JSON.stringify({ message, kind }));
+  } catch {}
+}
+
+try {
+  const saved = JSON.parse(sessionStorage.getItem(AFTER_RELOAD) ?? 'null');
+  sessionStorage.removeItem(AFTER_RELOAD);
+  if (saved?.message) setTimeout(() => toast(saved.message, saved.kind, { duration: 8000 }), 400);
+} catch {}

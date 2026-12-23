@@ -1,0 +1,101 @@
+<script>
+  import { onMount } from 'svelte';
+  import Icon from './Icon.svelte';
+  import { player } from '../lib/player.svelte.js';
+  import { sourceHref, sourceMeta } from '../lib/sources.js';
+
+  let yt = $state();
+  let sp = $state();
+
+  onMount(() => player.attachHosts({ youtube: yt, spotify: sp }));
+
+  /** YouTube and Spotify play in their own (embedded) players, shown here. */
+  const which = $derived(player.currentId && (player.source === 'youtube' || player.source === 'spotify') ? player.source : null);
+  const meta = $derived(which ? sourceMeta(which) : null);
+  const href = $derived(which && player.current ? sourceHref(which, player.current[which]) : null);
+</script>
+
+<!-- The players stay mounted (and keep playing) even while tucked away. -->
+<div class={['dock', which, { away: !which || player.dockHidden }]} aria-hidden={!which || player.dockHidden} style:--c={meta?.color}>
+  <div class="bar">
+    {#if meta}<Icon name={meta.icon} /><span>Playing on {meta.label}</span>{/if}
+    <span class="spacer"></span>
+    {#if href}
+      <a class="icon-btn xs" href={href} target="_blank" rel="noopener noreferrer" title="Open on {meta.label}" aria-label="Open on {meta?.label}">
+        <Icon name="external" />
+      </a>
+    {/if}
+    <button class="icon-btn xs" title="Hide the player (keeps playing)" aria-label="Hide the player" onclick={() => (player.dockHidden = true)}>
+      <Icon name="chevron-down" />
+    </button>
+  </div>
+  <div class="host yt" bind:this={yt}></div>
+  <div class="host sp" bind:this={sp}></div>
+</div>
+
+<style>
+  .dock {
+    position: fixed;
+    right: 16px;
+    bottom: calc(var(--player-h) + 12px);
+    z-index: 25;
+    width: 360px;
+    overflow: hidden;
+    border: 1px solid var(--border-2);
+    border-radius: 14px;
+    background: #111115;
+    box-shadow: 0 24px 60px -12px rgb(0 0 0 / 0.75);
+    transition:
+      transform 0.28s cubic-bezier(0.2, 0.8, 0.2, 1),
+      opacity 0.2s;
+  }
+  .dock.away {
+    transform: translateX(calc(100% + 40px));
+    opacity: 0;
+    pointer-events: none;
+  }
+  .bar {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    height: 34px;
+    padding: 0 6px 0 12px;
+    color: var(--text-2);
+    font-size: 12px;
+    font-weight: 600;
+  }
+  .bar :global(svg) {
+    color: var(--c);
+  }
+  .bar .icon-btn :global(svg) {
+    color: inherit;
+  }
+  .spacer {
+    flex: 1;
+  }
+  .host {
+    display: none;
+  }
+  .dock.youtube .yt {
+    display: block;
+    aspect-ratio: 16 / 9;
+    background: #000;
+  }
+  .dock.spotify .sp {
+    display: block;
+    height: 80px;
+  }
+  .host :global(iframe) {
+    display: block;
+    width: 100%;
+    height: 100%;
+    border: 0;
+  }
+  @media (max-width: 760px) {
+    .dock {
+      right: 8px;
+      left: 8px;
+      width: auto;
+    }
+  }
+</style>

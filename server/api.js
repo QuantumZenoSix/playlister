@@ -6,9 +6,10 @@
  *
  *   GET    /api/spotify/inspect?path=        what a Spotify export contains
  *   POST   /api/setup                        { source: 'spotify', file, keepLinks?, reset? } | { source: 'empty', reset? }
- *   GET    /api/backup                       download a zip of the library
+ *   GET    /api/backup                       download a zip of everything (library, settings incl. the Spotify API key, review, scan)
+ *   POST   /api/backup                       same, with { prefs?: {…page preferences}, includeSecrets?: bool }
  *   POST   /api/backup/restore               upload a zip (replaces the library; a backup is saved first)
- *   PUT    /api/settings                     { musicDir }
+ *   PUT    /api/settings                     { musicDir?, spotifyApi?: { clientId, clientSecret } | null }
  *
  *   POST   /api/tracks                       create { title, artist, album, duration, local, youtube, …, playlistId? }
  *   POST   /api/tracks/batch                 { items: [track | { existingId }], playlistId? }
@@ -31,7 +32,13 @@
  *   POST   /api/tree/move                    { items: [{ kind, id }], parentId, index }
  *   POST   /api/tree/sort                    { parentId }
  *
- *   POST   /api/youtube/find                 { playlistId } | { trackIds } (background job)
+ *   POST   /api/autolink/start               { source: 'youtube'|'spotify', playlistId | trackIds | all } (background)
+ *   GET    /api/autolink/review              its proposals, not yet linked
+ *   POST   /api/autolink/link                { links: [{ id, value }] }
+ *   POST   /api/autolink/discard             throw the proposals away
+ *   GET    /api/bandcamp/stream?url=         the (expiring) audio stream of a Bandcamp track
+ *   GET    /api/youtube/search?q=&title=&artist=   results for the in-page search window
+ *   POST   /api/spotify/check                { trackIds } (≤ 50): can Spotify play their links here? → { statuses }
  *   GET    /api/jobs/current                 progress of that job
  *   POST   /api/jobs/current/cancel
  *
@@ -60,6 +67,7 @@ export function createApi(options) {
     ['GET', 'spotify/inspect', ({ q }) => library.inspectSpotify(q.get('path'))],
     ['POST', 'setup', ({ json }) => json().then(library.setup)],
     ['GET', 'backup', ({ res }) => sendBackup(res)],
+    ['POST', 'backup', async ({ res, json }) => sendBackup(res, await json())],
     ['POST', 'backup/restore', ({ req }) => readBody(req, 200_000_000).then(library.restore)],
     ['PUT', 'settings', ({ json }) => json().then(library.saveSettings)],
 
@@ -86,7 +94,13 @@ export function createApi(options) {
     ['POST', 'tree/move', ({ json }) => json().then(library.moveItems)],
     ['POST', 'tree/sort', ({ json }) => json().then(library.sortFolder)],
 
-    ['POST', 'youtube/find', ({ json }) => json().then(library.startYouTube)],
+    ['POST', 'autolink/start', ({ json }) => json().then(library.startAutoLink)],
+    ['POST', 'spotify/check', ({ json }) => json().then(library.checkSpotify)],
+    ['GET', 'youtube/search', ({ q }) => library.youtubeSearch({ q: q.get('q'), title: q.get('title'), artist: q.get('artist') })],
+    ['GET', 'autolink/review', () => library.reviewAutoLink()],
+    ['POST', 'autolink/link', ({ json }) => json().then(library.linkAutoLink)],
+    ['POST', 'autolink/discard', () => library.discardAutoLink()],
+    ['GET', 'bandcamp/stream', ({ q }) => library.bandcampStream(q.get('url'))],
     ['GET', 'jobs/current', () => ({ job: library.job() })],
     ['POST', 'jobs/current/cancel', () => ({ job: library.cancelJob() })],
 
@@ -126,8 +140,8 @@ export function createApi(options) {
     if (!res.headersSent) sendJson(res, req.method === 'POST' && parts.length === 1 ? 201 : 200, result ?? { ok: true });
   }
 
-  async function sendBackup(res) {
-    const zip = await library.backupZip();
+  async function sendBackup(res, opts = {}) {
+    const zip = await library.backupZip({ prefs: opts?.prefs ?? null, includeSecrets: opts?.includeSecrets !== false });
     res.writeHead(200, {
       'Content-Type': 'application/zip',
       'Content-Length': zip.byteLength,

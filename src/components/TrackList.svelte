@@ -5,6 +5,7 @@
   import { store } from '../lib/store.svelte.js';
   import { selection } from '../lib/selection.svelte.js';
   import { drag, startDrag, endDrag } from '../lib/dnd.svelte.js';
+  import { checkSpotify } from '../lib/spotifycheck.js';
   import { addFromLink, addFromLocal, moveTo, newTrack, openTrackMenu, promptNewPlaylist } from '../lib/actions.js';
 
   // Only the rows near the viewport are rendered — libraries run to thousands of tracks.
@@ -50,6 +51,8 @@
   const start = $derived(Math.max(0, Math.floor(win.top / ROW_H) - OVERSCAN));
   const end = $derived(Math.min(rows.length, Math.max(0, Math.ceil((win.top + win.height) / ROW_H)) + OVERSCAN));
   const slice = $derived(rows.slice(start, end));
+  // Find out whether Spotify plays the links on screen (once per link; see spotifycheck.js).
+  $effect(() => checkSpotify(slice.map((r) => r.t)));
 
   // ── Selection & menus ──────────────────────────────────────────────────
   const rowEl = (e) => e.target.closest?.('.row');
@@ -165,7 +168,7 @@
     <button class="btn ghost" onclick={() => addFromLink('bandcamp', playlistId)}><Icon name="bandcamp" />Bandcamp link</button>
     <button class="btn ghost" onclick={() => newTrack({ playlistId, origin: 'manual' })}><Icon name="edit" />Type it in</button>
   </div>
-  <p class="drop-hint">…or drop audio files from your music folder, or a link from another tab, anywhere here.</p>
+  <p class="drop-hint">…or drop audio files from your local music folder, or a link from another tab, anywhere here.</p>
 {/snippet}
 
 <section class={['tracks', { 'show-lists': showLists }]} style:--src-cols={Math.max(1, store.sources.length)}>

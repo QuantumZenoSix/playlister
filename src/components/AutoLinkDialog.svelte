@@ -9,7 +9,10 @@
 
   let dialog = $state();
   let result = $state.raw(null);
-  let off = $state({}); // ids the user unticked
+  let tab = $state('clear');
+  let off = $state({}); // clear matches the user unticked
+  let unsure = $state([]); // [{ id, title, …, kind, candidates, on, local }]
+  let clearDone = $state(0); // how many clear matches were linked
   let loading = $state(false);
   let saving = $state(false);
   let error = $state('');
@@ -17,7 +20,9 @@
 
   const req = $derived(ui.autoLink);
   const links = $derived(result?.links ?? []);
-  const chosen = $derived(links.filter((l) => !off[l.id]));
+  const chosen = $derived(clearDone ? [] : links.filter((l) => !off[l.id]));
+  const unsureChosen = $derived(unsure.filter((u) => u.on));
+  const closeCount = $derived(unsure.filter((u) => u.kind === 'close').length);
 
   $effect(() => {
     const r = ui.autoLink;
@@ -31,6 +36,8 @@
   async function start(r) {
     result = null;
     off = {};
+    unsure = [];
+    clearDone = 0;
     error = '';
     saving = false;
     loading = true;
@@ -38,7 +45,11 @@
     const id = ++seq;
     try {
       const data = await api('/auto-link/preview', { method: 'POST', body: r.trackIds ? { trackIds: r.trackIds } : {} });
-      if (id === seq) result = data;
+      if (id !== seq) return;
+      result = data;
+      // Folder matches start ticked with their likeliest file; title-only matches start unticked.
+      unsure = data.unsure.map((u) => ({ ...u, on: u.kind === 'close', local: u.candidates[0]?.local ?? '' }));
+      tab = data.links.length || !data.unsure.length ? 'clear' : 'unsure';
     } catch (err) {
       if (id === seq) error = err.message;
     } finally {
@@ -52,12 +63,35 @@
     off = on ? {} : Object.fromEntries(links.map((l) => [l.id, true]));
   }
 
-  async function apply() {
+  function setUnsure(which) {
+    for (const u of unsure) u.on = which === 'all' || (which === 'close' && u.kind === 'close');
+  }
+
+  async function link(list) {
+    const { linked } = await store.autoLinkApply(list.map(({ id, local }) => ({ id, local })));
+    toast(`Linked ${fmtCount(linked)} ${linked === 1 ? 'track' : 'tracks'} to local files`);
+    return linked;
+  }
+
+  async function applyClear() {
     saving = true;
     error = '';
     try {
-      const { linked } = await store.autoLinkApply(chosen.map(({ id, local }) => ({ id, local })));
-      toast(`Linked ${fmtCount(linked)} ${linked === 1 ? 'track' : 'tracks'} to local files`);
+      clearDone = await link(chosen);
+      if (unsure.length) tab = 'unsure';
+      else close();
+    } catch (err) {
+      error = err.message;
+    } finally {
+      saving = false;
+    }
+  }
+
+  async function applyUnsure() {
+    saving = true;
+    error = '';
+    try {
+      await link(unsureChosen);
       close();
     } catch (err) {
       error = err.message;
@@ -65,6 +99,8 @@
       saving = false;
     }
   }
+
+  const why = (by) => (by.length ? by.join(', ') : 'title only');
 </script>
 
 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
@@ -85,31 +121,37 @@
         <button class="icon-btn" aria-label="Close" onclick={close}><Icon name="x" /></button>
       </header>
 
+      {#if result && !loading && !error}
+        <div class="tabs" role="tablist">
+          <button role="tab" aria-selected={tab === 'clear'} class={['tab', { on: tab === 'clear' }]} onclick={() => (tab = 'clear')}>
+            {#if clearDone}<Icon name="check" />{/if}Clear matches <b>{fmtCount(links.length)}</b>
+          </button>
+          <button role="tab" aria-selected={tab === 'unsure'} class={['tab', { on: tab === 'unsure' }]} onclick={() => (tab = 'unsure')}>
+            Unsure <b>{fmtCount(unsure.length)}</b>
+          </button>
+          <span class="none" title="No file name contains the title">{fmtCount(result.none)} with no matching file</span>
+        </div>
+      {/if}
+
       <div class="body">
         {#if loading}
           <div class="state">
             <span class="spinner" aria-hidden="true"></span>
-            <p><b>Matching tracks against your music folder…</b></p>
+            <p><b>Matching tracks against your local music folder…</b></p>
             <p>The first scan of a big or network folder can take a minute.</p>
           </div>
-        {:else if error}
+        {:else if error && !result}
           <p class="error" role="alert"><Icon name="alert" />{error}</p>
-        {:else if result}
+        {:else if result && tab === 'clear'}
           <p class="intro">
             Checked {fmtCount(result.checked)}
             {result.checked === 1 ? 'track' : 'tracks'} without a working local file against {fmtCount(result.files)} audio files.
-            A match needs the title in the file name and the artist or album in its folder (or name), and no other file can fit
-            as well.
+            A clear match has the title in the file name (ideally at the end) and the artist or album in its folder or name, and
+            no other file fits as well.
           </p>
-          <div class="counts">
-            <span class="count good"><b>{fmtCount(links.length)}</b> clear {links.length === 1 ? 'match' : 'matches'}</span>
-            <span class="count" title="More than one file could fit, or the folder doesn’t mention the artist/album">
-              <b>{fmtCount(result.unsure)}</b> unsure
-            </span>
-            <span class="count" title="No file name contains the title"><b>{fmtCount(result.none)}</b> no matching file</span>
-          </div>
-
-          {#if links.length}
+          {#if clearDone}
+            <p class="done"><Icon name="check" />Linked {fmtCount(clearDone)} {clearDone === 1 ? 'track' : 'tracks'}.</p>
+          {:else if links.length}
             <div class="tools">
               <button class="btn ghost sm" onclick={() => setAll(true)}>Select all</button>
               <button class="btn ghost sm" onclick={() => setAll(false)}>Select none</button>
@@ -125,7 +167,7 @@
                       <small>{[l.artist, l.album].filter(Boolean).join(' · ')}</small>
                     </span>
                     <span class="arrow"><Icon name="chevron" /></span>
-                    <span class="file" title={l.local}>
+                    <span class="file" title="{l.local}&#10;Matched on: {why(l.by)}">
                       <b>{basename(l.local)}</b>
                       <small>{dirname(l.local) || '(top folder)'}</small>
                     </span>
@@ -134,22 +176,63 @@
               {/each}
             </ul>
           {:else}
-            <p class="intro">No clear matches this time.</p>
+            <p class="intro">No clear matches this time{unsure.length ? '; have a look at the unsure ones.' : '.'}</p>
           {/if}
-          {#if result.unsure || result.none}
-            <p class="hint">
-              Link the rest one at a time: filter the list by <b>No Local</b> and click a track’s faded drive icon. The
-              picker opens in the best-matching folder with likely files on top.
-            </p>
+        {:else if result && tab === 'unsure'}
+          <p class="intro">
+            These have more than one file that could fit, or only the title matches. The likeliest file is picked for each;
+            choose another from its list, or untick a track to skip it. <b>Folder match</b> ones (a file in the artist’s or
+            album’s folder) start ticked; <b>title only</b> ones don’t.
+          </p>
+          {#if unsure.length}
+            <div class="tools">
+              <button class="btn ghost sm" onclick={() => setUnsure('all')}>Select all</button>
+              <button class="btn ghost sm" onclick={() => setUnsure('close')}>Only folder matches ({fmtCount(closeCount)})</button>
+              <button class="btn ghost sm" onclick={() => setUnsure('none')}>Select none</button>
+              <span class="picked">{fmtCount(unsureChosen.length)} selected</span>
+            </div>
+            <ul class="matches">
+              {#each unsure as u (u.id)}
+                <li>
+                  <div class={['match', 'unsure', { skip: !u.on }]}>
+                    <input type="checkbox" bind:checked={u.on} aria-label="Link {u.title}" />
+                    <span class="track">
+                      <b>{u.title}</b>
+                      <small>{[u.artist, u.album].filter(Boolean).join(' · ')}</small>
+                      <span class={['kind', u.kind]}>{u.kind === 'close' ? 'Folder match' : 'Title only'}</span>
+                    </span>
+                    <span class="arrow"><Icon name="chevron" /></span>
+                    <select class="input pick" bind:value={u.local} onchange={() => (u.on = true)} aria-label="File for {u.title}">
+                      {#each u.candidates as c (c.local)}
+                        <option value={c.local}>{basename(c.local)} · {dirname(c.local) || 'top folder'} ({why(c.by)})</option>
+                      {/each}
+                    </select>
+                  </div>
+                </li>
+              {/each}
+            </ul>
+          {:else}
+            <p class="intro">Nothing unsure: every track either matched clearly or has no matching file.</p>
           {/if}
         {/if}
+        {#if result && result.none && !loading}
+          <p class="hint">
+            Tracks with no matching file (and any you skip) can be linked one at a time: filter by <b>No Local</b> and click a
+            track’s faded drive icon. The picker opens in the best-matching folder with likely files on top.
+          </p>
+        {/if}
+        {#if error && result}<p class="error" role="alert"><Icon name="alert" />{error}</p>{/if}
       </div>
 
       <footer>
-        <button class="btn ghost" onclick={close}>{links.length ? 'Cancel' : 'Close'}</button>
-        {#if links.length}
-          <button class="btn primary" disabled={saving || !chosen.length} onclick={apply}>
-            Link {fmtCount(chosen.length)} {chosen.length === 1 ? 'track' : 'tracks'}
+        <button class="btn ghost" onclick={close}>{clearDone || !(links.length || unsure.length) ? 'Close' : 'Cancel'}</button>
+        {#if tab === 'clear' && chosen.length}
+          <button class="btn primary" disabled={saving} onclick={applyClear}>
+            Link {fmtCount(chosen.length)} {chosen.length === 1 ? 'track' : 'tracks'}{unsure.length ? ', then review unsure' : ''}
+          </button>
+        {:else if tab === 'unsure' && unsure.length}
+          <button class="btn primary" disabled={saving || !unsureChosen.length} onclick={applyUnsure}>
+            Link {fmtCount(unsureChosen.length)} unsure {unsureChosen.length === 1 ? 'track' : 'tracks'}
           </button>
         {/if}
       </footer>
@@ -159,7 +242,81 @@
 
 <style>
   .autolink {
-    width: min(760px, calc(100vw - 24px));
+    width: min(860px, calc(100vw - 24px));
+  }
+  .tabs {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    margin: 6px 24px 0;
+    border-bottom: 1px solid var(--border);
+  }
+  .tab {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 9px 12px;
+    margin-bottom: -1px;
+    border-bottom: 2px solid transparent;
+    color: var(--text-2);
+    font-size: 13px;
+    font-weight: 600;
+  }
+  .tab b {
+    padding: 1px 7px;
+    border-radius: 999px;
+    background: var(--panel-2);
+    color: var(--text-2);
+    font-size: 11.5px;
+  }
+  .tab.on {
+    border-bottom-color: var(--accent);
+    color: var(--text);
+  }
+  .tab :global(svg) {
+    color: #5fd38d;
+  }
+  .tabs .none {
+    margin-left: auto;
+    color: var(--text-3);
+    font-size: 12px;
+  }
+  .done {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin: 14px 0 0;
+    padding: 10px 12px;
+    border-radius: 10px;
+    background: rgb(95 211 141 / 0.1);
+    color: #7fe0a6;
+    font-size: 13px;
+  }
+  .match.unsure {
+    grid-template-columns: auto minmax(0, 1fr) auto minmax(0, 1.4fr);
+    cursor: default;
+  }
+  .kind {
+    align-self: flex-start;
+    margin-top: 3px;
+    padding: 1px 7px;
+    border-radius: 999px;
+    font-size: 10.5px;
+    font-weight: 600;
+  }
+  .kind.close {
+    background: rgb(139 123 255 / 0.15);
+    color: var(--accent-2);
+  }
+  .kind.weak {
+    background: rgb(245 181 68 / 0.12);
+    color: var(--warn);
+  }
+  .input.pick {
+    height: 34px;
+    padding: 0 8px;
+    font-size: 12.5px;
+    text-overflow: ellipsis;
   }
   .wrap {
     display: flex;
@@ -238,26 +395,6 @@
   }
   .hint b {
     color: var(--text-2);
-  }
-  .counts {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 8px;
-    margin: 14px 0 4px;
-  }
-  .count {
-    padding: 5px 12px;
-    border-radius: 999px;
-    border: 1px solid var(--border-2);
-    color: var(--text-2);
-    font-size: 12.5px;
-  }
-  .count b {
-    color: var(--text);
-  }
-  .count.good {
-    border-color: rgb(95 211 141 / 0.35);
-    background: rgb(95 211 141 / 0.1);
   }
 
   .tools {

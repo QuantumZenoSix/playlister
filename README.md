@@ -27,7 +27,7 @@ The first time, you choose how to begin:
 - **Start from scratch:** an empty library you fill yourself.
 - **Restore a backup** made by Playlister.
 
-Then set your **music folder** (⚙ Settings), the folder holding your `Artist/Album/` folders.
+Then set your **local music folder** (⚙ Settings), the folder holding your `Artist/Album/` folders.
 
 ## Using it
 
@@ -43,22 +43,27 @@ Then set your **music folder** (⚙ Settings), the folder holding your `Artist/A
   - tracks up and down to reorder a playlist (when it isn't sorted or filtered)
   - playlists and folders in the sidebar to reorder them or move them into folders; hovering a
     closed folder opens it
-  - audio files from your file manager (they must be inside your music folder) or a Spotify /
+  - audio files from your file manager (they must be inside your local music folder) or a Spotify /
     YouTube / Bandcamp link from another tab, anywhere on the page
 - **Folders:** the folder button next to **+** in the sidebar makes one; folders can hold
   playlists and other folders. Ctrl/⌘- or Shift-click several playlists, then right-click → *New
   folder with these…* to group them in one go. *Sort A–Z* tidies a folder.
+- **Which playlists is a track in?** Right-click it → *In N playlists*: click one to go there, or
+  its **✕** to take the track out of that playlist (10 s to undo from the toast).
 - **Undo:** removing, reordering and adding tracks to a playlist can be undone from the toast or
   with Ctrl/⌘+Z.
 - **Keys:** `/` search · `Esc` clear selection/search · `Delete` remove the selection from the
   playlist (or from the library in *All tracks*) · `Enter` play the selection · `Space`
   play/pause · double-click a row to play (or to choose its file).
-- **Sidebar width:** drag its right edge; double-click the edge to reset.
+- **Sidebar width:** drag its right edge (up to about twice its old maximum, 840 px); double-click
+  the edge to reset.
 
 ### Adding tracks
 
 *Add track* on a playlist (or *All tracks*) offers:
 
+- **Search YouTube:** search without leaving the page (title, channel, length, a preview player)
+  and add the video you pick; its details are filled in for you to check, then **Save**.
 - **Local files:** pick one or several files (Shift for a range, *Select all* for a whole album).
   Title, artist, album and length are filled in from each file's tags (or its folders and name);
   change anything, then **Save**.
@@ -72,26 +77,77 @@ If a file or link is already in your library, you're offered that track instead 
 ### Sources
 
 - **Spotify imports are locked:** their title/artist/album can't be edited, but you can link a
-  local file and YouTube/Bandcamp links. Tracks you add yourself are fully editable.
+  local file and YouTube/Bandcamp links. The export's *local files* (no Spotify link) can also be
+  given a Spotify link. Tracks you add yourself are fully editable.
 - **Link local files:**
   - *Auto-link local files…* (playlist ⋯ or the All tracks ⋯) proposes a file for every track
-    with one clear match: the title is in the file name, the artist or album is in its folder, and
-    no other file fits as well. Remixes, live and cover versions are never auto-linked. You review
-    the list before anything is saved.
+    with one clear match: the title is in the file name (files whose name *ends* with the title, or
+    at least with its last word, win ties), the artist or album is in its folder or name, and no
+    other file fits as well. Remixes, live and cover versions are never auto-linked. You review the
+    list before anything is saved.
+  - Its **Unsure** tab lists the rest that have candidates, with the likeliest file preselected
+    and the others in a dropdown, so they can be batch-linked too. *Folder match* ones (a file in
+    the artist's or album's folder) start ticked; *title only* ones don't.
   - For the rest, click a track's faded drive icon. The picker opens in the best-matching
-    `Artist/Album` folder with likely files on top; its search box covers the whole music folder.
-- **Find YouTube links:** playlist ⋯ → *Find YouTube links* searches YouTube for every track in
-  the playlist that has no link yet and saves the best match. It runs in the background (about a
-  second per track) and never overwrites links you set. No API key needed; it uses YouTube's
-  public search page, falling back to `yt-dlp` if that's installed.
-- **Source icons on each row:** colored = available (click to open / play), faded = missing
-  (click to add), red dashed = the linked file wasn't found. The source pills under the title
-  filter to *has it* → *missing it* → *all*.
+    `Artist/Album` folder with likely files on top; its search box covers the whole local music folder.
+- **Search YouTube in the page:** the YouTube *Find* button in a track's dialog, a track's faded
+  YouTube icon, or ⋯ → *Find on YouTube…* opens a search window with each video's title, channel
+  and length, a preview player, and the best match preselected. *Use this video* links it.
+  *Add track → Search YouTube…* adds a new track the same way.
+- **Auto-link Spotify / YouTube:** playlist ⋯ (or a selection's menu, or the All tracks ⋯) →
+  *Auto-link Spotify…* / *Auto-link YouTube…* searches the platform in the background for every
+  track without that link (Spotify: and every track whose link Spotify won't play). When it's done, *Review* shows **Clear** matches and **Unsure** ones
+  (with alternatives to choose from), each with a cover/thumbnail you can preview. Nothing is
+  saved until you link it, and unreviewed matches survive a restart
+  (`data/.cache/autolink-review.json`). One search runs at a time.
+  - **Spotify:** clear = same title and artist, the same version (not a live/remix/cover one) and,
+    when the length is known (e.g. for the local files in your Spotify export), the same length.
+    Proposed versions are checked to actually play here. Needs a free Spotify API key: the first
+    time, Playlister asks for it and walks you through getting one (see [Spotify API](#spotify-api)).
+    About 0.1 s per track.
+  - **YouTube:** clear = credited to the artist, an official upload (an "Artist - Topic" channel,
+    "Artist - Title" or the artist's own channel) and not a live/cover/remix version. No key needed;
+    it uses YouTube's public search page, falling back to `yt-dlp` if that's installed. About a
+    second per track.
+- **Source icons on each row:** colored = available, faded = missing (click to add), red dashed =
+  the linked file wasn't found, **struck through** = Spotify has the track but won't play it here
+  (pulled for licensing, not available in your country, removed; hover for the reason). Click a
+  struck-through Spotify icon to find a version that does play, paste a link, or open it on Spotify. Clicking a colored icon **plays from that source**; Ctrl/⌘-click
+  opens it on the platform instead. The source a track is playing from pulses in its color. The
+  source pills under the title filter to *has it* → *missing it* → *all*.
+
+### Playback
+
+- Tracks play from Spotify, YouTube, Bandcamp or a local file, whichever they have, preferring that
+  order (the order of the Sources column). Pressing play again on a paused track resumes from the
+  source it was using. If a source fails, the next one is tried. *Play from ▸* in a track's menu
+  picks one explicitly.
+- **Spotify playability** is checked once per link, for the rows you look at (and just before
+  playing an unchecked one), and saved in `tracks.csv` (`spotify_status`). Tracks Spotify won't play
+  skip it and play from their other sources; the original export link is kept, but you can link
+  another version (it stays editable while the original won't play).
+- **Spotify** plays in Spotify's embedded player: full tracks if you're logged in to Spotify in the
+  same browser, 30-second previews otherwise (browsers that block third-party cookies, like Brave by
+  default, get previews). It has no volume control here.
+- **YouTube** plays in a small video window above the player bar (hide it with the arrow; it keeps
+  playing, and *show player* brings it back).
+- **Bandcamp** track links stream directly (only tracks the artist allows to be streamed; album
+  links open on Bandcamp instead).
+- **Local files**: mp3, m4a/aac, flac, wav, ogg/opus, webm, mp4. Next/previous play through the list
+  you started from; media keys work.
 
 ## Backups and starting over
 
-- **Settings → Download backup** saves a `.zip` of your library (playlists, tracks, links,
-  settings). **Restore from backup…** loads one.
+- **Settings → Download backup** saves a `.zip` of everything, so a backup restored on a fresh
+  install (the welcome screen's *Restore a backup*) puts you exactly where you were:
+  - the library: `tracks.csv` (with Spotify playability), `playlists.csv`, `playlist_tracks.csv`,
+    `folders.csv`
+  - `settings.json`: local music folder, how the library was set up, and the Spotify API key
+    (untick *Include the Spotify API key* before sharing a backup with someone)
+  - unreviewed auto-link matches, the music-folder scan (no rescan needed), and this page's own
+    layout (sidebar width, open/closed folders, volume)
+- **Restore from backup…** loads one. If the backup's local music folder doesn't exist on this
+  computer, you're told so; choose it in Settings and your local links work again.
 - **Settings → Start over…** erases the library and sets it up again from a new Spotify export
   or empty. You can download a backup first, and can choose to keep local-file and YouTube links
   for tracks that are also in the new export.
@@ -105,18 +161,20 @@ The page picks them up when you switch back to the tab.
 
 | File                       | What's in it                                                                      |
 | -------------------------- | --------------------------------------------------------------------------------- |
-| `tracks.csv`               | `id,title,artist,album,duration,origin,spotify,local,youtube,bandcamp,added_at`    |
+| `tracks.csv`               | `id,title,artist,album,duration,origin,spotify,spotify_status,local,youtube,bandcamp,added_at` |
 | `playlists.csv`            | `id,name,description,folder_id,position,created_at`                               |
 | `playlist_tracks.csv`      | `playlist_id,track_id,added_at`; row order is playlist order                      |
 | `folders.csv`              | `id,name,parent_id,position,created_at`                                           |
-| `settings.json`            | Music folder and how the library was set up                                       |
+| `settings.json`            | Local music folder, how the library was set up, Spotify API key (if added)       |
 | `backups/`                 | Automatic backups (zip)                                                           |
-| `.cache/music-index.json`  | The list of audio files in the music folder (rebuilt in the background)            |
+| `.cache/music-index.json`  | The list of audio files in the local music folder (rebuilt in the background)      |
 
+- `spotify_status` is blank (not checked yet), `ok`, or why Spotify won't play the link here
+  (`COUNTRY_RESTRICTED`, `NOT_FOUND`, …).
 - `origin` is how a track got here: `spotify` (the export; details locked), `local`, `youtube`,
   `bandcamp`, `spotify_link` or `manual`.
 - Folders and playlists that share a parent are ordered together by `position`.
-- `local` is relative to the music folder (`Artist/Album/01 - Song.flac`), so you can move the
+- `local` is relative to the local music folder (`Artist/Album/01 - Song.flac`), so you can move the
   folder and just update the setting. Absolute, `~/…` and `file://` paths work too.
 - Adding a `soundcloud`, `apple_music`, `tidal`, `deezer` or `youtube_music` column to `tracks.csv`
   gives that platform its own icon and field.
@@ -125,13 +183,35 @@ The page picks them up when you switch back to the tab.
 for 16k files over SMB). The scan runs in the background at startup and is cached, so searches
 and auto-link stay fast.
 
+## Spotify API
+
+Spotify only lets apps search its catalog with an API key, so *Auto-link Spotify* needs your own
+(free) Spotify developer app. Nothing else in Playlister needs it, so it's only asked for the first
+time you auto-link with Spotify: a *Connect Spotify* window lists these steps, takes the key, and
+carries on with the search. (It's also in **Settings → Spotify API**.)
+
+1. Open the [Spotify Developer Dashboard](https://developer.spotify.com/dashboard) and log in with
+   your Spotify account (free accounts work). Accept the developer terms the first time.
+2. **Create app**: any name and description; **Redirect URI** `http://127.0.0.1:5173/` (required,
+   but not used; press *Add*); tick **Web API**; agree and **Save**.
+3. In the app's **Settings**, copy the **Client ID**, then **View client secret** and copy the
+   **Client secret**.
+4. Paste both into Playlister and press **Connect**. They're checked with Spotify right away.
+
+They're only used for catalog search (client-credentials flow, no access to your account), are
+stored in `data/settings.json` on this computer, never sent to the page, and included in backups
+unless you untick that.
+You can put them in `.env` instead (`SPOTIFY_CLIENT_ID`, `SPOTIFY_CLIENT_SECRET`).
+
 ## Configuration
 
-Optional defaults in `.env` (copy `.env.example`); the music folder set in the app wins.
+Optional defaults in `.env` (copy `.env.example`); the local music folder set in the app wins.
 
 ```sh
 MUSIC_DIR=/mnt/media/music   # folder with your Artist/Album folders
 DATA_DIR=data                # where the library lives
+SPOTIFY_CLIENT_ID=…          # optional, for Spotify auto-link (or set it in Settings)
+SPOTIFY_CLIENT_SECRET=…
 ```
 
 ## Project layout
@@ -141,7 +221,8 @@ server/            Node side
   db.js            the CSV tables (atomic, serialized writes)
   library.js       setup/import, tracks, playlists, folders, backups, auto-link, YouTube job
   spotify.js       reads Playlist1.json
-  links.js         details from Spotify / Bandcamp / YouTube links
+  links.js         details from Spotify / Bandcamp / YouTube links, Bandcamp streams, Spotify playability
+  spotifyapi.js    Spotify Web API search + match scoring (Spotify auto-link)
   files.js         music folder: browse, index, tags, suggestions, auto-link, dropped files
   youtube.js       search, best-match picking, link details
   api.js           /api/* routes + range-request audio streaming
@@ -157,5 +238,8 @@ src/               Svelte app
 The server listens on localhost only and has no authentication. The folder picker can list any
 folder your user can read, so don't expose it on a network (`--host`) unless you trust that
 network. API requests need a custom header that other websites can't send, and audio streaming
-only serves files your tracks point to (audio/video types only). *Find YouTube links* sends each
-track's artist and title to YouTube; pasted links are looked up on Spotify, YouTube or Bandcamp.
+only serves files your tracks point to (audio/video types only). *Auto-link Spotify* sends artists
+and titles to the Spotify Web API with your app's credentials. *Auto-link YouTube* and the
+YouTube search window send artists and titles to YouTube; pasted links are looked up on Spotify,
+YouTube or Bandcamp; playing from Spotify/YouTube loads their embedded players, and Bandcamp
+streams come straight from Bandcamp.

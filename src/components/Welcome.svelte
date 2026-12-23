@@ -81,7 +81,7 @@
       <section class="option">
         <div class="ico"><Icon name="plus" /></div>
         <h2>Start from scratch</h2>
-        <p>Create playlists yourself and add tracks from your music folder or from YouTube links.</p>
+        <p>Create playlists yourself and add tracks from your local music folder or from YouTube links.</p>
         <button class="btn ghost" disabled={Boolean(busy)} onclick={startEmpty}>
           {busy === 'empty' ? 'Setting up…' : 'Start with an empty library'}
         </button>
@@ -91,8 +91,8 @@
     {#if error}<p class="error" role="alert"><Icon name="alert" />{error}</p>{/if}
 
     <div class="foot">
-      <button class="link folder" onclick={openSettings} title="Change the music folder">
-        <Icon name="folder" /><span>Music folder</span><code>{store.info.musicDir}</code>
+      <button class="link folder" onclick={openSettings} title="Change the local music folder">
+        <Icon name="folder" /><span>Local music folder</span><code>{store.info.musicDir}</code>
         {#if !store.info.musicDirFound}<span class="warn">not found</span>{/if}
       </button>
       <label class="link">

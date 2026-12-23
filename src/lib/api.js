@@ -33,8 +33,13 @@ export async function api(path, { method = 'GET', body, text = false, raw = fals
 }
 
 /** Downloads a file from the API (the auth header rules out a plain link). Resolves to its name. */
-export async function download(path) {
-  const res = await send(path, { headers: HEADERS });
+/** Downloads a file from the API (POSTing `body` as JSON when given). */
+export async function download(path, body) {
+  const init =
+    body === undefined
+      ? { headers: HEADERS }
+      : { method: 'POST', headers: { ...HEADERS, 'Content-Type': 'application/json' }, body: JSON.stringify(body) };
+  const res = await send(path, init);
   if (!res.ok) throw await fail(res);
   const name = /filename="([^"]+)"/.exec(res.headers.get('Content-Disposition') ?? '')?.[1] ?? 'download';
   const url = URL.createObjectURL(await res.blob());

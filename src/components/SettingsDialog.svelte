@@ -1,6 +1,8 @@
 <script>
   import { untrack } from 'svelte';
   import Icon from './Icon.svelte';
+  import SpotifySteps from './SpotifySteps.svelte';
+  import { spotifyBlocked } from '../lib/sources.js';
   import { ui, pickPath } from '../lib/ui.svelte.js';
   import { store } from '../lib/store.svelte.js';
   import { toast } from '../lib/toast.svelte.js';
@@ -9,14 +11,17 @@
 
   let dialog = $state();
   let musicDir = $state('');
+  let sp = $state({ clientId: '', clientSecret: '' }); // Spotify API (secret is write-only)
   let error = $state('');
   let saving = $state(false);
+  let withKey = $state(true); // put the Spotify API key in downloaded backups
 
   const info = $derived(store.info);
   const lib = $derived(info.library);
   const counts = $derived({
     local: store.tracks.filter((t) => t.local_status === 'ok').length,
     youtube: store.tracks.filter((t) => t.youtube).length,
+    blocked: store.tracks.filter(spotifyBlocked).length,
   });
   const when = (iso) => (iso ? new Date(iso).toLocaleDateString(undefined, { dateStyle: 'medium' }) : '');
 
@@ -27,6 +32,7 @@
     }
     untrack(() => {
       musicDir = store.info.musicDir;
+      sp = { clientId: '', clientSecret: '' };
       error = '';
       saving = false;
       if (!dialog.open) dialog.showModal();
@@ -40,7 +46,7 @@
       mode: 'dir',
       scope: 'fs',
       show: 'dirs',
-      title: 'Choose your music folder',
+      title: 'Choose your local music folder',
       subtitle: 'The folder that holds your Artist / Album folders.',
       start: musicDir.trim() || null,
     });
@@ -58,14 +64,28 @@
     openStartOver();
   }
 
+  async function removeSpotify() {
+    try {
+      await store.saveSettings({ spotifyApi: null });
+      toast('Spotify API disconnected');
+    } catch (err) {
+      error = err.message;
+    }
+  }
+
   async function submit(e) {
     e.preventDefault();
-    if (musicDir.trim() === store.info.musicDir) return close();
+    const changes = {};
+    if (musicDir.trim() !== store.info.musicDir) changes.musicDir = musicDir.trim();
+    if (sp.clientId.trim() || sp.clientSecret.trim()) {
+      changes.spotifyApi = { clientId: sp.clientId.trim(), clientSecret: sp.clientSecret.trim() };
+    }
+    if (!Object.keys(changes).length) return close();
     saving = true;
     error = '';
     try {
-      await store.saveSettings({ musicDir: musicDir.trim() });
-      toast('Music folder saved');
+      await store.saveSettings(changes);
+      toast(changes.spotifyApi ? 'Saved: Spotify accepted the credentials' : 'Local music folder saved');
       close();
     } catch (err) {
       error = err.message;
@@ -86,9 +106,9 @@
 
       <div class="body">
         <section>
-          <h3><Icon name="folder" />Music folder</h3>
+          <h3><Icon name="folder" />Local music folder</h3>
           <div class="line">
-            <input class="input mono" bind:value={musicDir} aria-label="Music folder" spellcheck="false" />
+            <input class="input mono" bind:value={musicDir} aria-label="Local music folder" spellcheck="false" />
             <button type="button" class="btn ghost sm side" onclick={browseMusic}><Icon name="folder" />Browse</button>
           </div>
           {#if !info.musicDirFound}
@@ -99,6 +119,44 @@
               so you can move it later.
             </p>
           {/if}
+        </section>
+
+        <section>
+          <h3><Icon name="spotify" />Spotify API <small>for Spotify auto-link</small></h3>
+          {#if info.spotifyApi?.configured}
+            <p class="note ok">
+              <Icon name="check" />Connected (Client ID <code>{info.spotifyApi.clientId}</code>{info.spotifyApi.from === 'env' ? ', from .env' : ''}).
+              {#if info.spotifyApi.from !== 'env'}<button type="button" class="linklike" onclick={removeSpotify}>Disconnect</button>{/if}
+            </p>
+          {/if}
+          <div class="pair">
+            <input
+              class="input mono"
+              bind:value={sp.clientId}
+              placeholder={info.spotifyApi?.configured ? 'New Client ID (optional)' : 'Client ID'}
+              aria-label="Spotify Client ID"
+              autocomplete="off"
+              spellcheck="false"
+            />
+            <input
+              class="input mono"
+              type="password"
+              bind:value={sp.clientSecret}
+              placeholder={info.spotifyApi?.configured ? 'Client secret (saved)' : 'Client secret'}
+              aria-label="Spotify Client secret"
+              autocomplete="new-password"
+              spellcheck="false"
+            />
+          </div>
+          <details class="howto" open={!info.spotifyApi?.configured}>
+            <summary><Icon name="help" />How do I get these?</summary>
+            <div class="steps"><SpotifySteps action="Save" /></div>
+            <p>
+              Only used by <b>Auto-link Spotify</b> to search Spotify’s catalog: it can’t see or change your account. Saved in
+              <code>{info.dataDir}/settings.json</code> on this computer, never sent to this page, and included in backups (unless you
+              untick that below).
+            </p>
+          </details>
         </section>
 
         {#if info.initialized}
@@ -113,7 +171,9 @@
                 Started from scratch on {when(lib.at)}.
               {/if}
               <b>{fmtCount(store.lists.length)}</b> playlists, <b>{fmtCount(store.tracks.length)}</b> tracks:
-              <b>{fmtCount(counts.local)}</b> with a local file, <b>{fmtCount(counts.youtube)}</b> with a YouTube link. Saved in
+              <b>{fmtCount(counts.local)}</b> with a local file, <b>{fmtCount(counts.youtube)}</b> with a YouTube link{#if counts.blocked}, <b
+                  >{fmtCount(counts.blocked)}</b
+                > Spotify won’t play{/if}. Saved in
               <code>{info.dataDir}/</code>.
             </p>
           </section>
@@ -121,14 +181,24 @@
           <section>
             <h3><Icon name="download" />Backups</h3>
             <div class="buttons">
-              <button type="button" class="btn ghost sm" onclick={downloadBackup}><Icon name="download" />Download backup</button>
+              <button type="button" class="btn ghost sm" onclick={() => downloadBackup({ includeSecrets: withKey })}>
+                <Icon name="download" />Download backup
+              </button>
               <label class="btn ghost sm">
                 <Icon name="upload" />Restore from backup…
                 <input type="file" accept=".zip,application/zip" hidden onchange={onRestore} />
               </label>
             </div>
+            {#if info.spotifyApi?.configured && info.spotifyApi.from !== 'env'}
+              <label class="check">
+                <input type="checkbox" bind:checked={withKey} />
+                Include the Spotify API key <small>(uncheck before sharing a backup with someone)</small>
+              </label>
+            {/if}
             <p class="note">
-              A backup is a .zip of your playlists, tracks and links. Restoring replaces the current library, which is saved to
+              A backup is a .zip of everything: playlists, folders, tracks and their links, settings (local music folder, Spotify API
+              key), unreviewed auto-link matches, the music-folder scan and this page’s layout. Restore it, even on a fresh install, to
+              pick up exactly where you left off. Restoring replaces the current library, which is saved to
               <code>{info.dataDir}/backups/</code> first.
             </p>
           </section>
@@ -234,6 +304,78 @@
   }
   .note.warn {
     color: var(--warn);
+  }
+  .note.ok {
+    color: #7fe0a6;
+  }
+  h3 small {
+    color: var(--text-3);
+    font-size: 12px;
+    font-weight: 500;
+  }
+  .pair {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+    margin-top: 10px;
+  }
+  .linklike {
+    margin-left: 6px;
+    color: var(--danger);
+    font-size: 12.5px;
+  }
+  .linklike:hover {
+    text-decoration: underline;
+  }
+  .check {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-top: 12px;
+    color: var(--text-2);
+    font-size: 13px;
+    cursor: pointer;
+  }
+  .check input {
+    accent-color: var(--accent);
+  }
+  .check small {
+    color: var(--text-3);
+    font-size: 12px;
+  }
+  .steps {
+    margin: 10px 0 0;
+  }
+  .howto {
+    margin-top: 10px;
+    color: var(--text-2);
+    font-size: 12.5px;
+    line-height: 1.6;
+  }
+  .howto summary {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    color: var(--accent-2);
+    font-weight: 600;
+    cursor: pointer;
+    list-style: none;
+  }
+  .howto summary::-webkit-details-marker {
+    display: none;
+  }
+  .howto b {
+    color: var(--text);
+    font-weight: 600;
+  }
+  .howto p {
+    margin: 8px 0 0;
+    color: var(--text-3);
+  }
+  @media (max-width: 560px) {
+    .pair {
+      grid-template-columns: 1fr;
+    }
   }
   .error {
     display: flex;

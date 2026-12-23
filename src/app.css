@@ -278,6 +278,60 @@ button.src.off:hover {
 button.src.bad:hover {
   background: color-mix(in srgb, var(--danger) 18%, transparent);
 }
+/* Linked, but the platform won't play it here: dimmed and struck through. */
+.src.blocked {
+  position: relative;
+  color: color-mix(in srgb, var(--c) 70%, var(--text-3));
+  opacity: 0.6;
+}
+.src.blocked::after {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: 5px;
+  right: 5px;
+  height: 2px;
+  margin-top: -1px;
+  border-radius: 1px;
+  background: currentColor;
+  box-shadow: 0 0 0 1.5px var(--bg);
+  transform: rotate(-42deg);
+}
+button.src.blocked:hover {
+  opacity: 1;
+  background: var(--hover-strong);
+}
+/* The source a track is playing from: pulses in its own color (steady glow while paused). */
+.src.playing,
+.src.paused {
+  background: color-mix(in srgb, var(--c) 30%, transparent);
+  box-shadow:
+    inset 0 0 0 1px color-mix(in srgb, var(--c) 70%, transparent),
+    0 0 12px color-mix(in srgb, var(--c) 45%, transparent);
+}
+.src.playing {
+  animation: src-pulse 1.5s ease-out infinite;
+}
+@keyframes src-pulse {
+  0% {
+    box-shadow:
+      inset 0 0 0 1px color-mix(in srgb, var(--c) 80%, transparent),
+      0 0 0 0 color-mix(in srgb, var(--c) 65%, transparent),
+      0 0 10px color-mix(in srgb, var(--c) 50%, transparent);
+  }
+  70% {
+    box-shadow:
+      inset 0 0 0 1px color-mix(in srgb, var(--c) 80%, transparent),
+      0 0 0 7px color-mix(in srgb, var(--c) 0%, transparent),
+      0 0 18px color-mix(in srgb, var(--c) 30%, transparent);
+  }
+  100% {
+    box-shadow:
+      inset 0 0 0 1px color-mix(in srgb, var(--c) 80%, transparent),
+      0 0 0 0 color-mix(in srgb, var(--c) 0%, transparent),
+      0 0 10px color-mix(in srgb, var(--c) 50%, transparent);
+  }
+}
 
 /* ── Track list grid (shared by header + rows) ────────── */
 .tracks {

@@ -71,8 +71,8 @@
       <button
         class="play"
         onclick={playAll}
-        title={playingHere && !player.paused ? 'Pause' : 'Play local files'}
-        aria-label={playingHere && !player.paused ? 'Pause' : 'Play local files'}
+        title={playingHere && !player.paused ? 'Pause' : 'Play'}
+        aria-label={playingHere && !player.paused ? 'Pause' : 'Play'}
       >
         <Icon name={playingHere && !player.paused ? 'pause' : 'play'} />
       </button>

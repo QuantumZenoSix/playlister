@@ -1,14 +1,28 @@
 <script>
   import Icon from './Icon.svelte';
-  import { sourceMeta, sourceHref } from '../lib/sources.js';
-  import { player } from '../lib/player.svelte.js';
-  import { chooseLocalFile, editTrack } from '../lib/actions.js';
+  import { sourceMeta, sourceHref, spotifyBlocked, spotifyReason } from '../lib/sources.js';
+  import { player, canPlayFrom } from '../lib/player.svelte.js';
+  import { chooseLocalFile, editTrack, findOnYouTube, openSpotifyFix } from '../lib/actions.js';
 
   let { source, track } = $props();
 
   const meta = $derived(sourceMeta(source));
   const value = $derived(track[source]);
   const href = $derived(source === 'local' ? null : sourceHref(source, value));
+  const playable = $derived(canPlayFrom(track, source));
+  const blocked = $derived(source === 'spotify' && spotifyBlocked(track));
+  /** This is the source the track is playing (or paused) from. */
+  const live = $derived(player.currentId === track.id && player.source === source);
+  const state = $derived(live ? (player.paused && !player.loading ? 'paused' : 'playing') : null);
+
+  function onLinkClick(e) {
+    // Plain click plays from this source; Ctrl/⌘/Shift/middle-click opens the link as usual.
+    if (!playable || e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
+    e.preventDefault();
+    player.toggle(track, source);
+  }
+
+  const verb = $derived(live && !player.paused ? 'Pause' : 'Play');
 </script>
 
 {#if source === 'local'}
@@ -26,28 +40,41 @@
       <Icon name={meta.icon} />
     </button>
   {:else}
-    <button class="src on" style:--c={meta.color} title="Play local file — {value}" onclick={() => player.toggle(track)}>
+    <button class={['src on', state]} style:--c={meta.color} title="{verb} the local file — {value}" onclick={() => player.toggle(track, 'local')}>
       <Icon name={meta.icon} />
     </button>
   {/if}
+{:else if blocked}
+  <button
+    class="src blocked"
+    style:--c={meta.color}
+    title="Not playable on Spotify ({spotifyReason(track)}): it plays from your other sources instead. Click to find another version"
+    onclick={(e) => openSpotifyFix(e.currentTarget, track)}
+  >
+    <Icon name={meta.icon} />
+  </button>
 {:else if href}
-  <a class="src on" style:--c={meta.color} {href} target="_blank" rel="noopener noreferrer" title="Open on {meta.label}">
+  <a
+    class={['src on', state]}
+    style:--c={meta.color}
+    {href}
+    target="_blank"
+    rel="noopener noreferrer"
+    title={playable ? `${verb} from ${meta.label} (Ctrl/⌘-click to open it there)` : `Open on ${meta.label}`}
+    onclick={onLinkClick}
+  >
     <Icon name={meta.icon} />
   </a>
-{:else if source === 'spotify'}
-  <span
-    class="src off"
-    style:--c={meta.color}
-    title={track.locked ? 'Not on Spotify (a local file in your Spotify library)' : 'Not on Spotify'}
-  >
+{:else if source === 'spotify' && track.spotifyLocked}
+  <span class="src off" style:--c={meta.color} title="Not on Spotify">
     <Icon name={meta.icon} />
   </span>
 {:else}
   <button
     class="src {value ? 'bad' : 'off'}"
     style:--c={meta.color}
-    title={value ? `Not a valid ${meta.label} link: ${value}` : `No ${meta.label} link — add one`}
-    onclick={() => editTrack(track)}
+    title={value ? `Not a valid ${meta.label} link: ${value}` : source === 'youtube' ? 'No YouTube link: search YouTube' : `No ${meta.label} link — add one`}
+    onclick={() => (source === 'youtube' && !value ? findOnYouTube(track) : editTrack(track))}
   >
     <Icon name={meta.icon} />
   </button>

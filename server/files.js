@@ -226,29 +226,49 @@ function candidates(idx, titleWords) {
 /** Words that mean "a different recording" when the track's own title doesn't have them. */
 const VARIANTS = ['remix', 'rmx', 'live', 'cover', 'instrumental', 'demo', 'acoustic', 'karaoke', 'reprise', 'acapella', 'unplugged', 'nightcore', 'sped', 'slowed'];
 
+/** Do `nameWords` end with the word sequence `tail`? */
+const endsWithSeq = (nameWords, tail) =>
+  tail.length > 0 && tail.length <= nameWords.length && tail.every((w, i) => nameWords[nameWords.length - tail.length + i] === w);
+
 function score(f, track) {
   const artist = norm(track.artist);
   const mainArtist = norm(String(track.artist ?? '').split(/\s*(?:,|;|&|\bfeat\.?\s|\bft\.?\s)\s*/i)[0]);
   const album = norm(track.album);
   const full = new Set(words(track.title));
   const artistWords = new Set(artist.split(' '));
-  const artistHit = [artist, mainArtist].some((a) => hasPhrase(f.dir, a) || hasPhrase(f.name, a));
+  // Multi-word names also count in any order ("Utada Hikaru" for "Hikaru Utada").
+  const around = new Set(`${f.dir} ${f.name}`.split(' '));
+  const anyOrder = (a) => a.includes(' ') && a.split(' ').every((w) => around.has(w));
+  const artistHit = [artist, mainArtist].some((a) => hasPhrase(f.dir, a) || hasPhrase(f.name, a) || anyOrder(a));
   const albumHit = hasPhrase(f.dir, album);
   let extra = 0;
   for (const w of f.words) if (!full.has(w) && !/^\d+$/.test(w) && !artistWords.has(w)) extra++;
   let missing = 0;
   for (const w of full) if (!f.words.has(w)) missing++;
-  const variant = VARIANTS.some((v) => f.words.has(v) && !full.has(v));
+  // A live/remix/… file for a studio track, or the other way round ("Chiquitita - Live" vs "Chiquitita.mp3").
+  const variant = VARIANTS.some((v) => f.words.has(v) !== full.has(v));
+  // "03 - Hour of the Wound.flac" (the title is how the name ends) beats "Hour of the Wound (Live).flac";
+  // failing that, a name ending in the title's last word is the next best sign.
+  const nameWords = f.name.split(' ').filter(Boolean);
+  const fullSeq = words(track.title);
+  const coreSeq = words(coreTitle(track.title));
+  const endsWith = endsWithSeq(nameWords, fullSeq) || endsWithSeq(nameWords, coreSeq);
+  const lastWord = !endsWith && nameWords.length > 0 && (nameWords.at(-1) === fullSeq.at(-1) || nameWords.at(-1) === coreSeq.at(-1));
   return {
     f,
     artistHit,
     albumHit,
     variant,
+    endsWith,
+    lastWord,
     exact: extra === 0 && missing === 0,
     off: extra + missing,
-    score: (artistHit ? 4 : 0) + (albumHit ? 3 : 0) - 0.3 * (extra + missing),
+    score: (artistHit ? 4 : 0) + (albumHit ? 3 : 0) + (endsWith ? 1.5 : lastWord ? 0.75 : 0) - 0.3 * (extra + missing),
   };
 }
+
+const reasons = (s) =>
+  [s.artistHit && 'artist', s.albumHit && 'album', s.endsWith ? 'ends with title' : s.lastWord && 'last word', s.variant && 'different version'].filter(Boolean);
 
 const ranked = (idx, track) =>
   candidates(idx, words(coreTitle(track.title)))
@@ -268,25 +288,32 @@ export async function suggestFiles(dir, track) {
 export async function autoLink(dir, tracks) {
   const idx = await fileIndex(dir);
   const links = [];
-  let unsure = 0;
+  const unsure = [];
   let none = 0;
+  const view = (s) => ({ local: s.f.rel, by: reasons(s) });
   for (const t of tracks) {
     const all = ranked(idx, t);
     if (!all.length) {
       none++;
       continue;
     }
-    const [best, second] = all.filter((s) => (s.artistHit || s.albumHit) && !s.variant);
+    const good = all.filter((s) => (s.artistHit || s.albumHit) && !s.variant);
+    const [best, second] = good;
     const clear =
       best &&
       (!second
-        ? best.off <= 3
-        : (best.exact && !second.exact && best.score >= second.score) || best.score - second.score >= 2.5);
-    if (!clear) {
-      unsure++;
+        ? best.off <= 3 || best.endsWith
+        : (best.exact && !second.exact && best.score >= second.score) ||
+          (best.endsWith && !second.endsWith && best.score > second.score) ||
+          best.score - second.score >= 2.5);
+    if (clear) {
+      links.push({ id: t.id, ...view(best) });
       continue;
     }
-    links.push({ id: t.id, local: best.f.rel, by: [best.artistHit && 'artist', best.albumHit && 'album'].filter(Boolean) });
+    // Not clear: offer the likeliest files, best first. "close" = a file in a matching artist/album
+    // folder; "weak" = only the title matches (or only a remix/live version does).
+    const rest = all.filter((s) => !good.includes(s));
+    unsure.push({ id: t.id, kind: good.length ? 'close' : 'weak', candidates: [...good, ...rest].slice(0, 5).map(view) });
   }
   return { links, unsure, none, files: idx.files.length };
 }
@@ -445,7 +472,7 @@ export async function browse(musicDir, { scope, at, show }) {
   let dir;
   if (inMusic) {
     dir = path.resolve(top, String(at ?? '').replace(/^[\\/]+/, ''));
-    if (!isInside(top, dir)) throw new HttpError(400, 'That’s outside your music folder');
+    if (!isInside(top, dir)) throw new HttpError(400, 'That’s outside your local music folder');
   } else {
     const p = expandHome(String(at ?? '').trim()) || os.homedir();
     if (!path.isAbsolute(p)) throw new HttpError(400, 'Expected an absolute path');

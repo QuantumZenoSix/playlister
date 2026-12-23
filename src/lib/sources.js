@@ -79,3 +79,58 @@ export function searchUrl(key, { title = '', artist = '' } = {}) {
   const q = `${artist} ${title}`.trim();
   return meta?.search && q ? meta.search(encodeURIComponent(q)) : null;
 }
+
+/** YouTube video id from a link (or a bare id), else null. */
+export function youtubeId(value) {
+  const v = String(value ?? '').trim();
+  if (/^[\w-]{11}$/.test(v)) return v;
+  let url;
+  try {
+    url = new URL(/^[a-z]+:\/\//i.test(v) ? v : `https://${v}`);
+  } catch {
+    return null;
+  }
+  const host = url.hostname.replace(/^(www|m|music)\./, '');
+  const id =
+    host === 'youtu.be'
+      ? url.pathname.slice(1).split('/')[0]
+      : host === 'youtube.com' || host === 'youtube-nocookie.com'
+        ? (url.searchParams.get('v') ?? /^\/(?:shorts|embed|live|v)\/([\w-]{11})/.exec(url.pathname)?.[1])
+        : null;
+  return id && /^[\w-]{11}$/.test(id) ? id : null;
+}
+
+/** Spotify track id from a link or URI, else null. */
+export function spotifyTrackId(value) {
+  const v = String(value ?? '').trim();
+  return (
+    /^(?:spotify:track:|https?:\/\/open\.spotify\.com\/(?:intl-[\w-]+\/)?(?:embed\/)?track\/)([0-9A-Za-z]{22})/.exec(v)?.[1] ??
+    (/^[0-9A-Za-z]{22}$/.test(v) ? v : null)
+  );
+}
+
+/** Bandcamp *track* page (albums can't be played as one track), else null. */
+export function bandcampTrack(value) {
+  try {
+    const url = new URL(String(value ?? '').trim());
+    return /^https?:$/.test(url.protocol) && /^\/track\//.test(url.pathname) ? url.href : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Spotify has the track but won't play it here (checked, and not 'ok'). */
+export const spotifyBlocked = (t) => Boolean(t?.spotify && t.spotify_status && t.spotify_status !== 'ok');
+
+const SPOTIFY_REASONS = {
+  COUNTRY_RESTRICTED: 'not available in your country',
+  NOT_FOUND: 'removed from Spotify',
+  NOT_IN_CATALOGUE: 'no longer on Spotify',
+  UNAVAILABLE: 'unavailable on Spotify',
+};
+
+/** Why Spotify won't play a track, in a few words. */
+export function spotifyReason(t) {
+  const s = String(t?.spotify_status ?? '');
+  return SPOTIFY_REASONS[s] ?? (s ? `Spotify says ${s.toLowerCase().replace(/_/g, ' ')}` : '');
+}

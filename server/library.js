@@ -12,9 +12,10 @@ import path from 'node:path';
 import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
 import { createDb, emptyDb, parseTable, TABLES } from './db.js';
 import * as files from './files.js';
-import { bandcampUrl, linkDetails, spotifyTrackId, spotifyUrl } from './links.js';
+import { bandcampStream, bandcampUrl, linkDetails, spotifyAvailability, spotifyTrackId, spotifyUrl } from './links.js';
 import { ExportError, metaKey, readSpotifyExport } from './spotify.js';
-import { pickVideo, searchYouTube, videoId, watchUrl } from './youtube.js';
+import { checkCredentials, findOnSpotify } from './spotifyapi.js';
+import { judgeVideos, pickVideo, searchYouTube, videoId, watchUrl } from './youtube.js';
 import { HttpError, expandHome, isInside, isObject, sleep, tildify, writeAtomic } from './util.js';
 
 const LINK_SOURCES = new Set(['youtube', 'bandcamp', 'youtube_music', 'soundcloud', 'apple_music', 'tidal', 'deezer']);
@@ -24,6 +25,23 @@ const DETAILS = ['title', 'artist', 'album', 'duration'];
 const ADDED_VIA = new Set(['local', 'youtube', 'bandcamp', 'spotify_link', 'manual']);
 
 const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
+/** Spotify knows the track but won't play it here (pulled, region-restricted, …). */
+const spotifyUnavailable = (row) => Boolean(row.spotify) && Boolean(row.spotify_status) && row.spotify_status !== 'ok';
+/**
+ * Tracks that came from the export *as Spotify tracks* (their id is the Spotify id) keep that link,
+ * unless Spotify won't play it: then another version may be linked.
+ */
+const spotifyLinkLocked = (row) =>
+  row.origin === 'spotify' && /^[0-9A-Za-z]{22}$/.test(row.id) && spotifyTrackId(row.spotify) === row.id && !spotifyUnavailable(row);
+
+/** Runs `fn` over `list`, `n` at a time. */
+async function eachLimit(list, n, fn) {
+  let next = 0;
+  const worker = async () => {
+    while (next < list.length) await fn(list[next++]);
+  };
+  await Promise.all(Array.from({ length: Math.min(n, list.length) }, worker));
+}
 const today = () => new Date().toISOString().slice(0, 10);
 const oneLine = (v) => String(v ?? '').replace(/\s*[\r\n]+\s*/g, ' ').trim();
 const nameOf = (v) => String(v ?? '').replace(/\s+/g, ' ').trim();
@@ -95,7 +113,7 @@ function checkFolder(d, id) {
   return id || '';
 }
 
-export function createLibrary({ root, dataDir, musicDir: defaultMusicDir }) {
+export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, spotifyApi: defaultSpotifyApi = null }) {
   const db = createDb(dataDir);
   files.useIndexCache(path.join(dataDir, '.cache', 'music-index.json'));
   const settingsPath = path.join(dataDir, 'settings.json');
@@ -136,7 +154,7 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir }) {
   async function musicDirOrThrow() {
     const { musicDir } = await config();
     const st = await fsp.stat(musicDir).catch(() => null);
-    if (!st?.isDirectory()) throw new HttpError(400, 'Choose your music folder in Settings first');
+    if (!st?.isDirectory()) throw new HttpError(400, 'Choose your local music folder in Settings first');
     return musicDir;
   }
 
@@ -227,27 +245,37 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir }) {
   }
 
   // ── Backups ────────────────────────────────────────────────────────────
-  async function backupZip() {
+  // A backup holds everything needed to get back to exactly where you were on a clean install:
+  // the library CSVs, settings (incl. the Spotify API key unless left out), unreviewed auto-link
+  // matches, the music-folder scan, and the page's own preferences (sidebar width, open folders…).
+  const indexFile = path.join(dataDir, '.cache', 'music-index.json');
+
+  async function backupZip({ prefs = null, includeSecrets = true } = {}) {
     const raw = await db.rawFiles();
     if (!raw['tracks.csv']) throw new HttpError(409, 'There’s nothing to back up yet');
     const data = await db.load();
     const { settings } = await config();
     const entries = Object.fromEntries(Object.entries(raw).map(([k, v]) => [k, new Uint8Array(v)]));
-    entries['settings.json'] = strToU8(JSON.stringify(settings, null, 2) + '\n');
-    entries['manifest.json'] = strToU8(
-      JSON.stringify(
-        {
-          app: 'playlister',
-          version: 2,
-          created_at: new Date().toISOString(),
-          tracks: data?.tracks.rows.length ?? 0,
-          playlists: data?.playlists.rows.length ?? 0,
-          folders: data?.folders.rows.length ?? 0,
-        },
-        null,
-        2,
-      ) + '\n',
-    );
+    const { spotifyApi, ...withoutSecret } = settings;
+    const json = (v) => strToU8(JSON.stringify(v, null, 2) + '\n');
+    entries['settings.json'] = json(includeSecrets ? settings : withoutSecret);
+    if (job?.proposals?.some((p) => !p.linked)) {
+      const { cancel, ...rest } = job;
+      entries['autolink-review.json'] = json({ ...rest, status: rest.status === 'running' ? 'cancelled' : rest.status });
+    }
+    const scan = await fsp.readFile(indexFile).catch(() => null);
+    if (scan) entries['music-index.json'] = new Uint8Array(scan);
+    if (isObject(prefs)) entries['ui-prefs.json'] = json(prefs);
+    entries['manifest.json'] = json({
+      app: 'playlister',
+      version: 3,
+      created_at: new Date().toISOString(),
+      tracks: data?.tracks.rows.length ?? 0,
+      playlists: data?.playlists.rows.length ?? 0,
+      folders: data?.folders.rows.length ?? 0,
+      spotifyApiIncluded: Boolean(includeSecrets && spotifyApi),
+      files: Object.keys(entries).sort(),
+    });
     return zipSync(entries, { level: 6, mtime: new Date() });
   }
 
@@ -256,7 +284,7 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir }) {
   /** Saves a backup into data/backups/ (done automatically before anything destructive). */
   async function saveBackup(reason) {
     const file = path.join(backupsDir, `playlister-${stamp()}-${reason}.zip`);
-    await writeAtomic(file, await backupZip());
+    await writeAtomic(file, await backupZip({ includeSecrets: true }));
     return file;
   }
 
@@ -302,61 +330,188 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir }) {
     return kept;
   }
 
-  // ── YouTube lookups (one background job at a time) ─────────────────────
+  // ── Spotify Web API credentials (optional; for Spotify auto-link) ──────
+  async function spotifyCreds() {
+    const { settings } = await config();
+    const saved = isObject(settings.spotifyApi) ? settings.spotifyApi : null;
+    const creds = saved?.clientId && saved?.clientSecret ? saved : defaultSpotifyApi;
+    return creds?.clientId && creds?.clientSecret ? { clientId: String(creds.clientId), clientSecret: String(creds.clientSecret), from: creds === saved ? 'settings' : 'env' } : null;
+  }
+
+  // ── Auto-link for YouTube / Spotify (one background job at a time) ─────
+  // The job searches the platform for each track and collects proposals; nothing is saved until
+  // the user reviews them. Proposals are kept in .cache/ so a restart doesn't lose them.
+  // Candidates look the same for both: { id, title, sub, seconds, thumb, by }.
+  const reviewFile = path.join(dataDir, '.cache', 'autolink-review.json');
   let job = null;
+  const counts = (list) => {
+    const c = { clear: 0, close: 0, weak: 0 };
+    for (const p of list) if (!p.linked) c[p.kind]++;
+    return c;
+  };
   const jobView = () =>
     job && {
       id: job.id,
-      kind: job.kind,
+      kind: 'link',
+      source: job.source,
       playlistId: job.playlistId,
       label: job.label,
       total: job.total,
       done: job.done,
-      found: job.found,
-      missed: job.missed,
+      none: job.none,
+      fine: job.fine ?? 0,
       failed: job.failed,
-      saved: job.saved,
+      pending: job.proposals.filter((p) => !p.linked).length,
+      linked: job.proposals.filter((p) => p.linked).length,
+      ...counts(job.proposals),
       status: job.status,
       error: job.error,
     };
 
-  async function runYouTube(j, todo) {
-    const pending = new Map();
-    const flush = async () => {
-      if (!pending.size) return;
-      const batch = new Map(pending);
-      pending.clear();
-      await db.mutate(['tracks'], (d) => {
-        for (const r of d.tracks.rows) if (batch.has(r.id) && !r.youtube) r.youtube = batch.get(r.id);
-      });
-      j.saved += batch.size;
-    };
+  const saveReview = () => {
+    if (!job) return writeAtomic(reviewFile, 'null').catch(() => {});
+    const { cancel, ...rest } = job;
+    return writeAtomic(reviewFile, JSON.stringify(rest)).catch(() => {});
+  };
+
+  // Pick up proposals from before a restart.
+  fsp
+    .readFile(reviewFile, 'utf8')
+    .then((text) => {
+      const saved = JSON.parse(text);
+      if (!job && saved?.proposals) job = { ...saved, status: saved.status === 'running' ? 'cancelled' : saved.status, cancel: false };
+    })
+    .catch(() => {});
+
+  /** How each platform looks a track up, and how long to wait between lookups. */
+  const searchers = {
+    youtube: {
+      label: 'YouTube',
+      pause: () => 300 + Math.random() * 300, // be gentle with the public search page
+      async find(t) {
+        const verdict = judgeVideos(await searchYouTube(`${t.artist} ${files.coreTitle(t.title)}`.trim()), t);
+        return {
+          ...verdict,
+          candidates: verdict.candidates.map((c) => ({
+            id: c.id,
+            title: c.title,
+            sub: c.channel,
+            seconds: c.seconds,
+            thumb: `https://i.ytimg.com/vi/${c.id}/mqdefault.jpg`,
+            by: c.by,
+          })),
+        };
+      },
+    },
+    spotify: {
+      label: 'Spotify',
+      pause: () => 120,
+      async find(t, creds, statuses) {
+        const current = spotifyTrackId(t.spotify);
+        if (current && !t.spotify_status) {
+          // Linked but never checked: only look for another version if this one won't play.
+          const a = await spotifyAvailability(current);
+          statuses.set(t.id, { linkId: current, status: a.playable ? 'ok' : a.reason });
+          if (a.playable) return { kind: 'skip', candidates: [] };
+        }
+        const verdict = await findOnSpotify(creds, t);
+        if (verdict.kind === 'none') return verdict;
+        // Never propose the link that doesn't play, and make sure the proposal does play here.
+        const cands = verdict.candidates.filter((c) => c.id !== current);
+        for (const c of cands.slice(0, 3)) {
+          const a = await spotifyAvailability(c.id).catch(() => null);
+          if (a?.playable) {
+            c.playable = true;
+            break;
+          }
+          if (a) {
+            c.unplayable = true;
+            c.by = [...c.by, 'not playable here'];
+          }
+        }
+        const ordered = [...cands.filter((c) => !c.unplayable), ...cands.filter((c) => c.unplayable)];
+        if (!ordered.length) return { kind: 'none', candidates: [] };
+        let kind = verdict.kind;
+        if (ordered[0].unplayable) kind = 'weak';
+        else if (kind === 'clear' && ordered[0].id !== verdict.candidates[0]?.id) kind = 'close';
+        return { kind, candidates: ordered };
+      },
+    },
+  };
+
+  // ── Spotify playability (spotify_status) ───────────────────────────────
+  /** Looks tracks up on Spotify and saves spotify_status ('ok' or the reason it won't play). */
+  async function saveStatuses(results) {
+    if (!results.size) return;
+    await db.mutate(['tracks'], (d) => {
+      for (const r of d.tracks.rows) {
+        const res = results.get(r.id);
+        if (res && spotifyTrackId(r.spotify) === res.linkId) r.spotify_status = res.status;
+      }
+    });
+  }
+
+  /** Which tracks a { playlistId } | { trackIds } | { all } target means, and how to describe it. */
+  function resolveTarget(data, input) {
+    if (input?.playlistId) {
+      const playlist = findItem(data, 'playlist', String(input.playlistId)).row;
+      return {
+        playlistId: playlist.id,
+        label: `“${playlist.name}”`,
+        want: new Set(data.entries.rows.filter((e) => e.playlist_id === playlist.id).map((e) => e.track_id)),
+      };
+    }
+    if (Array.isArray(input?.trackIds)) {
+      const want = new Set(input.trackIds.map(String));
+      return { playlistId: null, label: `${want.size} selected ${want.size === 1 ? 'track' : 'tracks'}`, want };
+    }
+    if (input?.all) return { playlistId: null, label: 'your library', want: null };
+    throw new HttpError(400, 'Which tracks?');
+  }
+
+  async function runJob(j, todo, creds) {
+    const searcher = searchers[j.source];
+    const statuses = new Map(); // Spotify playability learned along the way
     let failures = 0;
     try {
       for (const t of todo) {
         if (j.cancel) break;
         try {
-          const best = pickVideo(await searchYouTube(`${t.artist} ${files.coreTitle(t.title)}`.trim()), t);
-          if (best) {
-            pending.set(t.id, watchUrl(best.id));
-            j.found++;
-          } else j.missed++;
+          const verdict = await searcher.find(t, creds, statuses);
+          if (verdict.kind === 'skip') j.fine = (j.fine ?? 0) + 1;
+          else if (verdict.kind === 'none') j.none++;
+          else {
+            j.proposals.push({
+              id: t.id,
+              title: t.title,
+              artist: t.artist,
+              album: t.album,
+              ...verdict,
+              replaces: j.source === 'spotify' && t.spotify ? statuses.get(t.id)?.status || t.spotify_status : undefined,
+              linked: false,
+            });
+          }
           failures = 0;
         } catch (err) {
+          if (err instanceof HttpError && err.status === 400) throw err; // bad credentials: no point going on
           j.failed++;
-          if (++failures >= 5) throw new Error(`YouTube searches keep failing (${err.message})`);
+          if (++failures >= 5) throw new Error(`${searcher.label} searches keep failing (${err.message})`);
         }
         j.done++;
-        if (pending.size >= 10) await flush();
-        await sleep(300 + Math.random() * 300); // be gentle
+        if (j.done % 20 === 0) {
+          await saveReview();
+          await saveStatuses(statuses);
+          statuses.clear();
+        }
+        await sleep(searcher.pause());
       }
-      await flush();
       j.status = j.cancel ? 'cancelled' : 'done';
     } catch (err) {
-      await flush().catch(() => {});
       j.status = 'error';
       j.error = err.message;
     }
+    await saveStatuses(statuses).catch(() => {});
+    await saveReview();
   }
 
   return {
@@ -379,6 +534,10 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir }) {
         dataDir: portable(dataDir),
         dataPath: tildify(dataDir),
         library: settings.library ?? null,
+        spotifyApi: await (async () => {
+          const c = await spotifyCreds();
+          return c ? { configured: true, from: c.from, clientId: `${c.clientId.slice(0, 6)}…` } : { configured: false };
+        })(),
       };
       if (!data) return { tracks: [], playlists: [], folders: [], sources: ['spotify', 'youtube', 'bandcamp', 'local'], info };
 
@@ -419,6 +578,8 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir }) {
             duration: r.duration,
             origin: r.origin || 'manual',
             locked: r.origin === 'spotify',
+            spotifyLocked: spotifyLinkLocked(r),
+            spotify_status: r.spotify_status,
             spotify: r.spotify,
             local: r.local,
             added_at: r.added_at,
@@ -506,33 +667,67 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir }) {
       const backup = (await db.load()) ? await saveBackup('before-restore') : null;
       await db.replace(next);
 
-      let saved = {};
-      try {
-        saved = JSON.parse(strFromU8(find('settings.json')));
-      } catch {}
-      const patch = { library: { ...(isObject(saved.library) ? saved.library : {}), restoredAt: new Date().toISOString() } };
-      if (typeof saved.musicDir === 'string' && saved.musicDir.trim()) {
-        const st = await fsp.stat(abs(saved.musicDir)).catch(() => null);
-        if (st?.isDirectory()) patch.musicDir = saved.musicDir;
-      }
+      const parse = (name) => {
+        try {
+          return JSON.parse(strFromU8(find(name)));
+        } catch {
+          return null;
+        }
+      };
+      // Settings come back as they were (music folder, how the library was set up, the Spotify
+      // API key if the backup has one); anything the backup doesn't mention is left alone.
+      const saved = parse('settings.json');
+      const patch = isObject(saved) ? { ...saved } : {};
+      patch.library = { ...(isObject(saved?.library) ? saved.library : {}), restoredAt: new Date().toISOString() };
       await writeSettings(patch);
+
+      // Unreviewed auto-link matches.
+      const review = parse('autolink-review.json');
+      job = review?.proposals ? { ...review, cancel: false } : null;
+      await saveReview();
+
+      // The music-folder scan (saves rescanning a big or network folder).
+      const scan = find('music-index.json');
+      if (scan) await writeAtomic(indexFile, scan);
+      files.invalidateIndex();
+      const { musicDir } = await config();
+      const musicDirFound = Boolean((await fsp.stat(musicDir).catch(() => null))?.isDirectory());
+      if (musicDirFound) files.warmIndex(musicDir);
+
       return {
         tracks: next.tracks.rows.length,
         playlists: next.playlists.rows.length,
+        folders: next.folders.rows.length,
         backup: backup && portable(backup),
+        prefs: parse('ui-prefs.json'),
+        musicDir: tildify(musicDir),
+        musicDirFound,
       };
     },
 
     async saveSettings(input) {
       if (!isObject(input)) throw new HttpError(400, 'Expected a JSON object');
       if (input.musicDir != null) {
-        if (!oneLine(input.musicDir)) throw new HttpError(400, 'Choose a music folder');
+        if (!oneLine(input.musicDir)) throw new HttpError(400, 'Choose a local music folder');
         const dir = abs(input.musicDir);
         const st = await fsp.stat(dir).catch(() => null);
         if (!st?.isDirectory()) throw new HttpError(400, `Folder not found: ${tildify(dir)}`);
         await writeSettings({ musicDir: portable(dir) });
         files.invalidateIndex();
         files.warmIndex(dir);
+      }
+      if (input.spotifyApi !== undefined) {
+        if (input.spotifyApi === null) {
+          await writeSettings({ spotifyApi: undefined });
+        } else {
+          const clientId = oneLine(input.spotifyApi?.clientId);
+          let clientSecret = oneLine(input.spotifyApi?.clientSecret);
+          // An empty secret means "keep the saved one" (the page never gets to see it).
+          if (!clientSecret) clientSecret = (await readSettings()).spotifyApi?.clientSecret ?? '';
+          if (!clientId || !clientSecret) throw new HttpError(400, 'Enter both the Client ID and the Client secret');
+          await checkCredentials({ clientId, clientSecret });
+          await writeSettings({ spotifyApi: { clientId, clientSecret } });
+        }
       }
       return { ok: true };
     },
@@ -581,13 +776,36 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir }) {
         const details = cleanDetails(input, { partial: true });
         const sources = cleanSources(input, d.tracks.columns, musicDir);
         if (row.origin === 'spotify') {
-          const changed = Object.entries(details).some(([k, v]) => v !== row[k]) || ('spotify' in sources && sources.spotify !== row.spotify);
+          const changed =
+            Object.entries(details).some(([k, v]) => v !== row[k]) ||
+            ('spotify' in sources && sources.spotify !== row.spotify && spotifyLinkLocked(row));
           if (changed) throw new HttpError(403, 'Tracks imported from Spotify can’t be edited (their local file and other links can).');
         }
         addColumns(d.tracks, Object.keys(sources));
+        const before = row.spotify;
         Object.assign(row, details, sources);
+        if (row.spotify !== before) row.spotify_status = ''; // a new link hasn't been checked yet
         return { ok: true };
       });
+    },
+
+    /** Checks (up to 50) tracks' Spotify links right now. → { statuses: { [trackId]: 'ok' | reason } } */
+    async checkSpotify(input) {
+      const ids = Array.isArray(input?.trackIds) ? input.trackIds.map(String).slice(0, 50) : null;
+      if (!ids?.length) throw new HttpError(400, 'No tracks given');
+      const data = await requireDb();
+      const want = new Set(ids);
+      const rows = data.tracks.rows.filter((r) => want.has(r.id) && spotifyTrackId(r.spotify));
+      const results = new Map();
+      await eachLimit(rows, 4, async (r) => {
+        const linkId = spotifyTrackId(r.spotify);
+        try {
+          const a = await spotifyAvailability(linkId);
+          results.set(r.id, { linkId, status: a.playable ? 'ok' : a.reason });
+        } catch {} // couldn't tell: leave it unknown
+      });
+      await saveStatuses(results);
+      return { statuses: Object.fromEntries([...results].map(([id, r]) => [id, r.status])) };
     },
 
     async deleteTracks(input) {
@@ -847,14 +1065,11 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir }) {
       }
       const result = await files.autoLink(musicDir, rows);
       const byId = new Map(rows.map((r) => [r.id, r]));
-      return {
-        checked: rows.length,
-        ...result,
-        links: result.links.map((l) => {
-          const r = byId.get(l.id);
-          return { ...l, title: r.title, artist: r.artist, album: r.album };
-        }),
+      const withTrack = (l) => {
+        const r = byId.get(l.id);
+        return { ...l, title: r.title, artist: r.artist, album: r.album };
       };
+      return { checked: rows.length, ...result, links: result.links.map(withTrack), unsure: result.unsure.map(withTrack) };
     },
 
     async autoLinkApply(input) {
@@ -875,43 +1090,125 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir }) {
       });
     },
 
-    // ── YouTube ──────────────────────────────────────────────────────────
-    /** Finds YouTube links for a playlist's tracks ({ playlistId }) or any tracks ({ trackIds, label }). */
-    async startYouTube(input) {
-      if (job?.status === 'running') throw new HttpError(409, `Already finding YouTube links for ${job.label}`);
+    // ── Auto-link (YouTube / Spotify) ────────────────────────────────────
+    /**
+     * Starts auto-link for `source` ('youtube' | 'spotify') over a playlist ({ playlistId }), some
+     * tracks ({ trackIds }) or every track without that link ({ all: true }). Replaces any
+     * unreviewed proposals.
+     */
+    async startAutoLink(input) {
+      const source = input?.source;
+      if (!searchers[source]) throw new HttpError(400, 'Auto-link works for youtube or spotify');
+      if (job?.status === 'running') throw new HttpError(409, `Already searching ${searchers[job.source].label} for ${job.label}`);
+      const creds = source === 'spotify' ? await spotifyCreds() : null;
+      if (source === 'spotify' && !creds) {
+        throw new HttpError(400, 'Spotify auto-link needs a Spotify API Client ID and secret: add them in Settings');
+      }
       const data = await requireDb();
-      let want;
-      let label;
-      let playlistId = null;
-      if (input?.playlistId) {
-        const playlist = findItem(data, 'playlist', String(input.playlistId)).row;
-        playlistId = playlist.id;
-        label = `“${playlist.name}”`;
-        want = new Set(data.entries.rows.filter((e) => e.playlist_id === playlistId).map((e) => e.track_id));
-      } else if (Array.isArray(input?.trackIds)) {
-        want = new Set(input.trackIds.map(String));
-        label = `${want.size} selected ${want.size === 1 ? 'track' : 'tracks'}`;
-      } else throw new HttpError(400, 'Which tracks?');
+      const { playlistId, label, want } = resolveTarget(data, input);
+      // Spotify auto-link also looks for another version of tracks whose link won't play here.
+      // (Linked tracks that were never checked are checked first, and only searched if they won't play.)
+      const needs = (t) => (source === 'spotify' ? !t.spotify || t.spotify_status !== 'ok' : !t[source]);
       const todo = data.tracks.rows
-        .filter((t) => want.has(t.id) && !t.youtube && t.title)
-        .map((t) => ({ id: t.id, title: t.title, artist: t.artist }));
+        .filter((t) => (!want || want.has(t.id)) && needs(t) && t.title)
+        .map((t) => ({ id: t.id, title: t.title, artist: t.artist, album: t.album, duration: t.duration, spotify: t.spotify, spotify_status: t.spotify_status }));
+      if (source === 'spotify') await checkCredentials(creds); // fail now, not one track at a time
       job = {
         id: crypto.randomUUID(),
-        kind: 'youtube',
+        source,
         playlistId,
         label,
         total: todo.length,
         done: 0,
-        found: 0,
-        missed: 0,
+        none: 0,
         failed: 0,
-        saved: 0,
+        proposals: [],
         status: 'running',
         error: '',
         cancel: false,
       };
-      runYouTube(job, todo);
+      runJob(job, todo, creds);
       return jobView();
+    },
+
+    /** Proposals from auto-link that haven't been linked yet. */
+    reviewAutoLink() {
+      return { job: jobView(), proposals: job ? job.proposals.filter((p) => !p.linked) : [] };
+    },
+
+    /** Saves reviewed links for the job's platform: [{ id, value }] where value is a video/track id or link. */
+    async linkAutoLink(input) {
+      const links = Array.isArray(input?.links) ? input.links : null;
+      if (!links) throw new HttpError(400, 'No links given');
+      const source = job?.source ?? input.source;
+      if (!searchers[source]) throw new HttpError(400, 'Nothing to link');
+      const result = await db.mutate(['tracks'], (d) => {
+        const byId = new Map(d.tracks.rows.map((r) => [r.id, r]));
+        let linked = 0;
+        for (const l of links) {
+          const row = byId.get(String(l?.id));
+          if (!row) continue;
+          if (source === 'youtube') {
+            const id = videoId(l.value);
+            if (!id) continue;
+            row.youtube = watchUrl(id);
+          } else {
+            const id = spotifyTrackId(l.value);
+            if (!id || spotifyLinkLocked(row)) continue;
+            row.spotify = spotifyUrl(id);
+            // Already confirmed while searching? Otherwise it's checked when it's next on screen.
+            const proposal = job?.proposals.find((p) => p.id === row.id);
+            row.spotify_status = proposal?.candidates.some((c) => c.id === id && c.playable) ? 'ok' : '';
+          }
+          linked++;
+        }
+        return { linked };
+      });
+      const done = new Set(links.map((l) => String(l?.id)));
+      if (job) {
+        for (const p of job.proposals) if (done.has(p.id)) p.linked = true;
+        await saveReview();
+      }
+      return { ...result, job: jobView() };
+    },
+
+    /** Throws away the current proposals (and the finished job). */
+    async discardAutoLink() {
+      if (job?.status === 'running') throw new HttpError(409, 'Stop the search first');
+      job = null;
+      await saveReview();
+      return { ok: true };
+    },
+
+    async bandcampStream(url) {
+      return bandcampStream(url);
+    },
+
+    /** YouTube search results for the in-page search window (best match marked when a track is given). */
+    async youtubeSearch({ q, title, artist }) {
+      const query = oneLine(q);
+      if (!query) throw new HttpError(400, 'Type something to search for');
+      let results;
+      try {
+        results = await searchYouTube(query);
+      } catch (err) {
+        throw new HttpError(502, `YouTube search failed: ${err.message}`);
+      }
+      const best = oneLine(title) ? pickVideo(results, { title: oneLine(title), artist: oneLine(artist) }) : null;
+      const used = new Map();
+      for (const t of (await db.load())?.tracks.rows ?? []) {
+        const id = t.youtube && videoId(t.youtube);
+        if (id) used.set(id, t.title);
+      }
+      return {
+        best: best?.id ?? null,
+        results: results.map((r) => ({
+          ...r,
+          url: watchUrl(r.id),
+          thumb: `https://i.ytimg.com/vi/${r.id}/mqdefault.jpg`,
+          usedBy: used.get(r.id) ?? null,
+        })),
+      };
     },
 
     job: jobView,

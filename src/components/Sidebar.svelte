@@ -23,13 +23,13 @@
 
   // ── Resizing: drag the right edge (remembered per browser); double-click resets ──
   const MIN = 200;
-  const MAX = 420;
+  const MAX = 840; // twice the old limit; never so wide that the track list gets squeezed out
   const DEFAULT = 264;
   const KEY = 'playlister:sidebar-width';
   let aside = $state();
   let resizing = $state(false);
 
-  const clamp = (w) => Math.round(Math.min(MAX, Math.max(MIN, w)));
+  const clamp = (w) => Math.round(Math.min(MAX, innerWidth - 420, Math.max(MIN, w)));
   const apply = (w) => document.documentElement.style.setProperty('--sidebar-w', `${w}px`);
   function remember(key, value) {
     try {
@@ -393,7 +393,7 @@
     <span class="line" title="Library data folder: {store.info.dataPath}">
       <Icon name="library" /><span class="path">{store.info.dataDir ? `${store.info.dataDir}/` : '…'}</span>
     </span>
-    <span class="line" title="Music folder: {store.info.musicDir}">
+    <span class="line" title="Local music folder: {store.info.musicDir}">
       <Icon name="folder" /><span class="path">{store.info.musicDir || '…'}</span>
     </span>
     <span class="gear"><Icon name="settings" /></span>

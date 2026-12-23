@@ -1,12 +1,12 @@
 import { store } from './store.svelte.js';
-import { player, isPlayable } from './player.svelte.js';
+import { player, isPlayable, playableSources } from './player.svelte.js';
 import { jobs } from './jobs.svelte.js';
 import { selection } from './selection.svelte.js';
-import { ui, ask, openMenu, pickPath } from './ui.svelte.js';
-import { toast } from './toast.svelte.js';
+import { ui, ask, openMenu, pickPath, searchOnYouTube } from './ui.svelte.js';
+import { toast, toastAfterReload } from './toast.svelte.js';
 import { undoable } from './undo.js';
 import { api, download } from './api.js';
-import { sourceHref, sourceMeta } from './sources.js';
+import { sourceHref, sourceMeta, spotifyBlocked, spotifyReason } from './sources.js';
 import { dirname, fmtCount, hue, playlistHref } from './util.js';
 
 const report = (err) => toast(err.message, 'error');
@@ -174,12 +174,35 @@ export async function addLinkUrl(url, playlistId = null) {
   }
 }
 
+/** Searches YouTube in-page for a track and saves the chosen video as its link (undoable). */
+export async function findOnYouTube(track) {
+  const pick = await searchOnYouTube({
+    query: `${track.artist ?? ''} ${track.title ?? ''}`.trim(),
+    track: { title: track.title, artist: track.artist },
+  });
+  if (!pick || pick.url === track.youtube) return;
+  const before = track.youtube ?? '';
+  try {
+    await store.updateTrack(track.id, { youtube: pick.url });
+    undoable(`Linked ${named(track)} to “${pick.title}”`, () => store.updateTrack(track.id, { youtube: before }));
+  } catch (err) {
+    report(err);
+  }
+}
+
+/** Search YouTube, pick a video, then review its details before adding it. */
+export async function addFromYouTubeSearch(playlistId = null) {
+  const pick = await searchOnYouTube({ query: '' });
+  if (pick) await addLinkUrl(pick.url, playlistId);
+}
+
 export async function addFromLink(source, playlistId = null) {
   const url = await ask({ ...LINK_PROMPTS[source], value: '', confirm: 'Look it up' });
   if (url) await addLinkUrl(url, playlistId);
 }
 
 export const addMenuItems = (playlistId = null) => [
+  { label: 'Search YouTube…', icon: 'search', run: () => addFromYouTubeSearch(playlistId) },
   { label: 'Local files…', icon: 'drive', run: () => addFromLocal(playlistId) },
   { label: 'Spotify link…', icon: 'spotify', run: () => addFromLink('spotify', playlistId) },
   { label: 'YouTube link…', icon: 'youtube', run: () => addFromLink('youtube', playlistId) },
@@ -205,7 +228,7 @@ export async function handleExternalDrop(dt, playlistId = null) {
       const missing = matched.filter((m) => !m.local);
       if (missing.length) {
         toast(
-          `${plural(missing.length, 'file')} ${missing.length === 1 ? 'isn’t' : 'aren’t'} in your music folder (${store.info.musicDir}): ${missing
+          `${plural(missing.length, 'file')} ${missing.length === 1 ? 'isn’t' : 'aren’t'} in your local music folder (${store.info.musicDir}): ${missing
             .slice(0, 3)
             .map((m) => m.name)
             .join(', ')}${missing.length > 3 ? ', …' : ''}`,
@@ -253,6 +276,23 @@ export async function removeAt(playlistId, positions) {
     undoable(`Removed ${plural(ids.length - next.length, 'track')} from ${listName(playlistId)}`, () =>
       store.setEntries(playlistId, ids, next),
     );
+  } catch (err) {
+    report(err);
+  }
+}
+
+/** Takes a track out of a playlist (every copy of it there), with 10 s to undo. */
+export async function removeFromPlaylist(playlistId, trackId) {
+  const ids = [...(store.listById.get(playlistId)?.ids ?? [])];
+  const next = ids.filter((id) => id !== trackId);
+  if (next.length === ids.length) return;
+  if (playlistId === store.currentList?.id) selection.clear();
+  try {
+    await store.setEntries(playlistId, next, ids);
+    const what = store.byId.get(trackId)?.title;
+    undoable(`Removed ${what ? `“${what}”` : 'the track'} from ${listName(playlistId)}`, () => store.setEntries(playlistId, ids, next), {
+      duration: 10_000,
+    });
   } catch (err) {
     report(err);
   }
@@ -380,22 +420,95 @@ export async function deletePlaylists(ids) {
   }
 }
 
-export async function findYouTubeLinks(target) {
-  const ids = target.playlistId ? (store.listById.get(target.playlistId)?.ids ?? []) : target.trackIds;
-  const todo = new Set(ids.filter((t) => !store.byId.get(t)?.youtube)).size;
-  const where = target.playlistId ? `in ${listName(target.playlistId)}` : 'selected';
-  if (!todo) return toast(`Every track ${where} already has a YouTube link`);
-  const ok = await ask({
-    title: 'Find YouTube links?',
-    message: `Searches YouTube for the ${plural(todo, 'track')} ${where} without a link and saves the best match for each. It runs in the background (about ${Math.max(1, Math.round((todo * 1.2) / 60))} min); existing links are left alone.`,
-    confirm: 'Find links',
-  });
-  if (!ok) return;
+/**
+ * Auto-link YouTube or Spotify: searches the platform in the background for tracks without a link,
+ * then you review the matches (clear / unsure) before anything is saved.
+ * target: { playlistId } | { trackIds } | { all: true }.
+ */
+export async function autoLinkSource(source, target, { confirm = true } = {}) {
+  const label = sourceMeta(source).label;
+  if (jobs.current?.status === 'running') {
+    return toast(`Already searching ${sourceMeta(jobs.current.source).label} for ${jobs.current.label}`, 'error');
+  }
+  if (source === 'spotify' && !store.info.spotifyApi?.configured) {
+    // The key is only needed here, so ask for it now (with the steps), then carry on.
+    ui.spotifyConnect = { then: () => autoLinkSource(source, target, { confirm }) };
+    return;
+  }
+  const ids = target.playlistId
+    ? (store.listById.get(target.playlistId)?.ids ?? [])
+    : (target.trackIds ?? store.tracks.map((t) => t.id));
+  const tracks = [...new Set(ids)].map((id) => store.byId.get(id)).filter(Boolean);
+  const where = target.playlistId ? `in ${listName(target.playlistId)}` : target.trackIds ? 'selected' : 'in your library';
+  const missing = tracks.filter((t) => !t[source]).length;
+  // Spotify also looks for another version of tracks it won't play, after checking any linked
+  // tracks that haven't been checked yet.
+  const blocked = source === 'spotify' ? tracks.filter(spotifyBlocked).length : 0;
+  const unchecked = source === 'spotify' ? tracks.filter((t) => t.spotify && !t.spotify_status).length : 0;
+  if (!missing && !blocked && !unchecked) {
+    return toast(source === 'spotify' ? `Every track ${where} already plays on Spotify` : `Every track ${where} already has a ${label} link`);
+  }
+  if (jobs.current?.pending) {
+    const ok = await ask({
+      title: 'Replace the unreviewed matches?',
+      message: `${plural(jobs.current.pending, `${sourceMeta(jobs.current.source).label} match`, `${sourceMeta(jobs.current.source).label} matches`)} for ${jobs.current.label} haven’t been reviewed yet. A new search replaces them.`,
+      confirm: 'Start a new search',
+      danger: true,
+    });
+    if (!ok) return;
+  }
+  if (confirm) {
+    const secs = (missing + blocked) * (source === 'spotify' ? 0.4 : 1.2) + unchecked * 0.35;
+    const mins = Math.max(1, Math.round(secs / 60));
+    const why = missing && blocked ? 'without a link or that Spotify won’t play' : blocked ? 'that Spotify won’t play' : 'without a link';
+    const lines = [];
+    if (missing + blocked) lines.push(`Searches ${label} for the ${plural(missing + blocked, 'track')} ${where} ${why}.`);
+    if (unchecked) {
+      lines.push(
+        lines.length
+          ? `It also checks whether Spotify plays the ${plural(unchecked, 'other linked track')} (not checked yet) and looks for another version of any it won’t.`
+          : `Checks whether Spotify plays the ${plural(unchecked, 'linked track')} ${where} (not checked yet) and looks for another version of any it won’t.`,
+      );
+    }
+    lines.push(`About ${mins} min, in the background. You review the matches, clear and unsure, before anything is saved.`);
+    const ok = await ask({ title: `Auto-link ${label}?`, message: lines.join(' '), confirm: `Search ${label}` });
+    if (!ok) return;
+  }
   try {
-    await jobs.startYouTube(target.playlistId ? { playlistId: target.playlistId } : { trackIds: [...new Set(target.trackIds)] });
+    await jobs.start(source, target.playlistId ? { playlistId: target.playlistId } : target.trackIds ? { trackIds: [...new Set(target.trackIds)] } : { all: true });
   } catch (err) {
     report(err);
   }
+}
+
+/** Looks for a version of `track` that Spotify will play (its link won't, or it has none). */
+export const findSpotifyVersion = (track) => autoLinkSource('spotify', { trackIds: [track.id] }, { confirm: false });
+
+/** The menu behind a struck-through Spotify icon. */
+export function openSpotifyFix(anchor, track) {
+  const href = sourceHref('spotify', track.spotify);
+  openMenu(anchor, [
+    { heading: `Spotify: ${spotifyReason(track)}` },
+    { label: 'Find another version on Spotify', icon: 'sparkles', run: () => findSpotifyVersion(track) },
+    { label: 'Paste a Spotify link…', icon: 'edit', run: () => editTrack(track) },
+    ...(href ? [{ label: 'Open on Spotify', icon: 'external', run: () => window.open(href, '_blank', 'noopener') }] : []),
+  ]);
+}
+
+export const openReview = () => (ui.review = true);
+
+/** Menu entries for auto-linking links (+ reviewing matches that are waiting). */
+function linkItems(target) {
+  const running = jobs.current?.status === 'running';
+  const items = [
+    { label: 'Auto-link Spotify…', icon: 'spotify', disabled: running, run: () => autoLinkSource('spotify', target) },
+    { label: 'Auto-link YouTube…', icon: 'youtube', disabled: running, run: () => autoLinkSource('youtube', target) },
+  ];
+  if (jobs.current?.pending) {
+    const label = sourceMeta(jobs.current.source).label;
+    items.push({ label: `Review ${label} matches (${fmtCount(jobs.current.pending)})`, icon: 'check', run: openReview });
+  }
+  return items;
 }
 
 export const openAutoLink = (trackIds, title) => (ui.autoLink = { trackIds, title });
@@ -403,7 +516,7 @@ export const openAutoLink = (trackIds, title) => (ui.autoLink = { trackIds, titl
 function playTracks(tracks) {
   const first = tracks.find(isPlayable);
   if (first) player.play(first, tracks);
-  else toast('None of these have a local file to play', 'error');
+  else toast('None of these have anything to play: add local files or links', 'error');
 }
 
 /** "Add to playlist" submenu: folders as submenus, plus search. */
@@ -426,8 +539,8 @@ export function playlistMenuItems(id) {
     { label: 'Play', icon: 'play', disabled: !tracks.some(isPlayable), run: () => playTracks(tracks) },
     { label: 'Add track', icon: 'plus', items: addMenuItems(id) },
     '-',
-    { label: 'Find YouTube links', icon: 'youtube', disabled: running, run: () => findYouTubeLinks({ playlistId: id }) },
     { label: 'Auto-link local files…', icon: 'sparkles', run: () => openAutoLink([...new Set(list.ids)], list.name) },
+    ...linkItems({ playlistId: id }),
     '-',
     { label: 'Rename…', icon: 'edit', run: () => renamePlaylist(id) },
     { label: list.description ? 'Edit description…' : 'Add a description…', icon: 'file', run: () => editDescription(id) },
@@ -444,6 +557,7 @@ export function openLibraryMenu(where) {
   show(where, [
     { label: 'Add track', icon: 'plus', items: addMenuItems(null) },
     { label: 'Auto-link local files…', icon: 'sparkles', run: () => openAutoLink(null, 'your library') },
+    ...linkItems({ all: true }),
     '-',
     { label: 'New playlist…', icon: 'list-plus', run: () => promptNewPlaylist() },
     { label: 'New folder…', icon: 'folder-plus', run: () => promptNewFolder() },
@@ -583,6 +697,22 @@ export function trackMenuItems(rows) {
     if (isPlayable(t)) {
       const active = player.currentId === t.id && !player.paused;
       items.push({ label: active ? 'Pause' : 'Play', icon: active ? 'pause' : 'play', run: () => player.toggle(t) });
+      const sources = playableSources(t);
+      if (sources.length > 1 || spotifyBlocked(t)) {
+        items.push({
+          label: 'Play from',
+          icon: 'wave',
+          items: [
+            ...(spotifyBlocked(t) ? [{ label: 'Spotify', icon: 'spotify', hint: `Not playable: ${spotifyReason(t)}`, disabled: true }] : []),
+            ...sources.map((src) => ({
+              label: sourceMeta(src).label,
+              icon: sourceMeta(src).icon,
+              checked: player.currentId === t.id && player.source === src,
+              run: () => player.play(t, undefined, { source: src }),
+            })),
+          ],
+        });
+      }
     }
   } else {
     items.push({ heading: `${fmtCount(rows.length)} selected` });
@@ -613,6 +743,15 @@ export function trackMenuItems(rows) {
     items.push({ label: t.local ? 'Change local file…' : 'Choose local file…', icon: 'folder', run: () => chooseLocalFile(t) });
     if (t.local) items.push({ label: 'Unlink local file', icon: 'unlink', run: () => unlinkLocalFile(t) });
     items.push({ label: t.locked ? 'Links & local file…' : 'Edit details…', icon: 'edit', run: () => editTrack(t) });
+    items.push({ label: t.youtube ? 'Change YouTube link…' : 'Find on YouTube…', icon: 'youtube', run: () => findOnYouTube(t) });
+    if (spotifyBlocked(t) || !t.spotify) {
+      items.push({
+        label: spotifyBlocked(t) ? 'Find a playable version on Spotify…' : 'Find on Spotify…',
+        icon: 'spotify',
+        hint: spotifyBlocked(t) ? `This link: ${spotifyReason(t)}` : undefined,
+        run: () => findSpotifyVersion(t),
+      });
+    }
     const open = store.sources
       .filter((s) => s !== 'local')
       .map((s) => ({ s, href: sourceHref(s, t[s]) }))
@@ -623,13 +762,20 @@ export function trackMenuItems(rows) {
       items.push({
         label: `In ${plural(t.playlists.length, 'playlist')}`,
         icon: 'library',
-        items: () => t.playlists.map((id) => ({ label: store.playlistName(id), hue: hue(store.playlistName(id)), checked: id === here, run: () => (location.hash = playlistHref(id)) })),
+        items: () =>
+          t.playlists.map((id) => ({
+            label: store.playlistName(id),
+            hue: hue(store.playlistName(id)),
+            checked: id === here,
+            run: () => (location.hash = playlistHref(id)),
+            remove: { label: `Remove from ${store.playlistName(id)}`, run: () => removeFromPlaylist(id, t.id) },
+          })),
       });
     }
   } else {
     items.push(
       { label: 'Auto-link local files…', icon: 'sparkles', run: () => openAutoLink(ids, `${plural(ids.length, 'selected track')}`) },
-      { label: 'Find YouTube links', icon: 'youtube', disabled: jobs.current?.status === 'running', run: () => findYouTubeLinks({ trackIds: ids }) },
+      ...linkItems({ trackIds: ids }),
     );
   }
   items.push('-', {
@@ -673,9 +819,22 @@ export async function chooseSpotifyExport() {
   }
 }
 
-export async function downloadBackup() {
+/** This page's own preferences (sidebar width, open folders, volume…), kept in backups too. */
+function pagePrefs() {
+  const prefs = {};
   try {
-    const name = await download('/backup');
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (k?.startsWith('playlister:')) prefs[k] = localStorage.getItem(k);
+    }
+  } catch {}
+  return prefs;
+}
+
+/** Downloads a backup of everything; `includeSecrets: false` leaves the Spotify API key out. */
+export async function downloadBackup({ includeSecrets = true } = {}) {
+  try {
+    const name = await download('/backup', { prefs: pagePrefs(), includeSecrets });
     toast(`Saved ${name}`);
     return true;
   } catch (err) {
@@ -684,12 +843,12 @@ export async function downloadBackup() {
   }
 }
 
-/** Restores a backup zip chosen by the user (asks first if a library exists). */
+/** Restores a backup zip chosen by the user (asks first if a library exists), then reloads. */
 export async function restoreBackup(file) {
   if (store.info.initialized) {
     const ok = await ask({
       title: 'Restore this backup?',
-      message: `Your current library is replaced by the one in ${file.name}. It’s backed up to ${store.info.dataDir}/backups/ first.`,
+      message: `Your current library and settings are replaced by the ones in ${file.name}. They’re backed up to ${store.info.dataDir}/backups/ first.`,
       confirm: 'Restore',
       danger: true,
     });
@@ -697,7 +856,15 @@ export async function restoreBackup(file) {
   }
   try {
     const r = await store.restore(file);
-    toast(`Restored ${fmtCount(r.playlists)} playlists and ${fmtCount(r.tracks)} tracks`);
+    try {
+      for (const [k, v] of Object.entries(r.prefs ?? {})) {
+        if (k.startsWith('playlister:') && typeof v === 'string') localStorage.setItem(k, v);
+      }
+    } catch {}
+    let message = `Restored ${plural(r.playlists, 'playlist')}${r.folders ? ` (in ${plural(r.folders, 'folder')})` : ''} and ${plural(r.tracks, 'track')}`;
+    if (!r.musicDirFound) message += `. Your local music folder (${r.musicDir}) isn’t on this computer: choose it in Settings`;
+    toastAfterReload(message, r.musicDirFound ? 'info' : 'error');
+    location.reload(); // so the restored page preferences (sidebar, folders, volume) apply too
     return true;
   } catch (err) {
     report(err);

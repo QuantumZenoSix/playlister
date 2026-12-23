@@ -141,6 +141,14 @@ class Store {
     this.lastRefresh = Date.now();
   }
 
+  /** Applies Spotify playability results ({ [trackId]: 'ok' | reason }) without a full refresh. */
+  patchSpotify(statuses) {
+    if (!statuses || !Object.keys(statuses).length) return;
+    this.tracks = this.tracks.map((t) =>
+      Object.hasOwn(statuses, t.id) ? { ...t, spotify_status: statuses[t.id], spotifyLocked: statuses[t.id] === 'ok' && t.spotifyLocked } : t,
+    );
+  }
+
   setRoute() {
     this.view = parseRoute();
     this.sort = null;

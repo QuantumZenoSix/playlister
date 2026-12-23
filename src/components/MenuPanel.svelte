@@ -7,7 +7,8 @@
    * One menu panel. Items:
    *   '-'                                   separator
    *   { heading }                           section title
-   *   { label, icon?, hue?, hint?, checked?, danger?, disabled?, run }
+   *   { label, icon?, hue?, hint?, checked?, danger?, disabled?, run, remove? }
+   *       remove: { label, run } adds a small ✕ button at the end of the item
    *   { label, icon?, items: Item[] | () => Item[], search? }   opens a submenu
    *
    * `at` is { x, y } (a point), { anchor: DOMRect } (below a button) or { beside: DOMRect } (submenu).
@@ -92,7 +93,7 @@
   }
 
   async function onkeydown(e) {
-    const buttons = [...el.querySelectorAll(':scope > .list > .item:not(:disabled)')];
+    const buttons = [...el.querySelectorAll(':scope > .list .item:not(:disabled)')];
     const i = buttons.indexOf(document.activeElement);
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
       e.preventDefault();
@@ -114,11 +115,37 @@
   function onback(e) {
     if (e.target === el) return; // came from this panel: let the parent handle it
     e.stopPropagation();
-    const btn = el.querySelector(`:scope > .list > .item[data-index="${open}"]`);
+    const btn = el.querySelector(`:scope > .list .item[data-index="${open}"]`);
     open = -1;
     btn?.focus();
   }
 </script>
+
+{#snippet entry(it, i)}
+  <button
+    class={['item', { danger: it.danger, open: open === i }]}
+    role="menuitem"
+    data-index={i}
+    disabled={it.disabled}
+    onpointerenter={(e) => onenter(i, it, e)}
+    onclick={(e) => activate(i, it, e)}
+  >
+    {#if it.hue != null}
+      <span class="swatch" style:--h={it.hue}></span>
+    {:else if it.icon}
+      <Icon name={it.icon} />
+    {:else}
+      <span class="blank"></span>
+    {/if}
+    <span class="label">
+      {it.label}
+      {#if it.hint}<small>{it.hint}</small>{/if}
+    </span>
+    {#if it.checked}<span class="check"><Icon name="check" /></span>{/if}
+    {#if it.kbd}<kbd>{it.kbd}</kbd>{/if}
+    {#if it.items}<span class="more"><Icon name="chevron" /></span>{/if}
+  </button>
+{/snippet}
 
 <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
 <div
@@ -145,30 +172,15 @@
         <div class="sep"></div>
       {:else if it.heading}
         <div class="heading">{it.heading}</div>
+      {:else if it.remove}
+        <div class="with-x">
+          {@render entry(it, i)}
+          <button class="x" title={it.remove.label} aria-label={it.remove.label} onclick={() => onpick({ run: it.remove.run })}>
+            <Icon name="x" />
+          </button>
+        </div>
       {:else}
-        <button
-          class={['item', { danger: it.danger, open: open === i }]}
-          role="menuitem"
-          data-index={i}
-          disabled={it.disabled}
-          onpointerenter={(e) => onenter(i, it, e)}
-          onclick={(e) => activate(i, it, e)}
-        >
-          {#if it.hue != null}
-            <span class="swatch" style:--h={it.hue}></span>
-          {:else if it.icon}
-            <Icon name={it.icon} />
-          {:else}
-            <span class="blank"></span>
-          {/if}
-          <span class="label">
-            {it.label}
-            {#if it.hint}<small>{it.hint}</small>{/if}
-          </span>
-          {#if it.checked}<span class="check"><Icon name="check" /></span>{/if}
-          {#if it.kbd}<kbd>{it.kbd}</kbd>{/if}
-          {#if it.items}<span class="more"><Icon name="chevron" /></span>{/if}
-        </button>
+        {@render entry(it, i)}
       {/if}
     {/each}
   </div>
@@ -254,6 +266,40 @@
   .item.danger,
   .item.danger > :global(svg) {
     color: var(--danger);
+  }
+  .with-x {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+  }
+  .with-x .item {
+    flex: 1;
+    min-width: 0;
+  }
+  .x {
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: 28px;
+    height: 28px;
+    border-radius: 7px;
+    color: var(--text-3);
+    font-size: 14px;
+    opacity: 0.55;
+    transition:
+      opacity 0.12s,
+      color 0.12s,
+      background 0.12s;
+  }
+  .with-x:hover .x,
+  .x:focus-visible {
+    opacity: 1;
+  }
+  .x:hover,
+  .x:focus-visible {
+    background: color-mix(in srgb, var(--danger) 16%, transparent);
+    color: var(--danger);
+    outline: none;
   }
   .blank {
     width: 16px;

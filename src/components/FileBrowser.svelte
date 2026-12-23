@@ -265,7 +265,7 @@
           <div class="msg error">
             <Icon name="alert" /><span>{error}</span>
             {#if inMusic && !listing}
-              <button class="btn ghost sm" onclick={toSettings}><Icon name="settings" />Change music folder</button>
+              <button class="btn ghost sm" onclick={toSettings}><Icon name="settings" />Change local music folder</button>
             {/if}
           </div>
         {/if}

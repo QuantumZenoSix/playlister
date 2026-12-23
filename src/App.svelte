@@ -13,6 +13,10 @@
   import SelectionBar from './components/SelectionBar.svelte';
   import PromptDialog from './components/PromptDialog.svelte';
   import FileBrowser from './components/FileBrowser.svelte';
+  import YouTubeSearch from './components/YouTubeSearch.svelte';
+  import LinkReviewDialog from './components/LinkReviewDialog.svelte';
+  import SpotifyConnectDialog from './components/SpotifyConnectDialog.svelte';
+  import PlayerDock from './components/PlayerDock.svelte';
   import Welcome from './components/Welcome.svelte';
   import JobStatus from './components/JobStatus.svelte';
   import Menu from './components/Menu.svelte';
@@ -143,7 +147,7 @@
         <div class="drop-card">
           <Icon name="plus" />
           <b>Drop to add to {store.currentList ? `“${store.currentList.name}”` : 'your library'}</b>
-          <span>Audio files from your music folder, or a Spotify, YouTube or Bandcamp link</span>
+          <span>Audio files from your local music folder, or a Spotify, YouTube or Bandcamp link</span>
         </div>
       </div>
     {/if}
@@ -177,6 +181,7 @@
 
   <Player />
 </div>
+<PlayerDock />
 <SelectionBar />
 <JobStatus />
 {/if}
@@ -188,6 +193,9 @@
 <BatchAddDialog />
 <PromptDialog />
 <FileBrowser />
+<YouTubeSearch />
+<LinkReviewDialog />
+<SpotifyConnectDialog />
 <Menu />
 <Toasts />
 

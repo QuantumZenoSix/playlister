@@ -1,0 +1,145 @@
+/**
+ * Spotify Web API search, for Spotify auto-link. Uses the client-credentials flow with your own
+ * (free) Spotify developer app: no user login, no Premium needed for search.
+ */
+import { norm } from './spotify.js';
+import { coreTitle } from './files.js';
+import { HttpError, sleep } from './util.js';
+
+let token = null; // { value, expires, key }
+
+async function accessToken({ clientId, clientSecret }) {
+  const key = `${clientId}:${clientSecret}`;
+  if (token?.key === key && Date.now() < token.expires - 60_000) return token.value;
+  let res;
+  try {
+    res = await fetch('https://accounts.spotify.com/api/token', {
+      method: 'POST',
+      headers: {
+        Authorization: `Basic ${Buffer.from(key).toString('base64')}`,
+        'Content-Type': 'application/x-www-form-urlencoded',
+      },
+      body: 'grant_type=client_credentials',
+      signal: AbortSignal.timeout(15_000),
+    });
+  } catch {
+    throw new HttpError(502, 'Couldn’t reach Spotify');
+  }
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok || !data.access_token) {
+    token = null;
+    if (data.error === 'invalid_client') throw new HttpError(400, 'Spotify didn’t accept that Client ID / Client secret');
+    throw new HttpError(502, `Spotify login failed (${res.status}${data.error_description ? `: ${data.error_description}` : ''})`);
+  }
+  token = { value: data.access_token, expires: Date.now() + (data.expires_in ?? 3600) * 1000, key };
+  return token.value;
+}
+
+/** Checks a Client ID / secret pair by asking for a token. */
+export const checkCredentials = (creds) => accessToken(creds).then(() => true);
+
+/** Track search: [{ id, title, artists, album, seconds, thumb }]. Waits out rate limits. */
+export async function searchSpotify(creds, query, { limit = 10 } = {}) {
+  for (let attempt = 0; attempt < 4; attempt++) {
+    const url = `https://api.spotify.com/v1/search?type=track&limit=${limit}&q=${encodeURIComponent(query)}`;
+    let res;
+    try {
+      res = await fetch(url, { headers: { Authorization: `Bearer ${await accessToken(creds)}` }, signal: AbortSignal.timeout(15_000) });
+    } catch (err) {
+      if (err instanceof HttpError) throw err;
+      throw new Error('Couldn’t reach Spotify');
+    }
+    if (res.status === 401) {
+      token = null; // expired early: get a new one
+      continue;
+    }
+    if (res.status === 429) {
+      await sleep(Math.min(30, Number(res.headers.get('retry-after')) || 2) * 1000);
+      continue;
+    }
+    if (!res.ok) {
+      const data = await res.json().catch(() => ({}));
+      throw new Error(`Spotify search failed (${res.status}${data.error?.message ? `: ${data.error.message}` : ''})`);
+    }
+    const data = await res.json();
+    return (data.tracks?.items ?? []).filter(Boolean).map((i) => ({
+      id: i.id,
+      title: i.name,
+      artists: (i.artists ?? []).map((a) => a.name),
+      album: i.album?.name ?? '',
+      seconds: Math.round((i.duration_ms ?? 0) / 1000),
+      thumb: [...(i.album?.images ?? [])].sort((a, b) => a.width - b.width).find((im) => im.width >= 64)?.url ?? '',
+    }));
+  }
+  throw new Error('Spotify keeps rate-limiting the search; try again in a minute');
+}
+
+const VARIANTS = ['live', 'remix', 'rmx', 'acoustic', 'instrumental', 'demo', 'karaoke', 'cover', 'reprise', 'unplugged', 'acapella'];
+const words = (s) => norm(s).split(' ').filter(Boolean);
+const mainArtist = (a) => String(a ?? '').split(/\s*(?:,|;|&|\bfeat\.?\s|\bft\.?\s)\s*/i)[0];
+
+/**
+ * Searches Spotify for a track and sorts the results into "clear" (same title and artist, same
+ * version, and the same length when we know it), "close" (the artist matches, but something
+ * doesn't) or "weak" (only the title matches).
+ */
+export async function findOnSpotify(creds, track) {
+  const title = coreTitle(track.title);
+  const artist = mainArtist(track.artist);
+  let results = await searchSpotify(creds, artist ? `track:"${title}" artist:"${artist}"` : `track:"${title}"`);
+  if (!results.length) results = await searchSpotify(creds, `${artist} ${title}`.trim());
+
+  const coreN = norm(title);
+  const fullN = norm(track.title);
+  const coreWords = words(title);
+  const artistsN = [norm(track.artist), norm(artist)].filter(Boolean);
+  const albumN = norm(track.album);
+  const len = Number(track.duration) || 0;
+  const ownVariants = new Set(VARIANTS.filter((v) => words(track.title).includes(v)));
+
+  const ranked = [];
+  results.forEach((r, i) => {
+    const rWords = new Set(words(r.title));
+    const exact = norm(coreTitle(r.title)) === coreN || norm(r.title) === fullN;
+    if (!exact && !coreWords.every((w) => rWords.has(w))) return;
+    const artistHit = r.artists.some((a) => {
+      const an = norm(a);
+      const set = new Set(an.split(' '));
+      return artistsN.some((x) => x === an || (x.includes(' ') && x.split(' ').every((w) => set.has(w))));
+    });
+    const albumHit = Boolean(albumN) && norm(r.album) === albumN;
+    const diff = len && r.seconds ? Math.abs(r.seconds - len) : null;
+    const variant = VARIANTS.some((v) => rWords.has(v) !== ownVariants.has(v));
+    const score =
+      (exact ? 2 : 0) +
+      (artistHit ? 4 : -1) +
+      (albumHit ? 2 : 0) +
+      (diff == null ? 0 : diff <= 3 ? 2 : diff <= 10 ? 1 : diff > 30 ? -2 : 0) -
+      (variant ? 2 : 0) -
+      0.2 * i;
+    ranked.push({ r, score, exact, artistHit, albumHit, diff, variant });
+  });
+  ranked.sort((a, b) => b.score - a.score);
+  if (!ranked.length) return { kind: 'none', candidates: [] };
+
+  const [best] = ranked;
+  const clear = best.exact && best.artistHit && !best.variant && (best.diff == null || best.diff <= 5);
+  const why = (x) =>
+    [
+      x.artistHit ? 'artist' : 'title only',
+      x.albumHit && 'album',
+      x.diff != null && (x.diff <= 5 ? 'same length' : `${x.diff}s off`),
+      x.variant && 'different version',
+    ].filter(Boolean);
+  return {
+    kind: clear ? 'clear' : best.artistHit ? 'close' : 'weak',
+    candidates: ranked.slice(0, 4).map((x) => ({
+      id: x.r.id,
+      title: x.r.title,
+      sub: [x.r.artists.join(', '), x.r.album].filter(Boolean).join(' · '),
+      seconds: x.r.seconds,
+      thumb: x.r.thumb,
+      by: why(x),
+    })),
+  };
+}

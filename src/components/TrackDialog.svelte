@@ -1,13 +1,13 @@
 <script>
   import { untrack } from 'svelte';
   import Icon from './Icon.svelte';
-  import { ui } from '../lib/ui.svelte.js';
+  import { ui, searchOnYouTube } from '../lib/ui.svelte.js';
   import { store } from '../lib/store.svelte.js';
   import { api } from '../lib/api.js';
   import { toast } from '../lib/toast.svelte.js';
-  import { sourceMeta, sourceHref, searchUrl } from '../lib/sources.js';
+  import { sourceMeta, sourceHref, searchUrl, spotifyBlocked, spotifyReason } from '../lib/sources.js';
   import { fmtTime, hue, playlistHref } from '../lib/util.js';
-  import { browseLocalFile, confirmDeleteTracks } from '../lib/actions.js';
+  import { browseLocalFile, confirmDeleteTracks, findSpotifyVersion } from '../lib/actions.js';
 
   let dialog = $state();
   let titleInput = $state();
@@ -25,12 +25,23 @@
   const spotifyHref = $derived(track ? sourceHref('spotify', track.spotify) : null);
   const target = $derived(isNew && req.playlistId ? store.playlistName(req.playlistId) : '');
   const spotifyMeta = sourceMeta('spotify');
+  /** The saved Spotify link won't play here (and hasn't been changed in the form). */
+  const blocked = $derived.by(() => {
+    const live = track && (store.byId.get(track.id) ?? track);
+    return live && spotifyBlocked(live) && form.spotify.trim() === live.spotify ? spotifyReason(live) : '';
+  });
+
+  function findAnother() {
+    const t = track;
+    close();
+    findSpotifyVersion(t);
+  }
   const localMeta = sourceMeta('local');
 
   const localNote = $derived.by(() => {
     const v = (form.local ?? '').trim();
-    if (!v) return { kind: '', text: `Not linked. Browse your music folder (${store.info.musicDir}) or paste a path.` };
-    if (!track || v !== track.local) return { kind: '', text: 'Paths inside your music folder are saved relative to it.' };
+    if (!v) return { kind: '', text: `Not linked. Browse your local music folder (${store.info.musicDir}) or paste a path.` };
+    if (!track || v !== track.local) return { kind: '', text: 'Paths inside your local music folder are saved relative to it.' };
     if (track.local_status === 'ok') return { kind: 'ok', text: 'File found.' };
     if (track.local_status === 'unsupported') return { kind: 'warn', text: 'Browsers can’t play this file type.' };
     return { kind: 'warn', text: 'File not found. Browse to fix the link.' };
@@ -103,6 +114,17 @@
     }
   }
 
+  /** In-page YouTube search; the chosen video becomes the link (and fills an empty new track). */
+  async function findYouTube() {
+    const pick = await searchOnYouTube({
+      query: `${form.artist} ${form.title}`.trim(),
+      track: { title: form.title, artist: form.artist },
+    });
+    if (!pick) return;
+    form.youtube = pick.url;
+    onLinkChange('youtube');
+  }
+
   /** Pasting a link into an empty new track fills in its details. */
   function onLinkChange(s) {
     const url = form[s]?.trim();
@@ -121,7 +143,8 @@
       return;
     }
     const body = { ...form };
-    if (locked) for (const k of ['title', 'artist', 'album', 'duration', 'spotify']) delete body[k];
+    if (locked) for (const k of ['title', 'artist', 'album', 'duration']) delete body[k];
+    if (track?.spotifyLocked) delete body.spotify;
     saving = true;
     error = '';
     try {
@@ -196,7 +219,7 @@
 
         <div class="section">Sources</div>
         <div class="sources">
-          {#if locked}
+          {#if track?.spotifyLocked}
             <div class="source">
               <span class={['src', spotifyHref ? 'on' : 'off']} style:--c={spotifyMeta.color} title="Spotify"><Icon name="spotify" /></span>
               {#if spotifyHref}
@@ -229,6 +252,15 @@
                 <Icon name="search" />Find
               </a>
             </div>
+            {#if blocked}
+              <p class="note warn">
+                <Icon name="alert" />
+                <span>
+                  Spotify won’t play this link ({blocked}); it plays from your other sources instead. Paste another version’s link, or
+                  <button type="button" class="linklike" onclick={findAnother}>find one automatically</button>.
+                </span>
+              </p>
+            {/if}
           {/if}
 
           {#each links as { s, meta } (s)}
@@ -243,7 +275,11 @@
                 autocomplete="off"
                 spellcheck="false"
               />
-              {#if meta.search}
+              {#if s === 'youtube'}
+                <button type="button" class="btn ghost sm side" onclick={findYouTube} title="Search YouTube without leaving the page">
+                  <Icon name="search" />Find
+                </button>
+              {:else if meta.search}
                 <a
                   class={['btn ghost sm side', { disabled: !searchUrl(s, form) }]}
                   href={searchUrl(s, form)}
@@ -421,6 +457,26 @@
     margin: 12px 0 0;
     color: var(--accent-2);
     font-size: 12.5px;
+  }
+  .note.warn {
+    align-items: flex-start;
+    margin: -2px 0 4px 40px;
+    color: var(--warn);
+    line-height: 1.45;
+  }
+  .note.warn > :global(svg) {
+    flex: none;
+    margin-top: 2px;
+  }
+  .linklike {
+    padding: 0;
+    color: inherit;
+    font: inherit;
+    text-decoration: underline;
+    text-underline-offset: 2px;
+  }
+  .linklike:hover {
+    color: var(--text);
   }
 
   .section {

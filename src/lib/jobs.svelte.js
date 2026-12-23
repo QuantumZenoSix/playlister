@@ -1,58 +1,56 @@
 import { api } from './api.js';
-import { store } from './store.svelte.js';
 import { toast } from './toast.svelte.js';
+import { ui } from './ui.svelte.js';
+import { sourceMeta } from './sources.js';
 
-/** Follows the server's background job (finding YouTube links for a playlist). */
+/**
+ * Follows the server's auto-link job (YouTube or Spotify). While it runs, a chip shows progress;
+ * once it's done, its matches wait (even across reloads) until they're reviewed or discarded.
+ */
 class Jobs {
   current = $state.raw(null);
   #timer = 0;
-  #saved = 0;
 
   async poll() {
     try {
       const { job } = await api('/jobs/current');
-      this.#apply(job);
+      this.update(job);
     } catch {
       this.#schedule(3000);
     }
   }
 
-  /** { playlistId } or { trackIds } */
-  async startYouTube(body) {
-    const job = await api('/youtube/find', { method: 'POST', body });
-    this.#saved = 0;
-    this.#apply(job);
+  /** source: 'youtube' | 'spotify'; target: { playlistId } | { trackIds } | { all: true } */
+  async start(source, target) {
+    const job = await api('/autolink/start', { method: 'POST', body: { source, ...target } });
+    this.update(job);
     return job;
   }
 
   async cancel() {
     const { job } = await api('/jobs/current/cancel', { method: 'POST' });
-    this.#apply(job);
+    this.update(job);
   }
 
-  dismiss() {
-    this.current = null;
+  async discard() {
+    await api('/autolink/discard', { method: 'POST' });
+    this.update(null);
   }
 
-  #apply(job) {
+  /** Applies a job view from the server (kept while running or while matches await review). */
+  update(job) {
     const wasRunning = this.current?.status === 'running';
-    if (job && job.status !== 'running' && !wasRunning) {
-      // A job that finished before this page loaded isn't news.
-      this.current = this.current?.id === job.id ? job : null;
-      return;
-    }
-    this.current = job;
-    if (!job) return;
-    if (job.saved !== this.#saved) {
-      this.#saved = job.saved;
-      store.refresh();
-    }
-    if (job.status === 'running') return this.#schedule(1000);
-    if (wasRunning) {
-      store.refresh();
-      if (job.status === 'error') toast(job.error, 'error');
-      else toast(`Found YouTube links for ${job.found} of ${job.total} tracks in ${job.label}`);
-    }
+    this.current = job && (job.status === 'running' || job.pending > 0) ? job : null;
+    if (job?.status === 'running') return this.#schedule(1000);
+    if (!wasRunning || !job) return;
+    const label = sourceMeta(job.source).label;
+    if (job.status === 'error') toast(job.error, 'error');
+    else if (job.pending) {
+      toast(`${label} matches for ${job.label} are ready: ${job.clear} clear, ${job.close + job.weak} unsure`, 'info', {
+        action: { label: 'Review', run: () => (ui.review = true) },
+      });
+    } else if (job.fine && !job.none) toast(`Every track checked in ${job.label} already plays on ${label}`);
+    else toast(`No ${label} matches found for ${job.label}${job.fine ? ` (${job.fine} already play on ${label})` : ''}`);
   }
 
   #schedule(ms) {

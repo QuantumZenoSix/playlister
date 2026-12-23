@@ -3,9 +3,9 @@ import { toast } from './toast.svelte.js';
 /** The last undoable change (playlist edits) — offered in a toast and on Ctrl/⌘+Z. */
 let last = null;
 
-export function undoable(message, undo) {
+export function undoable(message, undo, { duration = 0 } = {}) {
   last = { undo, at: Date.now() };
-  toast(message, 'info', { action: { label: 'Undo', run: runUndo } });
+  toast(message, 'info', { action: { label: 'Undo', run: runUndo }, duration });
 }
 
 export async function runUndo() {

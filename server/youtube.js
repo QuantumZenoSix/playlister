@@ -45,7 +45,7 @@ async function scrape(query) {
   if (!m) throw new Error('Unexpected response from YouTube');
   const found = [];
   (function walk(o) {
-    if (!o || typeof o !== 'object' || found.length >= 10) return;
+    if (!o || typeof o !== 'object' || found.length >= 15) return;
     if (o.videoRenderer?.videoId) {
       found.push(o.videoRenderer);
       return;
@@ -66,7 +66,7 @@ async function viaYtDlp(query) {
   try {
     const { stdout } = await run(
       'yt-dlp',
-      ['--flat-playlist', '--no-warnings', '--print', '%(id)s\t%(title)s\t%(channel)s\t%(duration)s', `ytsearch5:${query}`],
+      ['--flat-playlist', '--no-warnings', '--print', '%(id)s\t%(title)s\t%(channel)s\t%(duration)s', `ytsearch10:${query}`],
       { timeout: 45_000 },
     );
     ytDlp = true;
@@ -100,41 +100,73 @@ export async function searchYouTube(query) {
 const SKIP = /\b(live|cover|karaoke|reaction|remix|instrumental|sped up|slowed|nightcore|8d|tutorial|lesson)\b/;
 const NOISE = new Set(['official', 'video', 'audio', 'music', 'mv', 'hd', 'hq', 'lyrics', 'lyric', '4k', 'remastered', 'remaster', 'feat', 'ft']);
 
-/** The result that's most likely the track itself, or null if none of them really fits. */
-export function pickVideo(results, track) {
+/**
+ * Scores search results against a track; results whose title lacks the track's title words are
+ * dropped. Best first. Each entry: { r, score, credited, official, variant }.
+ */
+export function rankVideos(results, track) {
   const want = norm(coreTitle(track.title)).split(' ').filter(Boolean);
   const artist = norm(track.artist).split(' ').filter(Boolean);
   const wantSet = new Set(norm(track.title).split(' '));
   const artistSet = new Set(artist);
   const own = norm(track.title);
-  let best = null;
-  let bestScore = -Infinity;
-  results.slice(0, 8).forEach((r, i) => {
+  const out = [];
+  results.slice(0, 10).forEach((r, i) => {
     const title = norm(r.title);
     const titleWords = new Set(title.split(' '));
     if (!want.length || !want.every((w) => titleWords.has(w))) return;
     const channel = norm(r.channel);
     const channelWords = new Set(channel.split(' '));
     let s = -0.4 * i;
-    if (artist.length) {
-      // Any word order: YouTube often has "Utada Hikaru" where Spotify says "Hikaru Utada".
-      const credited = artist.every((w) => titleWords.has(w) || channelWords.has(w));
-      s += credited ? 3 : -2;
-    }
-    if (channel.endsWith(' topic')) s += 1; // "Artist - Topic" = the album version
+    // Any word order: YouTube often has "Utada Hikaru" where Spotify says "Hikaru Utada".
+    const credited = artist.length > 0 && artist.every((w) => titleWords.has(w) || channelWords.has(w));
+    if (artist.length) s += credited ? 3 : -2;
+    const topic = channel.endsWith(' topic'); // "Artist - Topic" = the album version
+    if (topic) s += 1;
     // "Artist - Title …" is how proper uploads are named; fan uploads pile on extra words.
     const words = title.split(' ');
-    if (artist.length && words.slice(0, artist.length).every((w) => artistSet.has(w)) && want.every((w, k) => words[artist.length + k] === w)) {
-      s += 1.5;
-    }
+    const lead =
+      artist.length > 0 && words.slice(0, artist.length).every((w) => artistSet.has(w)) && want.every((w, k) => words[artist.length + k] === w);
+    if (lead) s += 1.5;
     let extra = 0;
     for (const w of titleWords) if (!wantSet.has(w) && !artistSet.has(w) && !NOISE.has(w) && !/^\d+$/.test(w)) extra++;
     s -= 0.15 * Math.min(extra, 10);
+    // A live/remix/cover video for a studio track, or a studio video for a live/remix track.
     const skip = SKIP.exec(title)?.[1];
-    if (skip && !own.includes(skip)) s -= 1.5;
-    if (s > bestScore) [best, bestScore] = [r, s];
+    const ownSkip = SKIP.exec(own)?.[1];
+    const variant = Boolean((skip && !own.includes(skip)) || (ownSkip && !title.includes(ownSkip)));
+    if (variant) s -= 1.5;
+    const ownChannel = artist.length > 0 && channel.replace(/ (vevo|official|music|topic)$/, '') === artist.join(' ');
+    out.push({ r, score: s, credited, official: topic || lead || ownChannel, variant });
   });
-  return bestScore > -1 ? best : null;
+  return out.sort((a, b) => b.score - a.score);
+}
+
+/** The result that's most likely the track itself, or null if none of them really fits. */
+export function pickVideo(results, track) {
+  const [best] = rankVideos(results, track);
+  return best && best.score > -1 ? best.r : null;
+}
+
+/**
+ * For YouTube auto-link: "clear" = credited to the artist, an official-looking upload (Topic
+ * channel, "Artist - Title", or the artist's own channel), not a live/cover/remix, and about the
+ * right length when the length is known. "close" = credited but not clearly official; "weak" =
+ * only the title matches.
+ */
+export function judgeVideos(results, track) {
+  const ranked = rankVideos(results, track).filter((x) => x.score > -3);
+  if (!ranked.length) return { kind: 'none', candidates: [] };
+  const [best] = ranked;
+  const len = Number(track.duration) || 0;
+  const lengthOk = !len || !best.r.seconds || Math.abs(best.r.seconds - len) <= Math.max(15, len * 0.1);
+  const kind = best.credited && best.official && !best.variant && lengthOk ? 'clear' : best.credited ? 'close' : 'weak';
+  const why = (x) =>
+    [x.credited ? 'artist' : 'title only', x.official && 'official', x.variant && 'different version'].filter(Boolean);
+  return {
+    kind,
+    candidates: ranked.slice(0, 4).map((x) => ({ id: x.r.id, title: x.r.title, channel: x.r.channel, seconds: x.r.seconds, by: why(x) })),
+  };
 }
 
 const JUNK =

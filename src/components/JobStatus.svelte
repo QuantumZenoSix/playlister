@@ -2,58 +2,47 @@
   import { fly } from 'svelte/transition';
   import Icon from './Icon.svelte';
   import { jobs } from '../lib/jobs.svelte.js';
+  import { ui } from '../lib/ui.svelte.js';
+  import { sourceMeta } from '../lib/sources.js';
   import { fmtCount, playlistHref } from '../lib/util.js';
 
   const job = $derived(jobs.current);
   const running = $derived(job?.status === 'running');
   const pct = $derived(job?.total ? Math.round((job.done / job.total) * 100) : 100);
-  const progress = $derived(
-    job
-      ? [
-          `${fmtCount(job.done)} / ${fmtCount(job.total)} checked`,
-          `${fmtCount(job.found)} found`,
-          job.missed && `${fmtCount(job.missed)} no good match`,
-        ]
-          .filter(Boolean)
-          .join(' · ')
-      : '',
-  );
-
-  // Finished jobs tidy themselves away after a while.
-  $effect(() => {
-    if (!job || running) return;
-    const t = setTimeout(() => jobs.dismiss(), 12_000);
-    return () => clearTimeout(t);
-  });
+  const found = $derived(job ? job.clear + job.close + job.weak : 0);
+  const meta = $derived(sourceMeta(job?.source ?? 'youtube'));
 </script>
 
 {#if job}
-  <div class={['job', { done: !running }]} transition:fly={{ y: 16, duration: 200 }} role="status">
-    <span class="ico"><Icon name="youtube" /></span>
+  <div class={['job', { done: !running }]} transition:fly={{ y: 16, duration: 200 }} role="status" style:--c={meta.color}>
+    <span class="ico"><Icon name={meta.icon} /></span>
     <div class="text">
       <div class="title">
         {#if running}
-          Finding YouTube links for {#if job.playlistId}<a href={playlistHref(job.playlistId)}>{job.label}</a>{:else}{job.label}{/if}
-        {:else if job.status === 'error'}
-          YouTube lookup stopped
+          Searching {meta.label} for
         {:else}
-          YouTube links {job.status === 'cancelled' ? 'stopped' : 'done'} for
-          {#if job.playlistId}<a href={playlistHref(job.playlistId)}>{job.label}</a>{:else}{job.label}{/if}
+          {meta.label} matches to review for
         {/if}
+        {#if job.playlistId}<a href={playlistHref(job.playlistId)}>{job.label}</a>{:else}{job.label}{/if}
       </div>
       <div class="meta">
-        {#if job.status === 'error'}
-          {job.error}
+        {#if running}
+          {fmtCount(job.done)} / {fmtCount(job.total)} searched · {fmtCount(found)} found
         {:else}
-          {progress}
+          {fmtCount(job.clear)} clear · {fmtCount(job.close + job.weak)} unsure{job.linked ? ` · ${fmtCount(job.linked)} linked` : ''}
         {/if}
       </div>
-      <div class="bar"><i style:width="{pct}%"></i></div>
+      {#if running}<div class="bar"><i style:width="{pct}%"></i></div>{/if}
     </div>
+    {#if found || job.pending}
+      <button class="btn ghost sm" onclick={() => (ui.review = true)}>Review</button>
+    {/if}
     {#if running}
       <button class="btn ghost sm" onclick={() => jobs.cancel()}>Stop</button>
     {:else}
-      <button class="icon-btn xs" aria-label="Dismiss" onclick={() => jobs.dismiss()}><Icon name="x" /></button>
+      <button class="icon-btn xs" aria-label="Discard these matches" title="Discard these matches" onclick={() => jobs.discard()}>
+        <Icon name="x" />
+      </button>
     {/if}
   </div>
 {/if}
@@ -61,14 +50,14 @@
 <style>
   .job {
     position: fixed;
-    right: 20px;
+    left: calc(var(--sidebar-w) + 20px);
     bottom: 20px;
-    z-index: 55;
+    z-index: 44;
     display: flex;
     align-items: center;
-    gap: 12px;
-    width: min(400px, calc(100vw - 24px));
-    padding: 12px 12px 12px 14px;
+    gap: 10px;
+    width: min(440px, calc(100vw - var(--sidebar-w) - 40px));
+    padding: 10px 10px 10px 12px;
     border-radius: 14px;
     border: 1px solid var(--border-2);
     background: #17171c;
@@ -85,8 +74,8 @@
     width: 34px;
     height: 34px;
     border-radius: 10px;
-    background: rgb(255 78 69 / 0.12);
-    color: #ff4e45;
+    background: color-mix(in srgb, var(--c) 14%, transparent);
+    color: var(--c);
     font-size: 16px;
   }
   .text {
@@ -122,19 +111,17 @@
     display: block;
     height: 100%;
     border-radius: inherit;
-    background: #ff4e45;
+    background: var(--c);
     transition: width 0.4s;
   }
-  .done .bar i {
-    background: #5fd38d;
-  }
-  /* Toasts own the bottom edge on narrow screens; sit under the top bar instead. */
   @media (max-width: 760px) {
     .job,
     :global(.has-player) ~ .job {
       top: calc(var(--topbar-h) + 4px);
       right: 12px;
+      left: 12px;
       bottom: auto;
+      width: auto;
     }
   }
 </style>

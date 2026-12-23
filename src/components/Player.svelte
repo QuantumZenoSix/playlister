@@ -2,6 +2,7 @@
   import Icon from './Icon.svelte';
   import Cover from './Cover.svelte';
   import { player } from '../lib/player.svelte.js';
+  import { sourceMeta } from '../lib/sources.js';
   import { fmtTime } from '../lib/util.js';
 
   let scrub = $state(null); // seconds, while dragging the seek bar
@@ -10,6 +11,8 @@
   const shown = $derived(scrub ?? player.time);
   const pct = $derived(player.duration ? (shown / player.duration) * 100 : 0);
   const vol = $derived(player.muted ? 0 : player.volume);
+  const via = $derived(player.source ? sourceMeta(player.source) : null);
+  const docked = $derived(player.source === 'youtube' || player.source === 'spotify');
 </script>
 
 <footer class={['player', { show: player.currentId }]} aria-label="Player">
@@ -19,6 +22,15 @@
       <div class="np-text">
         <div class="np-title">{track.title}</div>
         <div class="np-artist">{track.artist || 'Unknown artist'}</div>
+        {#if via}
+          <div class={['via', { loading: player.loading }]} style:--c={via.color}>
+            <Icon name={via.icon} />
+            <span>{player.loading ? `Loading from ${via.label}…` : `via ${via.label}`}</span>
+            {#if docked && player.dockHidden}
+              <button class="reveal" onclick={() => (player.dockHidden = false)}>show player</button>
+            {/if}
+          </div>
+        {/if}
       </div>
     </div>
 
@@ -63,8 +75,9 @@
     <div class="right">
       <button
         class="icon-btn sm"
-        title={vol ? 'Mute' : 'Unmute'}
+        title={player.volumeControl ? (vol ? 'Mute' : 'Unmute') : 'Spotify’s player has no volume control here'}
         aria-label={vol ? 'Mute' : 'Unmute'}
+        disabled={!player.volumeControl}
         onclick={() => player.toggleMute()}
       >
         <Icon name={vol ? 'volume' : 'mute'} />
@@ -78,6 +91,8 @@
         value={vol}
         style:--p="{vol * 100}%"
         aria-label="Volume"
+        disabled={!player.volumeControl}
+        title={player.volumeControl ? 'Volume' : 'Spotify’s player has no volume control here'}
         oninput={(e) => player.setVolume(Number(e.currentTarget.value))}
       />
       <button class="icon-btn sm" title="Close player" aria-label="Close player" onclick={() => player.close()}>
@@ -129,6 +144,40 @@
   .np-artist {
     color: var(--text-2);
     font-size: 12.5px;
+  }
+  .via {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    margin-top: 1px;
+    color: var(--text-3);
+    font-size: 11px;
+    white-space: nowrap;
+  }
+  .via :global(svg) {
+    flex: none;
+    color: var(--c);
+    font-size: 11px;
+    opacity: 0.85;
+  }
+  .via.loading span {
+    animation: blink 1.2s ease-in-out infinite;
+  }
+  @keyframes blink {
+    50% {
+      opacity: 0.45;
+    }
+  }
+  .reveal {
+    color: var(--accent-2);
+    font-size: 11px;
+  }
+  .reveal:hover {
+    text-decoration: underline;
+  }
+  .range:disabled {
+    opacity: 0.35;
+    cursor: not-allowed;
   }
 
   .center {

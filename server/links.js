@@ -51,16 +51,40 @@ export function spotifyTrackId(value) {
 export const spotifyUrl = (id) => `https://open.spotify.com/track/${id}`;
 const fromMs = (ms) => (Number(ms) > 0 ? String(Math.round(Number(ms) / 1000)) : '');
 
+/** The data behind Spotify's embed page for a track/album/playlist. */
+async function embedEntity(type, id) {
+  const html = await getHtml(`https://open.spotify.com/embed/${type}/${id}`, 'Spotify');
+  let props;
+  try {
+    props = JSON.parse(/<script id="__NEXT_DATA__" type="application\/json">(.+?)<\/script>/s.exec(html)[1]).props.pageProps;
+  } catch {}
+  // A track that's gone from Spotify still gets a page, marked 404.
+  if (props?.status === 404) throw new HttpError(404, 'Spotify says that doesn’t exist');
+  const entity = props?.state?.data?.entity;
+  if (!entity) throw new HttpError(502, 'Couldn’t read that Spotify page');
+  return entity;
+}
+
+/**
+ * Whether a Spotify track can be played here (Spotify answers for the country this computer is in).
+ * → { playable, reason } with reason e.g. PLAYABLE, COUNTRY_RESTRICTED, NOT_FOUND.
+ */
+export async function spotifyAvailability(id) {
+  let entity;
+  try {
+    entity = await embedEntity('track', id);
+  } catch (err) {
+    if (err.status === 404) return { playable: false, reason: 'NOT_FOUND' };
+    throw err;
+  }
+  const playable = entity.isPlayable !== false;
+  return { playable, reason: entity.playabilityReason || (playable ? 'PLAYABLE' : 'UNAVAILABLE') };
+}
+
 export async function spotifyDetails(value) {
   const ref = spotifyRef(value);
   if (!ref) throw new HttpError(400, 'That doesn’t look like a Spotify track, album or playlist link');
-  const html = await getHtml(`https://open.spotify.com/embed/${ref.type}/${ref.id}`, 'Spotify');
-  let entity;
-  try {
-    const m = /<script id="__NEXT_DATA__" type="application\/json">(.+?)<\/script>/s.exec(html);
-    entity = JSON.parse(m[1]).props.pageProps.state.data.entity;
-  } catch {}
-  if (!entity) throw new HttpError(502, 'Couldn’t read that Spotify page');
+  const entity = await embedEntity(ref.type, ref.id);
 
   if (ref.type === 'track') {
     return {
@@ -151,6 +175,26 @@ export async function bandcampDetails(value) {
     return { source: 'bandcamp', kind: 'album', name: tidy(data.name), tracks };
   }
   throw new HttpError(400, 'That doesn’t look like a Bandcamp track or album page');
+}
+
+const unescapeHtml = (s) =>
+  s.replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
+
+/**
+ * The audio stream of a Bandcamp track page (a signed MP3 URL that expires, so it's looked up at
+ * play time). Only tracks the artist lets you stream have one.
+ */
+export async function bandcampStream(value) {
+  const link = bandcampUrl(value);
+  if (!link || !/\/track\//.test(new URL(link).pathname)) throw new HttpError(400, 'Only Bandcamp track links can be played');
+  const html = await getHtml(link, 'Bandcamp');
+  let info;
+  try {
+    info = JSON.parse(unescapeHtml(/data-tralbum="([^"]+)"/.exec(html)[1])).trackinfo?.[0];
+  } catch {}
+  const stream = info?.file?.['mp3-128'];
+  if (!stream) throw new HttpError(404, 'Bandcamp doesn’t offer a stream for this track');
+  return { stream, duration: Number(info.duration) || 0 };
 }
 
 // ── Any link ─────────────────────────────────────────────────────────────
