@@ -20,6 +20,8 @@
   let unsure = $state([]);
   let tab = $state('clear');
   let preview = $state(null); // a candidate: { id, title, sub, seconds, thumb }
+  let stream = $state(''); // Bandcamp: the previewed track's audio
+  let streamError = $state('');
   let loading = $state(false);
   let saving = $state(false);
   let error = $state('');
@@ -30,7 +32,7 @@
   const clearChosen = $derived(clear.filter((p) => p.on));
   const unsureChosen = $derived(unsure.filter((p) => p.on));
   const pickOf = (p) => p.candidates.find((c) => c.id === p.pick) ?? p.candidates[0];
-  /** Works for both platforms: what differs is the logo, the preview player and the wording. */
+  /** Works for every platform: what differs is the logo, the preview player and the wording. */
   const source = $derived(job?.source ?? 'youtube');
   const meta = $derived(sourceMeta(source));
   const embed = (id) =>
@@ -44,6 +46,18 @@
       return;
     }
     untrack(load);
+  });
+
+  // Bandcamp previews play the track's stream (Bandcamp's own player can't start by itself).
+  $effect(() => {
+    const p = preview;
+    stream = '';
+    streamError = '';
+    if (!p || source !== 'bandcamp') return;
+    api(`/bandcamp/stream?url=${encodeURIComponent(p.id)}`, { background: true }).then(
+      (r) => preview === p && (stream = r.stream),
+      (err) => preview === p && (streamError = err.message),
+    );
   });
 
   async function load() {
@@ -144,7 +158,7 @@
 
 {#snippet video(v, p)}
   <button class={['thumb', source, { on: preview?.id === v.id }]} title="Preview" onclick={() => (preview = v)}>
-    {#if v.thumb}<img src={v.thumb} alt="" loading="lazy" referrerpolicy="no-referrer" />{/if}
+    {#if v.thumb}<img src={v.thumb} alt="" loading="lazy" referrerpolicy="no-referrer" onerror={(e) => (e.currentTarget.style.visibility = 'hidden')} />{/if}
     {#if v.seconds}<span class="len">{fmtTime(v.seconds)}</span>{/if}
     <span class="play"><Icon name="play" /></span>
   </button>
@@ -239,6 +253,9 @@
               {#if source === 'spotify'}
                 Same title and artist, the same version (not a live/remix/cover one) and, when the length is known, the same
                 length. Click a cover to preview it.
+              {:else if source === 'bandcamp'}
+                Same title, credited to the same artist, the same version (not a live/remix/demo one) and, when both lengths are
+                known, the same length. Click a cover to preview it.
               {:else}
                 Credited to the artist, an official-looking upload (an “Artist - Topic” channel, “Artist - Title”, or the
                 artist’s own channel) and not a live/cover/remix version. Click a thumbnail to preview it.
@@ -287,7 +304,27 @@
         </div>
 
         <aside class="preview">
-          {#if preview}
+          {#if preview && source === 'bandcamp'}
+            {#if preview.thumb}
+              <img
+                class="cover"
+                src={preview.thumb.replace(/_\d+\.jpg$/, '_10.jpg')}
+                alt=""
+                referrerpolicy="no-referrer"
+                onerror={(e) => (e.currentTarget.style.display = 'none')}
+              />
+            {/if}
+            <p class="ptitle">{preview.title}</p>
+            <p class="pmeta">{preview.sub}{preview.seconds ? ` · ${fmtTime(preview.seconds)}` : ''}</p>
+            {#if stream}
+              <audio class="audio" src={stream} controls {@attach (el) => void el.play().catch(() => {})}></audio>
+            {:else if streamError}
+              <p class="pmeta warn">Can’t preview this one here ({streamError}).</p>
+            {:else}
+              <p class="pmeta">Loading the preview…</p>
+            {/if}
+            <a class="open" href={preview.id} target="_blank" rel="noopener noreferrer"><Icon name="external" />Open on Bandcamp</a>
+          {:else if preview}
             {#key preview.id}
               <div class="player">
                 <iframe
@@ -302,7 +339,7 @@
             <p class="ptitle">{preview.title}</p>
             <p class="pmeta">{preview.sub}{preview.seconds ? ` · ${fmtTime(preview.seconds)}` : ''}</p>
           {:else}
-            <div class="empty"><Icon name={meta.icon} /><span>Click a {source === 'spotify' ? 'cover' : 'thumbnail'} to preview it here</span></div>
+            <div class="empty"><Icon name={meta.icon} /><span>Click a {source === 'youtube' ? 'thumbnail' : 'cover'} to preview it here</span></div>
           {/if}
         </aside>
       </div>
@@ -594,9 +631,34 @@
     height: 152px;
     background: transparent;
   }
-  .thumb.spotify {
+  .thumb.spotify,
+  .thumb.bandcamp {
     width: 54px;
     aspect-ratio: 1;
+  }
+  /* Bandcamp previews: the cover and an audio player. */
+  .preview .cover {
+    display: block;
+    width: 100%;
+    aspect-ratio: 1;
+    border-radius: 12px;
+    object-fit: cover;
+    background: var(--panel-2);
+  }
+  .preview .audio {
+    width: 100%;
+    margin-top: 8px;
+  }
+  .preview .warn {
+    color: var(--warn);
+  }
+  .preview .open {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    margin-top: 8px;
+    color: var(--accent-2);
+    font-size: 12.5px;
   }
   .player iframe {
     display: block;

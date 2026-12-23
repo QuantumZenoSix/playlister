@@ -28,7 +28,7 @@ import { appleCovers, bandcampCovers, spotifyCovers } from './coversearch.js';
 import { createLocalCopies, detectShare } from './localcopies.js';
 import { bestSpotifyMatch, checkCredentials, findOnSpotify, searchSpotify } from './spotifyapi.js';
 import { judgeVideos, pickVideo, searchYouTube, videoId, watchUrl, youtubeEmbeddable, youtubeLength } from './youtube.js';
-import { pickBandcamp, rankBandcamp, searchBandcamp } from './bandcamp.js';
+import { judgeBandcamp, pickBandcamp, rankBandcamp, searchBandcamp } from './bandcamp.js';
 import { createArtCache } from './art.js';
 import * as spotifyUser from './spotifyuser.js';
 import { LONG_WAIT, currentLimits, fmtWait, keepLimitsIn, labelOf } from './limits.js';
@@ -764,6 +764,16 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, spotif
         };
       },
     },
+    bandcamp: {
+      label: 'Bandcamp',
+      pause: () => 800 + Math.random() * 400, // Bandcamp's own search box's endpoint: gently
+      async find(t) {
+        const artist = String(t.artist ?? '').split(/\s*(?:,|;|&)\s*/)[0];
+        const results = await searchBandcamp(`${artist} ${files.coreTitle(t.title)}`.trim(), t);
+        // (The best result's length, from its page, when the track's own is known.)
+        return judgeBandcamp(results, t, { lengthOf: async (url) => (await bandcampDetails(url)).tracks?.[0]?.duration || 0 });
+      },
+    },
     spotify: {
       label: 'Spotify',
       pause: () => 120,
@@ -1415,6 +1425,12 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, spotif
     const by = ['another copy in your library'];
     for (const o of [...twins.same(r), ...twins.alike(r)]) {
       if (isUnlinked(r, source, o[source])) continue;
+      if (source === 'bandcamp') {
+        const url = o.bandcamp && bandcampUrl(o.bandcamp);
+        if (!url || url === bandcampUrl(r.bandcamp)) continue;
+        const thumb = !spotifyTrackId(o.spotify) ? o.art : '';
+        return { kind: 'clear', candidates: [{ id: url, title: o.title, sub: [o.artist, o.album].filter(Boolean).join(' · '), seconds: Number(o.duration) || 0, thumb, by }] };
+      }
       if (source === 'youtube') {
         const id = videoId(o.youtube);
         if (!id || ytBlocked(o) || id === videoId(r.youtube)) continue;
@@ -2537,7 +2553,7 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, spotif
      */
     async startAutoLink(input) {
       const source = input?.source;
-      if (!searchers[source]) throw new HttpError(400, 'Auto-link works for youtube or spotify');
+      if (!searchers[source]) throw new HttpError(400, 'Auto-link works for spotify, youtube or bandcamp');
       if (job?.status === 'running') throw new HttpError(409, `Already searching ${searchers[job.source].label} for ${job.label}`);
       const creds = source === 'spotify' ? await spotifyCreds() : null;
       if (source === 'spotify' && !creds) {
@@ -2598,13 +2614,19 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, spotif
           const row = byId.get(String(l?.id));
           if (!row) continue;
           // The match's length, if the track has none (searches report it).
-          const cand = job?.proposals.find((p) => p.id === row.id)?.candidates.find((c) => c.id === (source === 'youtube' ? videoId(l.value) : spotifyTrackId(l.value)));
+          const key = source === 'youtube' ? videoId(l.value) : source === 'bandcamp' ? bandcampUrl(l.value) : spotifyTrackId(l.value);
+          const cand = job?.proposals.find((p) => p.id === row.id)?.candidates.find((c) => (source === 'bandcamp' ? bandcampUrl(c.id) : c.id) === key);
           if (cand?.seconds > 0 && !hasLength(row)) row.duration = String(Math.round(cand.seconds));
           if (source === 'youtube') {
             const id = videoId(l.value);
             if (!id) continue;
             row.youtube = watchUrl(id);
             row.youtube_status = ''; // checked soon (in the background)
+          } else if (source === 'bandcamp') {
+            const url = bandcampUrl(l.value);
+            if (!url || !/\/track\//.test(url)) continue;
+            if (row.bandcamp !== url && !spotifyTrackId(row.spotify)) row.art = ''; // (its cover may come from Bandcamp)
+            row.bandcamp = url;
           } else {
             const id = spotifyTrackId(l.value);
             if (!id) continue;

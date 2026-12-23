@@ -4,6 +4,7 @@
  */
 import { norm } from './spotify.js';
 import { coreTitle } from './files.js';
+import { inOrder, sameLength, similar, words } from './match.js';
 import { HttpError } from './util.js';
 import { limitError, limitLeft, noteLimit, retryAfter, whenReady } from './limits.js';
 
@@ -109,4 +110,82 @@ export function pickBandcamp(results, track) {
     if (s > top) [best, top] = [r, s];
   }
   return top >= 4.5 ? best : null;
+}
+
+const mainArtist = (a) => String(a ?? '').split(/\s*(?:,|;|&|\sfeat\.?\s|\sft\.?\s)\s*/i)[0];
+
+/**
+ * Auto-link: sorts search results for a track into
+ *   clear      the same title, credited to the same artist, the same version (not live/remix/…),
+ *              and the same length when both lengths are known;
+ *   veryclose  the title's words in order, the artist nearly the same, the same length;
+ *   close      the artist matches and the title partly (or the album does);
+ *   weak       only the title matches;
+ *   none.
+ * Search results don't say how long a track is: `lengthOf(url)` (its page) is asked for the best
+ * result only, when the track's own length is known and it could be the one.
+ * → { kind, candidates: [{ id (its link), title, sub, seconds, thumb, by }] }
+ */
+export async function judgeBandcamp(results, track, { lengthOf = null } = {}) {
+  if (!results.length) return { kind: 'none', candidates: [] };
+  const want = norm(coreTitle(track.title));
+  const artist = norm(mainArtist(track.artist));
+  const mine = new Set(norm(track.title).split(' '));
+  const look = (r) => {
+    const name = norm(r.title);
+    const bare = norm(r.title.replace(/^.+?\s[-–—]\s/, '')); // ("Artist - Song" uploads)
+    const theirs = name.split(' ');
+    const band = norm(r.artist);
+    const artistSame = Boolean(artist) && (band === artist || similar(band, artist) >= 0.9);
+    return {
+      r,
+      s: score(r, track),
+      variant: VARIANTS.some((v) => theirs.includes(v) !== mine.has(v)),
+      titleSame: Boolean(want) && (name === want || bare === want),
+      order: want ? Math.max(inOrder(words(want), words(name)), inOrder(words(want), words(bare))) : 0,
+      artistSame,
+      artistClose:
+        artistSame ||
+        (Boolean(artist) && Boolean(band) && (similar(band, artist) >= 0.75 || band.includes(artist) || artist.includes(band) || name.startsWith(`${artist} `))),
+      albumSame: Boolean(track.album) && Boolean(r.album) && similar(r.album, track.album) >= 0.9,
+    };
+  };
+  const ranked = results.map(look).sort((a, b) => b.s - a.s);
+  const top = ranked[0];
+  const length = Number(track.duration) || 0;
+  let seconds = 0;
+  if (lengthOf && length && (top.titleSame || top.order >= 0.8) && top.artistClose && !top.variant) {
+    seconds = Number(await lengthOf(top.r.url).catch(() => 0)) || 0; // (a page gives it as text)
+  }
+  const same = seconds && length ? sameLength(length, seconds) : null; // null: can't tell
+  const kind =
+    top.titleSame && top.artistSame && !top.variant && same !== false
+      ? 'clear'
+      : top.order >= 0.8 && top.artistClose && !top.variant && same === true
+        ? 'veryclose'
+        : top.artistClose && (top.order >= 0.5 || top.albumSame)
+          ? 'close'
+          : top.titleSame || top.order >= 0.8
+            ? 'weak'
+            : 'none';
+  if (kind === 'none') return { kind, candidates: [] };
+  const why = (x, secs) =>
+    [
+      x.artistSame ? 'by the artist' : x.artistClose ? 'artist nearly the same' : 'another artist',
+      x.titleSame ? 'same title' : x.order >= 0.8 ? 'title words in order' : '',
+      x.albumSame ? 'same album' : '',
+      x.variant ? 'different version' : '',
+      secs && length ? (sameLength(length, secs) ? 'same length' : `${Math.round(Math.abs(secs - length))} s off`) : '',
+    ].filter(Boolean);
+  return {
+    kind,
+    candidates: ranked.slice(0, 4).map((x, i) => ({
+      id: x.r.url,
+      title: x.r.title,
+      sub: [x.r.artist, x.r.album].filter(Boolean).join(' · '),
+      seconds: i === 0 ? seconds : 0,
+      thumb: x.r.thumb.replace(/_\d+\.jpg$/, '_9.jpg'), // (210 px)
+      by: why(x, i === 0 ? seconds : 0),
+    })),
+  };
 }

@@ -650,7 +650,7 @@ export async function autoLinkSource(source, target, { confirm = true } = {}) {
     }
   }
   if (confirm && !asked) {
-    const secs = (missing + blocked) * (source === 'spotify' ? 0.6 : 1.2) + unchecked * 0.35;
+    const secs = (missing + blocked) * (source === 'spotify' ? 0.6 : source === 'bandcamp' ? 1.8 : 1.2) + unchecked * 0.35;
     const mins = Math.max(1, Math.round(secs / 60));
     const lines = [];
     if (missing + blocked) lines.push(`Searches ${label} for the ${plural(missing + blocked, 'track')} ${where} ${why}.`);
@@ -727,6 +727,7 @@ function linkItems(target) {
   const items = [
     { label: 'Auto-link Spotify…', icon: 'spotify', disabled: running, run: () => autoLinkSource('spotify', target) },
     { label: 'Auto-link YouTube…', icon: 'youtube', disabled: running, run: () => autoLinkSource('youtube', target) },
+    { label: 'Auto-link Bandcamp…', icon: 'bandcamp', disabled: running, run: () => autoLinkSource('bandcamp', target) },
   ];
   if (jobs.current?.pending) {
     const label = sourceMeta(jobs.current.source).label;

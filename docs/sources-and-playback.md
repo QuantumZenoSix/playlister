@@ -9,7 +9,7 @@ Bandcamp release and a file from your own collection, and play them one after an
 - [How a source is chosen](#how-a-source-is-chosen)
 - [Each service, and its limits](#each-service-and-its-limits)
 - [Giving tracks more sources](#giving-tracks-more-sources)
-- [Auto-link Spotify / YouTube](#auto-link-spotify--youtube)
+- [Auto-link Spotify / YouTube / Bandcamp](#auto-link-spotify--youtube--bandcamp)
 - [Removing a link](#removing-a-link)
 - [When a service says "too many requests"](#when-a-service-says-too-many-requests)
 
@@ -170,10 +170,10 @@ and titles that agree are the same track, so each fills the other's empty source
 and cover, in the background, whether or not it plays already. (The titles have to agree so that one
 full-album video linked to several songs doesn't make them "the same".)
 
-## Auto-link Spotify / YouTube
+## Auto-link Spotify / YouTube / Bandcamp
 
 A playlist's ⋯ (or a selection's menu, or the *All tracks* ⋯) → **Auto-link Spotify…** /
-**Auto-link YouTube…** searches that service in the background for every track without a link there,
+**Auto-link YouTube…** / **Auto-link Bandcamp…** searches that service in the background for every track without a link there,
 and every track whose link won't play here (for those, the review says it replaces a link that
 won't play). A chip shows the progress; you can
 keep working.
@@ -202,6 +202,11 @@ What counts as clear:
   same length. A matching length also lifts a video in the ranking; a very different one sinks it.
   No key needed: it uses YouTube's public search page, falling back to `yt-dlp` if that's
   installed. About a second per track.
+- **Bandcamp:** the same title, credited to the same artist (not someone else's upload of it), not a
+  live, remix, demo or cover version, and, when both lengths are known, the same length (Bandcamp's
+  search doesn't give lengths, so the best result's page is read for it). No key needed: it uses the
+  search Bandcamp's own search box uses. About two seconds per track. The review previews each
+  match with Bandcamp's own stream.
 
 Good to know:
 
