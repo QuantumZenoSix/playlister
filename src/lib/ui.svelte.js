@@ -1,5 +1,15 @@
+const SIDEBAR_HIDDEN = 'playlister:sidebar-hidden';
+function stored(key) {
+  try {
+    return localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+
 /** Transient UI state: open dialogs, the context menu, the mobile sidebar. */
 export const ui = $state({
+  sidebarHidden: stored(SIDEBAR_HIDDEN) === '1', // the sidebar is put away (wide screens; remembered)
   track: null, // TrackDialog: { mode: 'edit', track } | { mode: 'new', draft, playlistId, note }
   settings: false,
   startOver: false,
@@ -14,7 +24,20 @@ export const ui = $state({
   sidebarOpen: false,
   queueOpen: false, // the queue panel
   importer: null, // { file, fileName, preview }: importing a newer Spotify export
+  coverPicker: null, // { trackId }: choosing a track's (or its album's) cover
 });
+
+/** Hides or shows the sidebar (on a phone: opens or closes it). */
+export function toggleSidebar() {
+  if (matchMedia('(max-width: 760px)').matches) {
+    ui.sidebarOpen = !ui.sidebarOpen;
+    return;
+  }
+  ui.sidebarHidden = !ui.sidebarHidden;
+  try {
+    localStorage.setItem(SIDEBAR_HIDDEN, ui.sidebarHidden ? '1' : '');
+  } catch {}
+}
 
 /** Opens the prompt dialog. Resolves to the entered text (if `value` is given), `true`, or `null` if cancelled. */
 /**
@@ -71,4 +94,4 @@ export function closeMenu() {
 }
 
 export const anyDialogOpen = () =>
-  Boolean(ui.track || ui.settings || ui.startOver || ui.autoLink || ui.batch || ui.picker || ui.prompt || ui.linkSearch || ui.review || ui.spotifyConnect || ui.importer);
+  Boolean(ui.track || ui.settings || ui.startOver || ui.autoLink || ui.batch || ui.picker || ui.prompt || ui.linkSearch || ui.review || ui.spotifyConnect || ui.importer || ui.coverPicker);

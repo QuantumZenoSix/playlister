@@ -2,6 +2,7 @@
   import Icon from './Icon.svelte';
   import Cover from './Cover.svelte';
   import PlaylistCover from './PlaylistCover.svelte';
+  import SearchBox from './SearchBox.svelte';
   import { store } from '../lib/store.svelte.js';
   import { player, isPlayable } from '../lib/player.svelte.js';
   import { sourceMeta } from '../lib/sources.js';
@@ -131,24 +132,29 @@
 
     <span class="spacer"></span>
 
-    {#if view.kind === 'all' || store.currentList}
-      <button
-        class="btn ghost add"
-        onclick={(e) => openAddMenu(e.currentTarget, store.currentList?.id ?? null)}
-        onpointerenter={() => spotifyNow.refresh()}
-        title={store.currentList ? 'Add a track to this playlist' : 'Add a track to your library'}
-      >
-        <Icon name="plus" /><span>Add track</span><span class="caret"><Icon name="chevron-down" /></span>
-      </button>
-      <button
-        class="icon-btn"
-        title={store.currentList ? 'Playlist options' : 'Library options'}
-        aria-label={store.currentList ? 'Playlist options' : 'Library options'}
-        onclick={(e) => (store.currentList ? openPlaylistMenu(e.currentTarget, store.currentList.id) : openLibraryMenu(e.currentTarget))}
-      >
-        <Icon name="more" />
-      </button>
-    {/if}
+    <!-- Find, Add track and ⋯ stay together: the search box gives way first, then they wrap as one. -->
+    <div class="tools">
+      <SearchBox />
+
+      {#if view.kind === 'all' || store.currentList}
+        <button
+          class="btn ghost add"
+          onclick={(e) => openAddMenu(e.currentTarget, store.currentList?.id ?? null)}
+          onpointerenter={() => spotifyNow.refresh()}
+          title={store.currentList ? 'Add a track to this playlist' : 'Add a track to your library'}
+        >
+          <Icon name="plus" /><span>Add track</span><span class="caret"><Icon name="chevron-down" /></span>
+        </button>
+        <button
+          class="icon-btn"
+          title={store.currentList ? 'Playlist options' : 'Library options'}
+          aria-label={store.currentList ? 'Playlist options' : 'Library options'}
+          onclick={(e) => (store.currentList ? openPlaylistMenu(e.currentTarget, store.currentList.id) : openLibraryMenu(e.currentTarget))}
+        >
+          <Icon name="more" />
+        </button>
+      {/if}
+    </div>
   </div>
 
   {#if note}
@@ -228,6 +234,14 @@
   }
   .spacer {
     flex: 1;
+  }
+  .tools {
+    display: flex;
+    flex: 0 1 auto;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+    margin-left: auto;
   }
   .caret {
     margin-left: -2px;
@@ -366,9 +380,12 @@
     .actionbar {
       margin-top: 20px;
     }
-    /* play … add ⋯ on one row, source filters underneath */
+    /* play … add ⋯ on one row, then the search, then the source filters */
+    .tools {
+      display: contents;
+    }
     .stats {
-      order: 3;
+      order: 4;
       flex-basis: 100%;
     }
     .add span,

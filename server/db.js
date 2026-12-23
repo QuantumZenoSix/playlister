@@ -27,7 +27,8 @@ import { HttpError, fileSig, writeAtomic } from './util.js';
 export const TABLES = {
   tracks: {
     file: 'tracks.csv',
-    columns: ['id', 'title', 'artist', 'album', 'duration', 'origin', 'spotify', 'spotify_status', 'local', 'youtube', 'bandcamp', 'art', 'unlinked', 'added_at'],
+    // art: the cover found for it (Spotify/Bandcamp); chosen_cover: one you picked (shown instead).
+    columns: ['id', 'title', 'artist', 'album', 'duration', 'origin', 'spotify', 'spotify_status', 'local', 'youtube', 'bandcamp', 'art', 'chosen_cover', 'unlinked', 'added_at'],
   },
   playlists: { file: 'playlists.csv', columns: ['id', 'name', 'description', 'folder_id', 'position', 'created_at', 'export_name'] },
   entries: { file: 'playlist_tracks.csv', columns: ['playlist_id', 'track_id', 'added_at'] },

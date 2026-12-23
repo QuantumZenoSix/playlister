@@ -3,6 +3,8 @@
  *
  *   GET    /api/library                      everything the app shows
  *   GET    /api/local/:id                    stream a track's local file (Range supported)
+ *   GET    /api/tracks/:id/covers?search=1&q=  covers to choose from (its links, its album; or searched for)
+ *   POST   /api/tracks/cover                 { changes: [{ id, url }] }: the cover you chose ('' = automatic)
  *   GET    /api/art/:key                     a local album folder's cover art (folder image or embedded; cached)
  *   GET    /api/go/spotify/(artist|album)/:id  redirects to the track's artist/album page on Spotify (or a search)
  *
@@ -113,6 +115,8 @@ export function createApi(options) {
     ['POST', 'tracks/delete', ({ json }) => json().then(library.deleteTracks)],
     ['PATCH', 'tracks/:id', ({ id, json }) => json().then((b) => library.updateTrack(id, b))],
     ['GET', 'tracks/:id/local-matches', ({ id }) => library.localMatches(id)],
+    ['GET', 'tracks/:id/covers', ({ id, q }) => library.coverChoices(id, { search: q.get('search') === '1', q: q.get('q') ?? '' })],
+    ['POST', 'tracks/cover', ({ json }) => json().then(library.setCover)],
     ['GET', 'inspect/local', ({ q }) => library.inspectLocal(q.getAll('path')).then((r) => r[0])],
     ['POST', 'inspect/local', ({ json }) => json().then((b) => library.inspectLocal(b.paths))],
     ['GET', 'inspect/link', ({ q }) => library.inspectLink(q.get('url'))],

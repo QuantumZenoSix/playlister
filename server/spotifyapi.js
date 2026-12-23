@@ -53,10 +53,34 @@ export const checkCredentials = (creds) => accessToken(creds).then(() => true);
  * how long to wait (background work pauses for that long).
  */
 export async function searchSpotify(creds, query, { limit = 10, maxWait = 0 } = {}) {
+  const data = await search(creds, 'track', query, limit, maxWait);
+  return (data.tracks?.items ?? []).filter(Boolean).map((i) => ({
+    id: i.id,
+    title: i.name,
+    artists: (i.artists ?? []).map((a) => a.name),
+    album: i.album?.name ?? '',
+    seconds: Math.round((i.duration_ms ?? 0) / 1000),
+    thumb: [...(i.album?.images ?? [])].sort((a, b) => a.width - b.width).find((im) => im.width >= 64)?.url ?? '',
+  }));
+}
+
+/** Album search (for covers): [{ id, name, artists, cover (~300 px), year }]. */
+export async function searchSpotifyAlbums(creds, query, { limit = 8, maxWait = 0 } = {}) {
+  const data = await search(creds, 'album', query, limit, maxWait);
+  return (data.albums?.items ?? []).filter(Boolean).map((a) => ({
+    id: a.id,
+    name: a.name,
+    artists: (a.artists ?? []).map((x) => x.name),
+    cover: [...(a.images ?? [])].sort((x, y) => x.width - y.width).find((im) => im.width >= 300)?.url ?? a.images?.[0]?.url ?? '',
+    year: String(a.release_date ?? '').slice(0, 4),
+  }));
+}
+
+async function search(creds, type, query, limit, maxWait) {
   for (let attempt = 0; attempt < 4; attempt++) {
     await whenReady('spotify-api', maxWait);
     await pace('spotify-api', SPOTIFY_GAP);
-    const url = `https://api.spotify.com/v1/search?type=track&limit=${limit}&q=${encodeURIComponent(query)}`;
+    const url = `https://api.spotify.com/v1/search?type=${type}&limit=${limit}&q=${encodeURIComponent(query)}`;
     let res;
     try {
       res = await fetch(url, { headers: { Authorization: `Bearer ${await accessToken(creds)}` }, signal: AbortSignal.timeout(15_000) });
@@ -76,15 +100,7 @@ export async function searchSpotify(creds, query, { limit = 10, maxWait = 0 } = 
       const data = await res.json().catch(() => ({}));
       throw new Error(`Spotify search failed (${res.status}${data.error?.message ? `: ${data.error.message}` : ''})`);
     }
-    const data = await res.json();
-    return (data.tracks?.items ?? []).filter(Boolean).map((i) => ({
-      id: i.id,
-      title: i.name,
-      artists: (i.artists ?? []).map((a) => a.name),
-      album: i.album?.name ?? '',
-      seconds: Math.round((i.duration_ms ?? 0) / 1000),
-      thumb: [...(i.album?.images ?? [])].sort((a, b) => a.width - b.width).find((im) => im.width >= 64)?.url ?? '',
-    }));
+    return res.json();
   }
   throw limitError('spotify-api', limitLeft('spotify-api') || 30_000);
 }

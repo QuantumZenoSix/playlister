@@ -24,6 +24,7 @@ import {
 } from './links.js';
 import { ExportError, metaKey, norm, readSpotifyExport } from './spotify.js';
 import { albumKey, sameSong, titlesAgree } from './match.js';
+import { appleCovers, bandcampCovers, spotifyCovers } from './coversearch.js';
 import { bestSpotifyMatch, checkCredentials, findOnSpotify, searchSpotify } from './spotifyapi.js';
 import { judgeVideos, pickVideo, searchYouTube, videoId, watchUrl, youtubeLength } from './youtube.js';
 import { pickBandcamp, rankBandcamp, searchBandcamp } from './bandcamp.js';
@@ -898,6 +899,22 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, spotif
   }
 
   /**
+   * The cover a track shows: one you chose, else a saved one (Spotify/Bandcamp), the local file's
+   * folder cover, or the YouTube thumbnail.
+   */
+  function shownCover(r, localStatus, musicDir) {
+    if (r.chosen_cover) return r.chosen_cover;
+    if (r.art) return r.art;
+    if (r.local && localStatus === 'ok') {
+      // One URL per album folder: the browser fetches (and caches) it once for all its tracks.
+      const file = files.resolveLocal(musicDir, r.local);
+      if (file && covers.known(file) !== null) return `/api/art/${covers.key(file)}`;
+    }
+    const vid = r.youtube && videoId(r.youtube);
+    return vid ? `https://i.ytimg.com/vi/${vid}/mqdefault.jpg` : '';
+  }
+
+  /**
    * Before fetching anything: copies of the same track (identical links, see twinIndex) fill each
    * other's empty sources, length, album and cover; and a track without a cover takes the one
    * already found for another track of the same album (unless its folder has a cover of its own).
@@ -907,8 +924,9 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, spotif
     const twins = twinIndex(rows);
     const artByAlbum = new Map();
     for (const r of rows) {
-      const k = r.art && albumKey(r);
-      if (k && !artByAlbum.has(k)) artByAlbum.set(k, r.art);
+      // (A cover you chose for an album beats the one found for it.)
+      const k = (r.chosen_cover || r.art) && albumKey(r);
+      if (k && (!artByAlbum.has(k) || r.chosen_cover)) artByAlbum.set(k, r.chosen_cover || r.art);
     }
     const plans = new Map();
     for (const r of rows) {
@@ -1493,17 +1511,7 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, spotif
       // 2,000+ files one by one over a network share takes seconds.
       if (info.musicDirFound && data.tracks.rows.some((r) => r.local)) await files.loadIndex(musicDir);
       await covers.ready;
-      /** The cover to show: a saved one (Spotify/Bandcamp), the local file's, or the YouTube thumbnail. */
-      const coverOf = (r, localStatus) => {
-        if (r.art) return r.art;
-        if (r.local && localStatus === 'ok') {
-          // One URL per album folder: the browser fetches (and caches) it once for all its tracks.
-          const file = files.resolveLocal(musicDir, r.local);
-          if (covers.known(file) !== null) return `/api/art/${covers.key(file)}`;
-        }
-        const vid = r.youtube && videoId(r.youtube);
-        return vid ? `https://i.ytimg.com/vi/${vid}/mqdefault.jpg` : '';
-      };
+      const coverOf = (r, localStatus) => shownCover(r, localStatus, musicDir);
       const tracks = await Promise.all(
         data.tracks.rows.map(async (r) => {
           const t = {
@@ -1523,6 +1531,7 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, spotif
           for (const c of links) t[c] = r[c];
           t.local_status = r.local ? await files.localStatus(musicDir, r.local) : null;
           t.cover = coverOf(r, t.local_status);
+          t.coverChosen = Boolean(r.chosen_cover);
           return t;
         }),
       );
@@ -1882,6 +1891,93 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, spotif
      * Removed and replaced links are remembered (never suggested again).
      * → { changed, before: changes that undo it }
      */
+    /**
+     * Covers to choose from for a track ("Choose cover…"): what its own links have (Spotify,
+     * Bandcamp, its music folder, the YouTube video) and what other tracks of its album, or other
+     * copies of it, show; or with `search`, album covers found on Apple Music, Spotify (with the
+     * API key) and Bandcamp for `q` (default: artist + album).
+     * → { current, chosen, album: { name, ids }, query, candidates: [{ url, thumb, label, from }], errors }
+     */
+    async coverChoices(id, { search = false, q = '' } = {}) {
+      const data = await requireDb();
+      const r = data.tracks.rows.find((x) => x.id === String(id));
+      if (!r) throw new HttpError(404, 'That track isn’t in the library');
+      const { musicDir } = await config();
+      await covers.ready;
+      const localStatus = r.local ? await files.localStatus(musicDir, r.local) : null;
+      const key = albumKey(r);
+      const albumIds = key ? data.tracks.rows.filter((x) => albumKey(x) === key).map((x) => x.id) : [r.id];
+      const artist = String(r.artist ?? '').split(/\s*(?:,|;|&)\s*/)[0];
+      const query = oneLine(q) || [artist, r.album || files.coreTitle(r.title)].filter(Boolean).join(' ');
+      const out = { current: shownCover(r, localStatus, musicDir), chosen: r.chosen_cover || '', album: { name: r.album, ids: albumIds }, query, candidates: [], errors: [] };
+      const seen = new Set();
+      const add = (c) => {
+        if (c?.url && !seen.has(c.url)) {
+          seen.add(c.url);
+          out.candidates.push({ thumb: c.url, ...c });
+        }
+      };
+      if (search) {
+        const creds = await spotifyCreds();
+        const searches = [['Apple Music', () => appleCovers(query)], ...(creds ? [['Spotify', () => spotifyCovers(creds, query)]] : []), ['Bandcamp', () => bandcampCovers(query)]];
+        const results = await Promise.allSettled(searches.map(([, run]) => run()));
+        results.forEach((res, i) => (res.status === 'fulfilled' ? res.value.forEach(add) : out.errors.push(`${searches[i][0]}: ${res.reason?.message ?? 'failed'}`)));
+        return out;
+      }
+      // Its own links.
+      if (r.chosen_cover) add({ url: r.chosen_cover, label: 'The one you chose', from: 'Chosen' });
+      if (r.art) add({ url: r.art, label: 'Found for it', from: spotifyTrackId(r.spotify) ? 'Spotify' : r.bandcamp ? 'Bandcamp' : 'Your library' });
+      const tasks = [];
+      const sid = spotifyTrackId(r.spotify);
+      if (sid) tasks.push(spotifyAvailability(sid).then((a) => a.art && { url: a.art, label: 'Its Spotify track', from: 'Spotify' }));
+      if (r.bandcamp) {
+        tasks.push(bandcampDetails(r.bandcamp).then((d) => (d.tracks?.[0]?.art || d.art) && { url: d.tracks?.[0]?.art || d.art, label: 'Its Bandcamp page', from: 'Bandcamp' }));
+      }
+      const file = r.local && localStatus === 'ok' ? files.resolveLocal(musicDir, r.local) : null;
+      if (file) tasks.push(covers.get(file).then((e) => e && { url: `/api/art/${covers.key(file)}`, label: 'Its music folder', from: 'Local file' }));
+      for (const res of await Promise.allSettled(tasks)) if (res.status === 'fulfilled') add(res.value);
+      const vid = r.youtube && videoId(r.youtube);
+      if (vid) add({ url: `https://i.ytimg.com/vi/${vid}/hqdefault.jpg`, label: 'Its YouTube video', from: 'YouTube' });
+      // Other tracks of the album, other copies of it.
+      const twins = twinIndex(data.tracks.rows);
+      const album = key ? data.tracks.rows.filter((x) => x !== r && albumKey(x) === key) : [];
+      for (const o of [...twins.same(r), ...twins.alike(r), ...album]) {
+        add({ url: o.chosen_cover || o.art, label: `Shown for “${o.title}”`, from: 'Your library' });
+      }
+      return out;
+    },
+
+    /** Sets, or with '' goes back to the automatic, the cover of tracks: { changes: [{ id, url }] } → { changed, before } */
+    async setCover(input) {
+      const changes = Array.isArray(input?.changes) ? input.changes : null;
+      if (!changes?.length) throw new HttpError(400, 'No changes given');
+      const usable = (u) => u === '' || (u.length <= 2000 && /^https:\/\/[^\s"'<>]+$/.test(u)) || /^\/api\/art\/[a-f0-9]{8,64}$/.test(u);
+      for (const c of changes) {
+        if (!usable(String(c?.url ?? ''))) throw new HttpError(400, 'That isn’t an image link Playlister can use: it has to start with https://');
+      }
+      const { musicDir } = await config();
+      const { before, rows } = await db.mutate(['tracks'], (d) => {
+        const byId = new Map(d.tracks.rows.map((r) => [r.id, r]));
+        const before = [];
+        const rows = [];
+        for (const c of changes) {
+          const row = byId.get(String(c?.id));
+          const url = String(c?.url ?? '');
+          if (!row || (row.chosen_cover ?? '') === url) continue;
+          before.push({ id: row.id, url: row.chosen_cover ?? '' });
+          row.chosen_cover = url;
+          rows.push({ ...row });
+        }
+        return { before, rows };
+      });
+      await covers.ready;
+      for (const r of rows) {
+        const status = r.local ? await files.localStatus(musicDir, r.local) : null;
+        publish(r.id, { cover: shownCover(r, status, musicDir), coverChosen: Boolean(r.chosen_cover) });
+      }
+      return { changed: before.length, before };
+    },
+
     async setLinks(input) {
       const changes = Array.isArray(input?.changes) ? input.changes : null;
       if (!changes?.length) throw new HttpError(400, 'No changes given');

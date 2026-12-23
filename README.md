@@ -33,11 +33,15 @@ Then set your **local music folder** (⚙ Settings), the folder holding your `Ar
 
 ### Selecting and organizing
 
-- **Find tracks** with the search box (`/`): it's fuzzy, so each word you type can be part of the
+- **Hide the sidebar** with the button at the top left (or Ctrl/⌘+B) to give the list the whole
+  width; it's remembered, and comes back at the width you gave it. (On a phone the same button
+  opens it.)
+- **Find tracks** with the search box next to *Add track* (`/` from anywhere): it's fuzzy, so each word you type can be part of the
   title, artist, album or a playlist name as typed ("love"), the starts of words ("rhcp" → Red Hot
   Chili Peppers), its letters in order ("dglv" → Digital Love) or a typo in a longer word
   ("nicholsa lens"). Case and accents don't count. The best matches come first (unless a column is
-  sorted) and the matched letters are highlighted.
+  sorted), the matched letters are highlighted, and the search box says how many match of the
+  tracks here ("5/123").
 - **Select tracks** like in a file manager: click, Shift-click for a range, Ctrl/⌘-click to add or
   remove, Ctrl/⌘+A for everything shown. A bar appears with how many are selected of those shown
   ("5/123 selected"), *Add to playlist*, *Remove* and more.
@@ -188,6 +192,13 @@ If a file or link is already in your library, you're offered that track instead 
   the file), or else the YouTube thumbnail. The player shows it too.
 - A playlist's icon (sidebar and header) is a 2×2 grid of the first 4 different album covers in
   it, in playlist order; with fewer, its first cover; with none yet, a generated gradient.
+- **Choose cover…** (right-click a track) shows the covers its own links have (Spotify, Bandcamp,
+  its music folder, the YouTube video), the ones other tracks of its album or other copies of it
+  show, and album covers found on Apple Music, Spotify (with your API key) and Bandcamp (change the
+  search words if they're off), or paste an image link. Use it for that track or for every track of
+  its album; *Automatic* goes back to the cover Playlister finds by itself, and Undo works. A cover
+  you chose is kept in `tracks.csv` (`chosen_cover`) and is never replaced automatically; tracks
+  of that album added later get it too.
 - A cover already found for another track of the same album (same main artist and album name) is
   used before fetching anything: no Spotify or Bandcamp page just for the cover, no slow read from
   the music share. YouTube-only tracks get their album's cover this way instead of the video
@@ -415,5 +426,6 @@ network. API requests need a custom header that other websites can't send, and a
 only serves files your tracks point to (audio/video types only). *Auto-link Spotify* sends artists
 and titles to the Spotify Web API with your app's credentials. *Auto-link YouTube* and the
 YouTube search window send artists and titles to YouTube; pasted links are looked up on Spotify,
-YouTube or Bandcamp; playing from Spotify/YouTube loads their embedded players, and Bandcamp
-streams come straight from Bandcamp.
+YouTube or Bandcamp; *Choose cover…* sends the artist and album to Apple Music's search (iTunes),
+Spotify and Bandcamp, only when you open it; playing from Spotify/YouTube loads their embedded
+players, and Bandcamp streams come straight from Bandcamp.

@@ -18,6 +18,7 @@
   import SpotifyConnectDialog from './components/SpotifyConnectDialog.svelte';
   import QueuePanel from './components/QueuePanel.svelte';
   import ImportDialog from './components/ImportDialog.svelte';
+  import CoverDialog from './components/CoverDialog.svelte';
   import PlayerDock from './components/PlayerDock.svelte';
   import Welcome from './components/Welcome.svelte';
   import JobStatus from './components/JobStatus.svelte';
@@ -29,12 +30,11 @@
   import { selection } from './lib/selection.svelte.js';
   import { isExternalDrag } from './lib/dnd.svelte.js';
   import { runUndo } from './lib/undo.js';
-  import { ui, closeMenu, anyDialogOpen } from './lib/ui.svelte.js';
+  import { ui, closeMenu, anyDialogOpen, toggleSidebar } from './lib/ui.svelte.js';
   import { confirmDeleteTracks, finishSpotifySignIn, handleExternalDrop, openSettings, removeAt } from './lib/actions.js';
   import { isPlayable } from './lib/player.svelte.js';
 
   let main = $state();
-  let search = $state();
   let scrolled = $state(false);
 
   onMount(() => {
@@ -84,10 +84,13 @@
       selection.clear();
     } else if (e.key === '/' && !typing) {
       e.preventDefault();
-      search?.focus();
-    } else if (e.key === 'Escape' && target === search) {
+      document.getElementById('track-search')?.focus(); // (in the playlist header: SearchBox)
+    } else if (e.key === 'Escape' && target?.id === 'track-search') {
       store.query = '';
-      search.blur();
+      target.blur();
+    } else if (!typing && mod && e.key.toLowerCase() === 'b') {
+      e.preventDefault();
+      toggleSidebar();
     } else if (e.code === 'Space' && !typing && !target?.closest('button, a') && player.currentId) {
       e.preventDefault();
       player.toggle();
@@ -129,7 +132,12 @@
 <div
   class={[
     'shell',
-    { 'has-player': player.currentId, 'is-paused': player.paused, 'sidebar-open': ui.sidebarOpen },
+    {
+      'has-player': player.currentId,
+      'is-paused': player.paused,
+      'sidebar-open': ui.sidebarOpen,
+      'sidebar-hidden': ui.sidebarHidden,
+    },
   ]}
 >
   <Sidebar />
@@ -158,22 +166,15 @@
       <button class="icon-btn menu-btn" aria-label="Open sidebar" onclick={() => (ui.sidebarOpen = true)}>
         <Icon name="menu" />
       </button>
-      <label class="search">
-        <Icon name="search" />
-        <input
-          bind:this={search}
-          bind:value={store.query}
-          type="search"
-          placeholder="Search titles, artists, albums…"
-          autocomplete="off"
-          spellcheck="false"
-        />
-        {#if store.query}
-          <button class="clear" aria-label="Clear search" onclick={() => (store.query = '')}><Icon name="x" /></button>
-        {:else}
-          <kbd>/</kbd>
-        {/if}
-      </label>
+      <button
+        class="icon-btn side-btn"
+        aria-label={ui.sidebarHidden ? 'Show the sidebar' : 'Hide the sidebar'}
+        title="{ui.sidebarHidden ? 'Show' : 'Hide'} the sidebar ({navigator.platform.startsWith('Mac') ? '⌘' : 'Ctrl'}+B)"
+        aria-pressed={!ui.sidebarHidden}
+        onclick={toggleSidebar}
+      >
+        <Icon name="sidebar" />
+      </button>
       <span class="spacer"></span>
       <button class="icon-btn" title="Settings" aria-label="Settings" onclick={openSettings}><Icon name="settings" /></button>
     </header>
@@ -201,6 +202,7 @@
 <SpotifyConnectDialog />
 <QueuePanel />
 <ImportDialog />
+<CoverDialog />
 <Menu />
 <Toasts />
 
@@ -213,6 +215,10 @@
   }
   .shell.has-player {
     height: calc(100dvh - var(--player-h));
+  }
+  /* The sidebar put away: the list takes the whole width. */
+  .shell.sidebar-hidden {
+    grid-template-columns: minmax(0, 1fr);
   }
 
   main {
@@ -285,70 +291,9 @@
     }
   }
 
-  .search {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    flex: 1;
-    max-width: 440px;
-    height: 40px;
-    padding: 0 8px 0 14px;
-    border-radius: 999px;
-    border: 1px solid var(--border-2);
-    background: rgb(0 0 0 / 0.28);
-    color: var(--text-3);
-    font-size: 16px;
-    transition:
-      border-color 0.15s,
-      box-shadow 0.15s,
-      background 0.15s;
+  .side-btn {
+    margin-left: -10px;
   }
-  .search:focus-within {
-    border-color: rgb(139 123 255 / 0.7);
-    background: rgb(0 0 0 / 0.45);
-    box-shadow: 0 0 0 4px rgb(139 123 255 / 0.16);
-    color: var(--text-2);
-  }
-  .search input {
-    flex: 1;
-    min-width: 0;
-    border: 0;
-    outline: 0;
-    background: none;
-    color: var(--text);
-    font-size: 14px;
-  }
-  .search input::placeholder {
-    color: var(--text-3);
-  }
-  .search input::-webkit-search-cancel-button {
-    display: none;
-  }
-  kbd {
-    display: grid;
-    place-items: center;
-    width: 22px;
-    height: 22px;
-    margin-right: 2px;
-    border-radius: 6px;
-    border: 1px solid var(--border-2);
-    color: var(--text-3);
-    font: 500 11px/1 inherit;
-  }
-  .clear {
-    display: grid;
-    place-items: center;
-    width: 26px;
-    height: 26px;
-    border-radius: 50%;
-    color: var(--text-2);
-    font-size: 14px;
-  }
-  .clear:hover {
-    background: var(--hover-strong);
-    color: var(--text);
-  }
-
   .menu-btn,
   .scrim {
     display: none;
@@ -380,7 +325,7 @@
       gap: 8px;
       padding: 0 12px;
     }
-    .search kbd {
+    .side-btn {
       display: none;
     }
   }

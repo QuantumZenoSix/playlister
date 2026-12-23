@@ -1,9 +1,9 @@
 <script>
-  import { onMount } from 'svelte';
   import { SvelteSet } from 'svelte/reactivity';
   import Icon from './Icon.svelte';
   import PlaylistCover from './PlaylistCover.svelte';
   import { store } from '../lib/store.svelte.js';
+  import { ui } from '../lib/ui.svelte.js';
   import { drag, startDrag, endDrag, isExternalDrag } from '../lib/dnd.svelte.js';
   import {
     addTracks,
@@ -44,9 +44,10 @@
     }
   }
 
-  onMount(() => {
-    const w = Number(recall(KEY));
-    if (w) apply(clamp(w));
+  // Put away (ui.sidebarHidden): no room taken; shown again at the width it had.
+  $effect(() => {
+    if (ui.sidebarHidden) document.documentElement.style.setProperty('--sidebar-w', '0px');
+    else apply(clamp(Number(recall(KEY)) || DEFAULT));
   });
 
   function onResizeStart(e) {
@@ -667,6 +668,11 @@
     transform: translateY(-50%) rotate(60deg);
   }
 
+  @media (min-width: 761px) {
+    :global(.sidebar-hidden) .sidebar {
+      display: none;
+    }
+  }
   @media (max-width: 760px) {
     .resizer {
       display: none;

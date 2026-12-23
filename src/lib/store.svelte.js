@@ -253,6 +253,8 @@ class Store {
   updateTrack = (id, fields) => this.#write(`/tracks/${enc(id)}`, 'PATCH', fields);
   /** Sets or removes links on many tracks: [{ id, source, value }] ('' removes). → { changed, before } */
   setLinks = (changes) => this.#write('/tracks/links', 'POST', { changes });
+  /** Sets the cover you chose for tracks ('' = back to the automatic one): [{ id, url }]. → { changed, before } */
+  setCover = (changes) => this.#write('/tracks/cover', 'POST', { changes });
   deleteTracks = (ids) => this.#write('/tracks/delete', 'POST', { ids });
 
   createPlaylist = (fields) => this.#write('/playlists', 'POST', fields);
