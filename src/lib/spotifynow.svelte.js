@@ -16,7 +16,7 @@ class SpotifyNow {
       return Promise.resolve(null);
     }
     if (!force && Date.now() - this.#at < 15_000) return Promise.resolve(this.current);
-    this.#pending ??= api('/spotify/now')
+    this.#pending ??= api('/spotify/now', { background: true })
       .then(
         (r) => (this.current = r?.track ? r : null),
         () => (this.current = null),

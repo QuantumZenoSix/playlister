@@ -37,7 +37,7 @@ class QuietLinker {
 
   async #send(playlistId, trackIds, checkIds) {
     try {
-      const p = await api('/autolink/quiet', { method: 'POST', body: { playlistId, trackIds, checkIds } });
+      const p = await api('/autolink/quiet', { method: 'POST', body: { playlistId, trackIds, checkIds }, background: true });
       if (p?.id) this.#update(p);
     } catch {
       [...trackIds.map((id) => `s:${id}`), ...checkIds.map((id) => `c:${id}`)].forEach((k) => this.#asked.delete(k)); // try again later
@@ -46,7 +46,7 @@ class QuietLinker {
 
   async #poll() {
     try {
-      const { quiet } = await api('/autolink/quiet');
+      const { quiet } = await api('/autolink/quiet', { background: true });
       this.#update(quiet);
     } catch {
       this.#schedule(4000);

@@ -120,6 +120,12 @@ If a file or link is already in your library, you're offered that track instead 
   last row you clicked, use *Invert* or *Only …* to pick by kind, or Ctrl/⌘+A for all. Nothing is
   saved until you link it, and unreviewed matches survive a restart
   (`data/.cache/autolink-review.json`). One search runs at a time.
+  - **When a service says "too many requests"** (Spotify, YouTube and Bandcamp all do, now and
+    then), everything that talks to it waits until it's allowed again instead of asking over and
+    over. Auto-link, quiet linking and the length fill pause and carry on by themselves (the
+    progress chip says "YouTube asked to slow down · resumes in 20 s"); a search you're waiting on
+    waits up to 30 s, longer waits say how long. Anything you're waiting on that takes more than a
+    few seconds shows a "Still working…" note with the reason.
   - **Searches are remembered** (for 30 days, per platform and per track, until the track's
     title/artist/album change). Auto-linking the same tracks again asks first: if matches are
     still waiting for review, *Review them* or *Search again*; if they were searched before, *Use

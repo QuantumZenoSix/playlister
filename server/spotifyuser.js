@@ -4,6 +4,7 @@
  * app (the API key in Settings) and asks only for "currently playing" and "recently played".
  */
 import { HttpError } from './util.js';
+import { limitError, limitLeft, noteLimit, retryAfter, whenReady } from './limits.js';
 
 export const SCOPES = 'user-read-currently-playing user-read-recently-played';
 const basic = ({ clientId, clientSecret }) => `Basic ${Buffer.from(`${clientId}:${clientSecret}`).toString('base64')}`;
@@ -47,6 +48,7 @@ export async function refreshAccess(creds, refreshToken) {
 }
 
 async function api(accessToken, path) {
+  await whenReady('spotify-api', 5000);
   let res;
   try {
     res = await fetch(`https://api.spotify.com/v1${path}`, { headers: { Authorization: `Bearer ${accessToken}` }, signal: AbortSignal.timeout(15_000) });
@@ -54,6 +56,10 @@ async function api(accessToken, path) {
     throw new HttpError(502, 'Couldn’t reach Spotify');
   }
   if (res.status === 204) return null; // nothing playing
+  if (res.status === 429) {
+    noteLimit('spotify-api', retryAfter(res, 5000));
+    throw limitError('spotify-api', limitLeft('spotify-api'));
+  }
   if (res.status === 401) throw new HttpError(401, 'Spotify signed Playlister out: connect your account again in Settings');
   if (res.status === 403) throw new HttpError(403, 'Spotify didn’t allow this. In your Spotify app’s settings (User Management), add your account');
   if (!res.ok) throw new HttpError(502, `Spotify returned ${res.status}`);

@@ -1,4 +1,29 @@
+import { dismissToast, toast } from './toast.svelte.js';
+
 const HEADERS = { 'X-Playlister': '1' };
+
+/**
+ * For something you're waiting on that takes over 4 s: a note that it's still going, and why when
+ * a service is making Playlister wait. Gone as soon as it's done. → call when done
+ */
+function slowNotice() {
+  let id = null;
+  let finished = false;
+  const timer = setTimeout(async () => {
+    let why = ': this is taking longer than usual';
+    try {
+      const { limits } = await (await fetch('/api/limits', { headers: HEADERS })).json();
+      const l = limits?.[0];
+      if (l) why = `: ${l.service} asked Playlister to slow down, so it’s waiting (about ${l.seconds} s)`;
+    } catch {}
+    if (!finished) id = toast(`Still working on it${why}…`, 'info', { duration: 120_000 });
+  }, 4000);
+  return () => {
+    finished = true;
+    clearTimeout(timer);
+    if (id) dismissToast(id);
+  };
+}
 
 async function send(path, init) {
   try {
@@ -15,9 +40,19 @@ async function fail(res) {
 
 /**
  * Calls the Playlister API. Resolves to parsed JSON (or the raw text with `text: true`).
- * `raw: true` sends `body` (a File/Blob) as-is instead of as JSON.
+ * `raw: true` sends `body` (a File/Blob) as-is instead of as JSON. `background: true` is for calls
+ * nobody is waiting on (polling, checks), which don't get the "still working" note.
  */
-export async function api(path, { method = 'GET', body, text = false, raw = false } = {}) {
+export async function api(path, { method = 'GET', body, text = false, raw = false, background = false } = {}) {
+  const done = background ? () => {} : slowNotice();
+  try {
+    return await request(path, { method, body, text, raw });
+  } finally {
+    done();
+  }
+}
+
+async function request(path, { method, body, text, raw }) {
   const headers = { ...HEADERS };
   let payload;
   if (raw) {
@@ -32,9 +67,20 @@ export async function api(path, { method = 'GET', body, text = false, raw = fals
   return text ? res.text() : res.json();
 }
 
-/** Downloads a file from the API (the auth header rules out a plain link). Resolves to its name. */
-/** Downloads a file from the API (POSTing `body` as JSON when given). */
+/**
+ * Downloads a file from the API (the auth header rules out a plain link), POSTing `body` as JSON
+ * when given. Resolves to its name.
+ */
 export async function download(path, body) {
+  const done = slowNotice();
+  try {
+    return await fetchFile(path, body);
+  } finally {
+    done();
+  }
+}
+
+async function fetchFile(path, body) {
   const init =
     body === undefined
       ? { headers: HEADERS }

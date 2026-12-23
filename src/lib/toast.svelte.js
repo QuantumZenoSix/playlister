@@ -10,6 +10,7 @@ export function toast(message, kind = 'info', { action = null, duration = 0 } = 
   const id = ++seq;
   toasts.push({ id, message, kind, action });
   setTimeout(() => dismissToast(id), duration || (action ? 7000 : kind === 'error' ? 5000 : 2600));
+  return id;
 }
 
 export function dismissToast(id) {

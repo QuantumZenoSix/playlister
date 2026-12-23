@@ -9,6 +9,13 @@ import { norm } from './spotify.js';
 import { inOrder, sameLength, similar } from './match.js';
 import { coreTitle } from './files.js';
 import { HttpError } from './util.js';
+import { limitError, limitLeft, noteLimit, retryAfter, whenReady } from './limits.js';
+
+/** YouTube said "too many requests": everyone waits (a minute unless it says otherwise). */
+function tooMany(res) {
+  noteLimit('youtube', retryAfter(res, 60_000));
+  return limitError('youtube', limitLeft('youtube'));
+}
 
 const run = promisify(execFile);
 const UA = 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36';
@@ -72,6 +79,7 @@ async function searchApi(query) {
     }),
     signal: AbortSignal.timeout(12_000),
   });
+  if (res.status === 429) throw tooMany(res);
   if (!res.ok) throw new Error(`YouTube returned ${res.status}`);
   return videosIn((await res.json())?.contents);
 }
@@ -84,6 +92,7 @@ export async function youtubeLength(id) {
     body: JSON.stringify({ context: { client: { clientName: 'WEB', clientVersion: '2.20250101.00.00', hl: 'en' } }, videoId: id }),
     signal: AbortSignal.timeout(12_000),
   });
+  if (res.status === 429) throw tooMany(res);
   if (!res.ok) throw Object.assign(new Error(`YouTube returned ${res.status}`), { status: res.status });
   return Number((await res.json())?.videoDetails?.lengthSeconds) || 0;
 }
@@ -92,6 +101,7 @@ export async function youtubeLength(id) {
 async function scrape(query) {
   const url = `https://www.youtube.com/results?search_query=${encodeURIComponent(query)}&sp=EgIQAQ%253D%253D`;
   const res = await fetch(url, { headers: HEADERS, signal: AbortSignal.timeout(12_000) });
+  if (res.status === 429) throw tooMany(res);
   if (!res.ok) throw new Error(`YouTube returned ${res.status}`);
   const m = /var ytInitialData\s*=\s*(\{.+?\});\s*<\/script>/s.exec(await res.text());
   if (!m) throw new Error('Unexpected response from YouTube');
@@ -121,13 +131,27 @@ async function viaYtDlp(query) {
   }
 }
 
-export async function searchYouTube(query) {
+export async function searchYouTube(query, { maxWait = 0 } = {}) {
+  // Told to slow down: wait and try again (a search you're waiting on waits up to `maxWait`;
+  // background work gets the 429 at once and pauses on its own).
+  for (let attempt = 0; ; attempt++) {
+    await whenReady('youtube', maxWait);
+    try {
+      return await searchOnce(query);
+    } catch (err) {
+      if (err.status !== 429 || attempt >= 2) throw err;
+    }
+  }
+}
+
+async function searchOnce(query) {
   let error;
   for (const attempt of [searchApi, scrape]) {
     try {
       const results = await attempt(query);
       if (results.length) return results;
     } catch (err) {
+      if (err.status === 429) throw err; // the fallbacks ask YouTube too: wait instead
       error = err;
     }
   }

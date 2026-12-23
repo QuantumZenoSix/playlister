@@ -25,7 +25,7 @@ class Jobs {
 
   async poll() {
     try {
-      const { job } = await api('/jobs/current');
+      const { job } = await api('/jobs/current', { background: true });
       this.update(job);
     } catch {
       this.#schedule(3000);
@@ -52,6 +52,10 @@ class Jobs {
   /** Applies a job view from the server (kept while running or while matches await review). */
   update(job) {
     const wasRunning = this.current?.status === 'running';
+    // Paused because a service asked us to slow down: say so once (the chip counts down).
+    if (job?.waiting && !this.current?.waiting) {
+      toast(`${job.waiting.service} asked Playlister to slow down: the ${sourceMeta(job.source).label} search pauses for about ${fmtWait(job.waiting.seconds)}, then carries on by itself`);
+    }
     this.current = job && (job.status === 'running' || job.pending > 0) ? job : null;
     if (job?.status === 'running') return this.#schedule(1000);
     if (!wasRunning || !job) return;
@@ -79,5 +83,7 @@ function read(key) {
     return null;
   }
 }
+
+const fmtWait = (s) => (s < 90 ? `${s} s` : `${Math.ceil(s / 60)} min`);
 
 export const jobs = new Jobs();

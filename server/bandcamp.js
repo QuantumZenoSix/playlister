@@ -5,6 +5,7 @@
 import { norm } from './spotify.js';
 import { coreTitle } from './files.js';
 import { HttpError } from './util.js';
+import { limitError, limitLeft, noteLimit, retryAfter, whenReady } from './limits.js';
 
 const ENDPOINT = 'https://bandcamp.com/api/bcsearch_public_api/1/autocomplete_elastic';
 const HEADERS = {
@@ -16,7 +17,19 @@ const HEADERS = {
 /** Words that mark another version of a song (unless the track's own title has them too). */
 const VARIANTS = ['live', 'remix', 'rmx', 'edit', 'acoustic', 'instrumental', 'demo', 'karaoke', 'cover', 'acapella', 'reprise', 'unplugged', 'bootleg', 'mashup'];
 
-async function query(text) {
+async function query(text, maxWait = 0) {
+  // Told to slow down: wait (up to `maxWait`) and try again; otherwise the 429 goes to the caller.
+  for (let attempt = 0; ; attempt++) {
+    await whenReady('bandcamp', maxWait);
+    try {
+      return await queryOnce(text);
+    } catch (err) {
+      if (err.status !== 429 || attempt >= 2) throw err;
+    }
+  }
+}
+
+async function queryOnce(text) {
   let res;
   try {
     res = await fetch(ENDPOINT, {
@@ -27,6 +40,10 @@ async function query(text) {
     });
   } catch {
     throw new HttpError(502, 'Couldn’t reach Bandcamp');
+  }
+  if (res.status === 429) {
+    noteLimit('bandcamp', retryAfter(res, 60_000));
+    throw limitError('bandcamp', limitLeft('bandcamp'));
   }
   if (!res.ok) throw new HttpError(502, `Bandcamp search returned ${res.status}`);
   const data = await res.json().catch(() => null);
@@ -44,11 +61,11 @@ async function query(text) {
 }
 
 /** Track results for `q` (up to 20). With a track, a looser title-only search fills in. */
-export async function searchBandcamp(q, track = null) {
-  const results = await query(q);
+export async function searchBandcamp(q, track = null, { maxWait = 0 } = {}) {
+  const results = await query(q, maxWait);
   if (track?.title && results.length < 5) {
     const seen = new Set(results.map((r) => r.id));
-    for (const r of await query(coreTitle(track.title)).catch(() => [])) if (!seen.has(r.id)) results.push(r);
+    for (const r of await query(coreTitle(track.title), maxWait).catch(() => [])) if (!seen.has(r.id)) results.push(r);
   }
   return results.slice(0, 20);
 }

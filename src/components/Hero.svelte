@@ -157,6 +157,9 @@
       <span>
         {#if note.status === 'error'}
           Couldn’t look for YouTube links: {note.error}
+        {:else if note.status === 'running' && note.waiting}
+          Auto-linking tracks with nothing to play via YouTube · paused: {note.waiting.service} asked Playlister to slow down, resuming in
+          {note.waiting.seconds < 90 ? `${note.waiting.seconds} s` : `${Math.ceil(note.waiting.seconds / 60)} min`}
         {:else if note.status === 'running' && !note.total}
           Checking whether Spotify plays the {tracksWord(note.checking + note.checked)} that only have a Spotify link, to auto-link any it
           won’t via YouTube · {fmtCount(note.checked)} checked

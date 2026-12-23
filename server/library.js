@@ -18,7 +18,6 @@ import {
   bandcampUrl,
   linkDetails,
   spotifyAvailability,
-  spotifyCoolDown,
   spotifyTrackId,
   spotifyTrackPage,
   spotifyUrl,
@@ -29,6 +28,7 @@ import { judgeVideos, pickVideo, searchYouTube, videoId, watchUrl, youtubeLength
 import { pickBandcamp, rankBandcamp, searchBandcamp } from './bandcamp.js';
 import { createArtCache } from './art.js';
 import * as spotifyUser from './spotifyuser.js';
+import { currentLimits, labelOf } from './limits.js';
 import { HttpError, expandHome, isInside, isObject, sleep, tildify, writeAtomic } from './util.js';
 
 const LINK_SOURCES = new Set(['youtube', 'bandcamp', 'youtube_music', 'soundcloud', 'apple_music', 'tidal', 'deezer']);
@@ -523,6 +523,7 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, spotif
       ...counts(job.proposals),
       status: job.status,
       error: job.error,
+      waiting: waitingView(job.waiting),
     };
 
   const saveReview = () => {
@@ -611,6 +612,18 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, spotif
       for (const [source, list] of Object.entries(saved)) memory[source] = { ...list, ...memory[source] };
     })
     .catch(() => {});
+
+  /**
+   * Background work a service asked to slow down (429) waits it out, visibly (the page shows
+   * "resuming in …"), then carries on with the same track. Stopping it ends the wait.
+   */
+  async function pauseFor(work, err) {
+    const ms = Math.max(1000, err.retryAfter || 30_000);
+    work.waiting = { service: labelOf(err.service ?? ''), until: Date.now() + ms };
+    while (!work.cancel && Date.now() < work.waiting.until) await sleep(1000);
+    work.waiting = null;
+  }
+  const waitingView = (w) => (w && w.until > Date.now() ? { service: w.service, seconds: Math.ceil((w.until - Date.now()) / 1000) } : null);
 
   /** How each platform looks a track up, and how long to wait between lookups. */
   const searchers = {
@@ -874,7 +887,7 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, spotif
       f.phase = phase;
       let pending = new Map();
       let failures = 0;
-      let limited = false;
+      let limited = 0; // ms a service asked us to wait
       let i = 0;
       while (i < list.length && !f.cancel) {
         // A music-folder scan holds 3 of Node's 4 file threads (which also do DNS and unzip web
@@ -895,14 +908,14 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, spotif
               else if (got === 0) tried.add(key(r, ...lookup.key(r)));
               failures = 0;
             } catch (err) {
-              if (err.status === 429) limited = true;
-              failures++;
+              if (err.status === 429) limited = Math.max(limited, err.retryAfter || 60_000);
+              else failures++;
             }
             f.done++;
           }),
         );
         if (limited) {
-          retryIn = Math.max(retryIn, phase === 'spotify' ? spotifyCoolDown() : 10 * 60_000);
+          retryIn = Math.max(retryIn, limited); // carries on by itself after the wait
           break;
         }
         if (pending.size >= 40) {
@@ -982,6 +995,7 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, spotif
       linked: quiet.linked,
       checking: quiet.checking, // Spotify checks still to do
       checked: quiet.checked,
+      waiting: waitingView(quiet.waiting),
       status: quiet.status,
       error: quiet.error,
     };
@@ -1005,6 +1019,11 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, spotif
               remember('youtube', t, verdict);
               failures = 0;
             } catch (err) {
+              if (err.status === 429) {
+                q.queue.unshift(t); // asked to slow down: wait, then this track again
+                await pauseFor(q, err);
+                continue;
+              }
               if (++failures >= 5) throw new Error(`YouTube searches keep failing (${err.message})`);
               verdict = null;
             }
@@ -1018,6 +1037,8 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, spotif
         // (After the searches, a few at a time, and gently: a big playlist can have thousands.)
         const batch = q.checks.splice(0, 3);
         const results = new Map();
+        const again = [];
+        let limited = null;
         await Promise.all(
           batch.map(async (t) => {
             const linkId = spotifyTrackId(t.spotify);
@@ -1028,12 +1049,23 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, spotif
                 q.queue.push(t); // nothing to play after all: search YouTube for it next
                 q.total++;
               }
-            } catch {} // can't tell: leave it
+            } catch (err) {
+              if (err.status === 429) {
+                limited = err;
+                again.push(t);
+                return;
+              }
+            } // otherwise can't tell: leave it
             q.checking--;
             q.checked++;
           }),
         );
         await saveSpotifyChecks(results);
+        if (limited) {
+          q.checks.unshift(...again); // asked to slow down: wait, then these again
+          await pauseFor(q, limited);
+          continue;
+        }
         if (!results.size) {
           if (++checkFailures >= 3) {
             // Spotify isn't answering (or is limiting us): leave the rest for another time.
@@ -1094,8 +1126,8 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, spotif
     const statuses = new Map(); // Spotify playability learned along the way
     let failures = 0;
     try {
-      for (const t of todo) {
-        if (j.cancel) break;
+      for (let i = 0; i < todo.length && !j.cancel; i++) {
+        const t = todo[i];
         const known = j.fresh ? null : recall(j.source, t); // "search again" ignores earlier results
         try {
           let verdict;
@@ -1123,6 +1155,11 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, spotif
           failures = 0;
         } catch (err) {
           if (err instanceof HttpError && err.status === 400) throw err; // bad credentials: no point going on
+          if (err.status === 429) {
+            await pauseFor(j, err); // asked to slow down: wait, then this track again
+            i--;
+            continue;
+          }
           j.failed++;
           if (++failures >= 5) throw new Error(`${searcher.label} searches keep failing (${err.message})`);
         }
@@ -2114,6 +2151,9 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, spotif
 
     quietLink: quietView,
 
+    /** Services that asked Playlister to slow down right now: [{ service, seconds }]. */
+    limits: () => ({ limits: currentLimits() }),
+
     /**
      * Starts connecting your Spotify account: → { url } of Spotify's sign-in page. Spotify sends
      * you back to http://127.0.0.1:<port>/ (the Redirect URI registered in your Spotify app).
@@ -2193,8 +2233,9 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, spotif
       if (!creds) throw new HttpError(409, 'Searching Spotify needs your Spotify API key: add it in Settings');
       let results;
       try {
-        results = await searchSpotify(creds, query, { limit: 20 });
+        results = await searchSpotify(creds, query, { limit: 20, maxWait: 30_000 });
       } catch (err) {
+        if (err.status === 429) throw err;
         throw new HttpError(err instanceof HttpError ? err.status : 502, `Spotify search failed: ${err.message}`);
       }
       const track = oneLine(title) ? { title: oneLine(title), artist: oneLine(artist), album: oneLine(album) } : null;
@@ -2226,8 +2267,9 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, spotif
       const track = oneLine(title) ? { title: oneLine(title), artist: oneLine(artist), album: oneLine(album) } : null;
       let results;
       try {
-        results = await searchBandcamp(query, track);
+        results = await searchBandcamp(query, track, { maxWait: 30_000 });
       } catch (err) {
+        if (err.status === 429) throw err;
         throw new HttpError(502, `Bandcamp search failed: ${err.message}`);
       }
       if (track) results = rankBandcamp(results, track);
@@ -2246,8 +2288,9 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, spotif
       if (!query) throw new HttpError(400, 'Type something to search for');
       let results;
       try {
-        results = await searchYouTube(query);
+        results = await searchYouTube(query, { maxWait: 30_000 });
       } catch (err) {
+        if (err.status === 429) throw err; // "asked Playlister to slow down: trying again in …"
         throw new HttpError(502, `YouTube search failed: ${err.message}`);
       }
       const best = oneLine(title) ? pickVideo(results, { title: oneLine(title), artist: oneLine(artist) }) : null;

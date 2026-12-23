@@ -125,7 +125,7 @@ class Store {
 
   async refresh() {
     try {
-      const body = await api('/library', { text: true });
+      const body = await api('/library', { text: true, background: true });
       if (body !== this.#lastBody) {
         const data = JSON.parse(body);
         const names = new Map(data.playlists.map((p) => [p.id, p.name]));
@@ -162,7 +162,7 @@ class Store {
 
   async #pollChanges() {
     try {
-      const r = await api(`/changes?since=${encodeURIComponent(this.#cursor)}`);
+      const r = await api(`/changes?since=${encodeURIComponent(this.#cursor)}`, { background: true });
       if (r.reset) return void (await this.refresh());
       this.patchTracks(r.changes);
       this.#cursor = r.cursor;

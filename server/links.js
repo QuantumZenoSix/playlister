@@ -9,6 +9,7 @@
  * where each track is { title, artist, album, duration (seconds), <source link> }.
  */
 import { HttpError } from './util.js';
+import { limitError, limitLeft, noteLimit } from './limits.js';
 import { videoId, youtubeDetails } from './youtube.js';
 
 const HEADERS = {
@@ -25,7 +26,12 @@ async function getHtml(url, site, headers = HEADERS) {
     throw new HttpError(502, `Couldn’t reach ${site}`);
   }
   if (res.status === 404) throw new HttpError(404, `${site} says that page doesn’t exist`);
-  if (res.status === 429) throw new HttpError(429, `${site} asked us to slow down`);
+  if (res.status === 429) {
+    // (Spotify pages escalate their own pause, see spotifyHtml.)
+    const key = { Bandcamp: 'bandcamp', YouTube: 'youtube' }[site];
+    if (key) noteLimit(key, 60_000);
+    throw limitError(key ?? 'spotify-web', limitLeft(key ?? 'spotify-web') || 60_000);
+  }
   if (!res.ok) throw new HttpError(502, `${site} returned ${res.status}`);
   return res.text();
 }
@@ -54,21 +60,21 @@ const fromMs = (ms) => (Number(ms) > 0 ? String(Math.round(Number(ms) / 1000)) :
 
 // When Spotify says "too many requests", every lookup waits a while (1 min, doubling up to
 // 30 min) instead of asking again and again.
-let coolUntil = 0;
 let coolMs = 60_000;
-/** How long until Spotify lookups resume (ms; 0 = now). */
-export const spotifyCoolDown = () => Math.max(0, coolUntil - Date.now());
+/** How long until Spotify page lookups resume (ms; 0 = now). */
+export const spotifyCoolDown = () => limitLeft('spotify-web');
 
-/** A page on open.spotify.com, respecting Spotify's "too many requests" pauses. */
+/** A page on open.spotify.com, respecting Spotify's "too many requests" pauses (1 min, doubling up to 30). */
 async function spotifyHtml(url, headers) {
-  if (spotifyCoolDown()) throw new HttpError(429, 'Spotify asked us to slow down: trying again in a few minutes');
+  if (spotifyCoolDown()) throw limitError('spotify-web', spotifyCoolDown());
   let html;
   try {
     html = await getHtml(url, 'Spotify', headers);
   } catch (err) {
     if (err.status === 429) {
-      coolUntil = Date.now() + coolMs;
+      noteLimit('spotify-web', coolMs);
       coolMs = Math.min(coolMs * 2, 30 * 60_000);
+      throw limitError('spotify-web', spotifyCoolDown());
     }
     throw err;
   }

@@ -26,8 +26,16 @@
         {/if}
         {#if job.playlistId}<a href={playlistHref(job.playlistId)}>{job.label}</a>{:else}{job.label}{/if}
       </div>
-      <div class="meta">
-        {#if running}
+      <div class={['meta', { waiting: job.waiting }]}>
+        {#if running && job.waiting}
+          <span title="{job.waiting.service} answered “too many requests”: the search waits, then carries on by itself ({fmtCount(
+              job.done,
+            )} / {fmtCount(job.total)} so far)"
+            >{job.waiting.service} asked to slow down · resumes in {job.waiting.seconds < 90
+              ? `${job.waiting.seconds} s`
+              : `${Math.ceil(job.waiting.seconds / 60)} min`}</span
+          >
+        {:else if running}
           {fmtCount(job.done)} / {fmtCount(job.total)} searched · {fmtCount(found)} found{job.reused ? ` · ${fmtCount(job.reused)} from earlier searches` : ''}
         {:else}
           {fmtCount(job.clear)} clear{job.veryclose ? ` · ${fmtCount(job.veryclose)} very close` : ''} · {fmtCount(job.close + job.weak)} unsure{job.linked
@@ -107,6 +115,9 @@
     font-size: 12px;
     text-overflow: ellipsis;
     white-space: nowrap;
+  }
+  .meta.waiting {
+    color: var(--warn);
   }
   .bar {
     height: 3px;

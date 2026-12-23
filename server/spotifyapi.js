@@ -5,7 +5,8 @@
 import { norm } from './spotify.js';
 import { inOrder, sameLength, similar } from './match.js';
 import { coreTitle } from './files.js';
-import { HttpError, sleep } from './util.js';
+import { HttpError } from './util.js';
+import { limitError, limitLeft, noteLimit, retryAfter, whenReady } from './limits.js';
 
 let token = null; // { value, expires, key }
 
@@ -26,6 +27,10 @@ async function accessToken({ clientId, clientSecret }) {
   } catch {
     throw new HttpError(502, 'Couldn’t reach Spotify');
   }
+  if (res.status === 429) {
+    noteLimit('spotify-api', retryAfter(res, 5000));
+    throw limitError('spotify-api', limitLeft('spotify-api'));
+  }
   const data = await res.json().catch(() => ({}));
   if (!res.ok || !data.access_token) {
     token = null;
@@ -39,9 +44,14 @@ async function accessToken({ clientId, clientSecret }) {
 /** Checks a Client ID / secret pair by asking for a token. */
 export const checkCredentials = (creds) => accessToken(creds).then(() => true);
 
-/** Track search: [{ id, title, artists, album, seconds, thumb }]. Waits out rate limits. */
-export async function searchSpotify(creds, query, { limit = 10 } = {}) {
+/**
+ * Track search: [{ id, title, artists, album, seconds, thumb }]. When Spotify says "too many
+ * requests", it waits (up to `maxWait` ms, for a search you're waiting on) or throws a 429 with
+ * how long to wait (background work pauses for that long).
+ */
+export async function searchSpotify(creds, query, { limit = 10, maxWait = 0 } = {}) {
   for (let attempt = 0; attempt < 4; attempt++) {
+    await whenReady('spotify-api', maxWait);
     const url = `https://api.spotify.com/v1/search?type=track&limit=${limit}&q=${encodeURIComponent(query)}`;
     let res;
     try {
@@ -55,8 +65,8 @@ export async function searchSpotify(creds, query, { limit = 10 } = {}) {
       continue;
     }
     if (res.status === 429) {
-      await sleep(Math.min(30, Number(res.headers.get('retry-after')) || 2) * 1000);
-      continue;
+      noteLimit('spotify-api', retryAfter(res, 5000));
+      continue; // waits (or throws) at the top
     }
     if (!res.ok) {
       const data = await res.json().catch(() => ({}));
@@ -72,7 +82,7 @@ export async function searchSpotify(creds, query, { limit = 10 } = {}) {
       thumb: [...(i.album?.images ?? [])].sort((a, b) => a.width - b.width).find((im) => im.width >= 64)?.url ?? '',
     }));
   }
-  throw new Error('Spotify keeps rate-limiting the search; try again in a minute');
+  throw limitError('spotify-api', limitLeft('spotify-api') || 30_000);
 }
 
 const VARIANTS = ['live', 'remix', 'rmx', 'acoustic', 'instrumental', 'demo', 'karaoke', 'cover', 'reprise', 'unplugged', 'acapella'];
