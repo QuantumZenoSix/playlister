@@ -6,6 +6,7 @@ let seq = 0;
  * Shows a toast. `action: { label, run }` adds a button (e.g. Undo) and keeps it up longer;
  * `duration` (ms) overrides how long it stays.
  */
+/** kind: 'info' | 'error' | 'wait' (something is slow or paused, and why) */
 export function toast(message, kind = 'info', { action = null, duration = 0 } = {}) {
   const id = ++seq;
   toasts.push({ id, message, kind, action });

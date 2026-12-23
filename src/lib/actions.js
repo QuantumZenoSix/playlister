@@ -8,7 +8,7 @@ import { undoable } from './undo.js';
 import { api, download } from './api.js';
 import { sourceHref, sourceMeta, spotifyBlocked, spotifyReason, spotifyTrackId } from './sources.js';
 import { spotifyNow } from './spotifynow.svelte.js';
-import { dirname, fmtCount, hue, playlistHref } from './util.js';
+import { dirname, fmtCount, fmtWait, hue, playlistHref } from './util.js';
 
 const report = (err) => toast(err.message, 'error');
 const named = (t) => `“${t.title || 'Untitled'}”`;
@@ -564,6 +564,13 @@ export async function autoLinkSource(source, target, { confirm = true } = {}) {
     return toast(source === 'spotify' ? `Every track ${where} already plays on Spotify` : `Every track ${where} already has a ${label} link`);
   }
   const why = missing && blocked ? 'without a link or that Spotify won’t play' : blocked ? 'that Spotify won’t play' : 'without a link';
+  // Did the service ask for a long wait (Spotify's can last a day)? Then nothing new can be
+  // searched until it's over, but results remembered from earlier searches still can be used.
+  const wait = await api('/limits', { background: true }).then(
+    (r) => r.limits.find((l) => l.service === label && l.seconds > 30 * 60)?.seconds ?? 0,
+    () => 0,
+  );
+  const paused = wait ? `${label} asked Playlister to wait ${fmtWait(wait)} before searching it again` : '';
   let fresh = false; // search again, ignoring earlier results
   let asked = false;
   const cur = jobs.current;
@@ -571,9 +578,11 @@ export async function autoLinkSource(source, target, { confirm = true } = {}) {
     // Matches from the last search for these tracks are waiting: review those instead?
     const choice = await ask({
       title: `${label} matches already found`,
-      message: `Your last ${label} search for ${cur.label} found ${plural(cur.pending, 'match', 'matches')} you haven’t reviewed yet. Review those, or search again from scratch?`,
+      message: paused
+        ? `Your last ${label} search for ${cur.label} found ${plural(cur.pending, 'match', 'matches')} you haven’t reviewed yet. Review those? Searching again has to wait: ${paused}.`
+        : `Your last ${label} search for ${cur.label} found ${plural(cur.pending, 'match', 'matches')} you haven’t reviewed yet. Review those, or search again from scratch?`,
       confirm: 'Review them',
-      alt: 'Search again',
+      alt: paused ? undefined : 'Search again',
     });
     if (choice === true) return openReview();
     if (choice !== 'alt') return;
@@ -592,14 +601,24 @@ export async function autoLinkSource(source, target, { confirm = true } = {}) {
     );
     const searchIds = tracks.filter((t) => !t[source] || (source === 'spotify' && spotifyBlocked(t))).map((t) => t.id);
     const reused = searchIds.filter((id) => remembered.has(id)).length;
+    if (paused && !reused) {
+      return toast(
+        `${paused} (it does that when an app asks too often). Auto-link ${label} again after that; YouTube and Bandcamp work as usual.`,
+        'wait',
+        { duration: 12_000 },
+      );
+    }
     if (reused && confirm) {
       const total = missing + blocked;
       const rest = total - reused;
+      const already = `${label} was already searched for ${reused === total ? `all ${plural(total, 'track')}` : `${fmtCount(reused)} of the ${plural(total, 'track')}`} ${where} ${why}.`;
       const choice = await ask({
         title: 'Results already found',
-        message: `${label} was already searched for ${reused === total ? `all ${plural(total, 'track')}` : `${fmtCount(reused)} of the ${plural(total, 'track')}`} ${where} ${why}. Use those results (instant${rest ? `; the other ${fmtCount(rest)} are searched` : ''}), or search everything again? Either way you review the matches before anything is saved.${other}`,
+        message: paused
+          ? `${already} Use those results now? ${paused}${rest ? `, so the other ${fmtCount(rest)} can only be searched after that` : ''}. You review the matches before anything is saved.${other}`
+          : `${already} Use those results (instant${rest ? `; the other ${fmtCount(rest)} are searched` : ''}), or search everything again? Either way you review the matches before anything is saved.${other}`,
         confirm: 'Use previous results',
-        alt: 'Search again',
+        alt: paused ? undefined : 'Search again',
       });
       if (!choice) return;
       fresh = choice === 'alt';
@@ -607,7 +626,7 @@ export async function autoLinkSource(source, target, { confirm = true } = {}) {
     }
   }
   if (confirm && !asked) {
-    const secs = (missing + blocked) * (source === 'spotify' ? 0.4 : 1.2) + unchecked * 0.35;
+    const secs = (missing + blocked) * (source === 'spotify' ? 0.6 : 1.2) + unchecked * 0.35;
     const mins = Math.max(1, Math.round(secs / 60));
     const lines = [];
     if (missing + blocked) lines.push(`Searches ${label} for the ${plural(missing + blocked, 'track')} ${where} ${why}.`);

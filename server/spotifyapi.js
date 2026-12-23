@@ -6,7 +6,10 @@ import { norm } from './spotify.js';
 import { inOrder, sameLength, similar } from './match.js';
 import { coreTitle } from './files.js';
 import { HttpError } from './util.js';
-import { limitError, limitLeft, noteLimit, retryAfter, whenReady } from './limits.js';
+import { limitError, limitLeft, noteLimit, pace, retryAfter, whenReady } from './limits.js';
+
+/** Spotify Web API requests (search, your account): at most ~150 a minute, all together. */
+export const SPOTIFY_GAP = 400;
 
 let token = null; // { value, expires, key }
 
@@ -52,6 +55,7 @@ export const checkCredentials = (creds) => accessToken(creds).then(() => true);
 export async function searchSpotify(creds, query, { limit = 10, maxWait = 0 } = {}) {
   for (let attempt = 0; attempt < 4; attempt++) {
     await whenReady('spotify-api', maxWait);
+    await pace('spotify-api', SPOTIFY_GAP);
     const url = `https://api.spotify.com/v1/search?type=track&limit=${limit}&q=${encodeURIComponent(query)}`;
     let res;
     try {

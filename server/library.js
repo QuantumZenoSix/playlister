@@ -28,7 +28,7 @@ import { judgeVideos, pickVideo, searchYouTube, videoId, watchUrl, youtubeLength
 import { pickBandcamp, rankBandcamp, searchBandcamp } from './bandcamp.js';
 import { createArtCache } from './art.js';
 import * as spotifyUser from './spotifyuser.js';
-import { currentLimits, labelOf } from './limits.js';
+import { LONG_WAIT, currentLimits, fmtWait, keepLimitsIn, labelOf } from './limits.js';
 import { HttpError, expandHome, isInside, isObject, sleep, tildify, writeAtomic } from './util.js';
 
 const LINK_SOURCES = new Set(['youtube', 'bandcamp', 'youtube_music', 'soundcloud', 'apple_music', 'tidal', 'deezer']);
@@ -498,6 +498,7 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, spotif
   // the user reviews them. Proposals are kept in .cache/ so a restart doesn't lose them.
   // Candidates look the same for both: { id, title, sub, seconds, thumb, by }.
   const reviewFile = path.join(dataDir, '.cache', 'autolink-review.json');
+  keepLimitsIn(path.join(dataDir, '.cache', 'limits.json')); // waits services asked for survive restarts
   const covers = createArtCache(path.join(dataDir, '.cache', 'art')); // local files' cover art
   let job = null;
   const counts = (list) => {
@@ -524,6 +525,8 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, spotif
       status: job.status,
       error: job.error,
       waiting: waitingView(job.waiting),
+      unsearched: job.unsearched ?? 0,
+      blocked: waitingView(job.blocked),
     };
 
   const saveReview = () => {
@@ -619,6 +622,12 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, spotif
    */
   async function pauseFor(work, err) {
     const ms = Math.max(1000, err.retryAfter || 30_000);
+    if (ms > LONG_WAIT) {
+      // Hours, sometimes (Spotify does that to apps that asked too often): stop rather than sit there.
+      throw new Error(
+        `${labelOf(err.service ?? '')} asked Playlister to wait ${fmtWait(ms)} before searching again. What was found so far is kept: auto-link again after that.`,
+      );
+    }
     work.waiting = { service: labelOf(err.service ?? ''), until: Date.now() + ms };
     while (!work.cancel && Date.now() < work.waiting.until) await sleep(1000);
     work.waiting = null;
@@ -1129,6 +1138,12 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, spotif
       for (let i = 0; i < todo.length && !j.cancel; i++) {
         const t = todo[i];
         const known = j.fresh ? null : recall(j.source, t); // "search again" ignores earlier results
+        if (!known && j.blocked) {
+          // The service asked for a long wait: don't search, just use what's remembered.
+          j.unsearched = (j.unsearched ?? 0) + 1;
+          j.done++;
+          continue;
+        }
         try {
           let verdict;
           if (known) {
@@ -1156,7 +1171,11 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, spotif
         } catch (err) {
           if (err instanceof HttpError && err.status === 400) throw err; // bad credentials: no point going on
           if (err.status === 429) {
-            await pauseFor(j, err); // asked to slow down: wait, then this track again
+            // Asked to slow down: wait, then this track again. Waits of hours (Spotify does
+            // that) aren't sat out: the rest use remembered results, and the job says when to
+            // auto-link again for the others.
+            if ((err.retryAfter ?? 0) > LONG_WAIT) j.blocked = { service: labelOf(err.service ?? ''), until: Date.now() + err.retryAfter };
+            else await pauseFor(j, err);
             i--;
             continue;
           }
@@ -1177,7 +1196,7 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, spotif
       j.error = err.message;
     }
     await saveSpotifyChecks(statuses).catch(() => {});
-    await saveReview();
+    await Promise.all([saveReview(), saveMemory()]); // now, not "soon": the server may be stopped next
   }
 
   return {

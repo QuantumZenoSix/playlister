@@ -4,7 +4,7 @@
   import { jobs } from '../lib/jobs.svelte.js';
   import { ui } from '../lib/ui.svelte.js';
   import { sourceMeta } from '../lib/sources.js';
-  import { fmtCount, playlistHref } from '../lib/util.js';
+  import { fmtCount, fmtWait, playlistHref } from '../lib/util.js';
 
   // A finished job's chip can be closed (its matches stay); a running one always shows.
   const job = $derived(jobs.current && (jobs.current.status === 'running' || jobs.current.id !== jobs.hiddenId) ? jobs.current : null);
@@ -31,16 +31,20 @@
           <span title="{job.waiting.service} answered “too many requests”: the search waits, then carries on by itself ({fmtCount(
               job.done,
             )} / {fmtCount(job.total)} so far)"
-            >{job.waiting.service} asked to slow down · resumes in {job.waiting.seconds < 90
-              ? `${job.waiting.seconds} s`
-              : `${Math.ceil(job.waiting.seconds / 60)} min`}</span
+            >{job.waiting.service} asked to slow down · resumes in {fmtWait(job.waiting.seconds)}</span
           >
         {:else if running}
           {fmtCount(job.done)} / {fmtCount(job.total)} searched · {fmtCount(found)} found{job.reused ? ` · ${fmtCount(job.reused)} from earlier searches` : ''}
         {:else}
           {fmtCount(job.clear)} clear{job.veryclose ? ` · ${fmtCount(job.veryclose)} very close` : ''} · {fmtCount(job.close + job.weak)} unsure{job.linked
             ? ` · ${fmtCount(job.linked)} linked`
-            : ''}
+            : ''}{#if job.unsearched}{' · '}<span
+              class="skipped"
+              title="{job.blocked?.service ?? meta.label} asked Playlister to wait{job.blocked
+                ? ` ${fmtWait(job.blocked.seconds)}`
+                : ''} before searching again. Auto-link again after that to search these."
+              >{fmtCount(job.unsearched)} not searched yet</span
+            >{/if}
         {/if}
       </div>
       {#if running}<div class="bar"><i style:width="{pct}%"></i></div>{/if}
@@ -116,7 +120,8 @@
     text-overflow: ellipsis;
     white-space: nowrap;
   }
-  .meta.waiting {
+  .meta.waiting,
+  .skipped {
     color: var(--warn);
   }
   .bar {

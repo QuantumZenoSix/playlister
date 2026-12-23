@@ -2,6 +2,7 @@ import { api } from './api.js';
 import { toast } from './toast.svelte.js';
 import { ui } from './ui.svelte.js';
 import { sourceMeta } from './sources.js';
+import { fmtCount, fmtWait } from './util.js';
 
 /**
  * Follows the server's auto-link job (YouTube or Spotify). While it runs, a chip shows progress;
@@ -54,14 +55,26 @@ class Jobs {
     const wasRunning = this.current?.status === 'running';
     // Paused because a service asked us to slow down: say so once (the chip counts down).
     if (job?.waiting && !this.current?.waiting) {
-      toast(`${job.waiting.service} asked Playlister to slow down: the ${sourceMeta(job.source).label} search pauses for about ${fmtWait(job.waiting.seconds)}, then carries on by itself`);
+      toast(
+        `${job.waiting.service} asked Playlister to slow down: the ${sourceMeta(job.source).label} search pauses for about ${fmtWait(job.waiting.seconds)}, then carries on by itself`,
+        'wait',
+        { duration: 6000 },
+      );
     }
     this.current = job && (job.status === 'running' || job.pending > 0) ? job : null;
     if (job?.status === 'running') return this.#schedule(1000);
     if (!wasRunning || !job) return;
     const label = sourceMeta(job.source).label;
     if (job.status === 'error') toast(job.error, 'error');
-    else if (job.pending) {
+    else if (job.unsearched) {
+      // The service asked for a long wait: some tracks weren't searched.
+      const n = job.unsearched;
+      toast(
+        `${job.blocked?.service ?? label} asked Playlister to wait ${fmtWait(job.blocked?.seconds ?? 0)} before searching again, so ${fmtCount(n)} ${n === 1 ? 'track' : 'tracks'} in ${job.label} ${n === 1 ? 'wasn’t' : 'weren’t'} searched. Auto-link again after that to search ${n === 1 ? 'it' : 'them'}${job.pending ? '; what was found is ready to review' : ''}.`,
+        'wait',
+        { duration: 20_000, action: job.pending ? { label: 'Review', run: () => (ui.review = true) } : null },
+      );
+    } else if (job.pending) {
       const very = job.veryclose ? `, ${job.veryclose} very close` : '';
       toast(`${label} matches for ${job.label} are ready: ${job.clear} clear${very}, ${job.close + job.weak} unsure`, 'info', {
         action: { label: 'Review', run: () => (ui.review = true) },
@@ -83,7 +96,5 @@ function read(key) {
     return null;
   }
 }
-
-const fmtWait = (s) => (s < 90 ? `${s} s` : `${Math.ceil(s / 60)} min`);
 
 export const jobs = new Jobs();

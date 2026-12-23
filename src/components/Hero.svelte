@@ -5,7 +5,7 @@
   import { store } from '../lib/store.svelte.js';
   import { player, isPlayable } from '../lib/player.svelte.js';
   import { sourceMeta } from '../lib/sources.js';
-  import { fmtCount, fmtLong } from '../lib/util.js';
+  import { fmtCount, fmtLong, fmtWait } from '../lib/util.js';
   import { openAddMenu, openLibraryMenu, openPlaylistMenu } from '../lib/actions.js';
   import { quiet } from '../lib/quiet.svelte.js';
   import { spotifyNow } from '../lib/spotifynow.svelte.js';
@@ -159,7 +159,7 @@
           Couldn’t look for YouTube links: {note.error}
         {:else if note.status === 'running' && note.waiting}
           Auto-linking tracks with nothing to play via YouTube · paused: {note.waiting.service} asked Playlister to slow down, resuming in
-          {note.waiting.seconds < 90 ? `${note.waiting.seconds} s` : `${Math.ceil(note.waiting.seconds / 60)} min`}
+          {fmtWait(note.waiting.seconds)}
         {:else if note.status === 'running' && !note.total}
           Checking whether Spotify plays the {tracksWord(note.checking + note.checked)} that only have a Spotify link, to auto-link any it
           won’t via YouTube · {fmtCount(note.checked)} checked

@@ -1,4 +1,5 @@
 import { dismissToast, toast } from './toast.svelte.js';
+import { fmtWait } from './util.js';
 
 const HEADERS = { 'X-Playlister': '1' };
 
@@ -13,10 +14,11 @@ function slowNotice() {
     let why = ': this is taking longer than usual';
     try {
       const { limits } = await (await fetch('/api/limits', { headers: HEADERS })).json();
-      const l = limits?.[0];
-      if (l) why = `: ${l.service} asked Playlister to slow down, so it’s waiting (about ${l.seconds} s)`;
+      // Only short waits are waited out (longer ones fail at once with their own message).
+      const l = limits?.filter((x) => x.seconds <= 40).sort((a, b) => a.seconds - b.seconds)[0];
+      if (l) why = `: ${l.service} asked Playlister to slow down, so it’s waiting (about ${fmtWait(l.seconds)})`;
     } catch {}
-    if (!finished) id = toast(`Still working on it${why}…`, 'info', { duration: 120_000 });
+    if (!finished) id = toast(`Still working on it${why}…`, 'wait', { duration: 120_000 });
   }, 4000);
   return () => {
     finished = true;

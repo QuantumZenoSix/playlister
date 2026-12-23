@@ -45,6 +45,14 @@ export const playlistHref = (name) => `#/p/${encodeURIComponent(name)}`;
 
 export const fmtCount = (n) => n.toLocaleString();
 
+/** A wait in seconds: "40 s", "12 min", or "about 23 h (until Wed 9:41 PM)". */
+export function fmtWait(s) {
+  if (s < 90) return `${Math.max(1, Math.ceil(s))} s`;
+  if (s < 90 * 60) return `${Math.ceil(s / 60)} min`;
+  const until = new Date(Date.now() + s * 1000).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' });
+  return `about ${Math.round(s / 3600)} h (until ${until})`;
+}
+
 /** "a/b/c.flac" → "a/b" ; "c.flac" → "" (works for "/abs" and "~/…" paths too) */
 export const dirname = (p) => {
   const i = String(p).lastIndexOf('/');

@@ -126,6 +126,12 @@ If a file or link is already in your library, you're offered that track instead 
     progress chip says "YouTube asked to slow down · resumes in 20 s"); a search you're waiting on
     waits up to 30 s, longer waits say how long. Anything you're waiting on that takes more than a
     few seconds shows a "Still working…" note with the reason.
+  - **Spotify can ask for a wait of up to a day** when an app has asked too often. Playlister
+    spaces its Spotify searches (about 150 a minute at most, fewer for a while after a "slow
+    down") to stay clear of that. If it happens anyway, auto-link doesn't sit there: it uses
+    results remembered from earlier searches, leaves the rest ("6 not searched yet") and says when
+    to auto-link again. The wait is remembered across restarts (`.cache/limits.json`), so
+    Playlister doesn't ask Spotify again early. Playback isn't affected, only searching.
   - **Searches are remembered** (for 30 days, per platform and per track, until the track's
     title/artist/album change). Auto-linking the same tracks again asks first: if matches are
     still waiting for review, *Review them* or *Search again*; if they were searched before, *Use

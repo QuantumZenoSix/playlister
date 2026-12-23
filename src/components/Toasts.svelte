@@ -9,8 +9,13 @@
 
 <div class={['toasts', { raised: player.currentId, 'above-bar': selection.size > 0 }]} aria-live="polite">
   {#each toasts as t (t.id)}
-    <div class={['toast', { error: t.kind === 'error' }]} in:fly={{ y: 14, duration: 220 }} out:fly={{ y: 10, duration: 180 }} animate:flip={{ duration: 200 }}>
-      <Icon name={t.kind === 'error' ? 'alert' : 'check'} />
+    <div
+      class={['toast', { error: t.kind === 'error', wait: t.kind === 'wait' }]}
+      in:fly={{ y: 14, duration: 220 }}
+      out:fly={{ y: 10, duration: 180 }}
+      animate:flip={{ duration: 200 }}
+    >
+      <Icon name={t.kind === 'error' ? 'alert' : t.kind === 'wait' ? 'clock' : 'check'} />
       <span>{t.message}</span>
       {#if t.action}
         <button
@@ -87,5 +92,9 @@
   }
   .toast.error :global(svg) {
     color: var(--danger);
+  }
+  /* Waiting on something (a service asked Playlister to slow down, a slow request). */
+  .toast.wait :global(svg) {
+    color: #d97706;
   }
 </style>

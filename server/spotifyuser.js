@@ -4,7 +4,8 @@
  * app (the API key in Settings) and asks only for "currently playing" and "recently played".
  */
 import { HttpError } from './util.js';
-import { limitError, limitLeft, noteLimit, retryAfter, whenReady } from './limits.js';
+import { limitError, limitLeft, noteLimit, pace, retryAfter, whenReady } from './limits.js';
+import { SPOTIFY_GAP } from './spotifyapi.js';
 
 export const SCOPES = 'user-read-currently-playing user-read-recently-played';
 const basic = ({ clientId, clientSecret }) => `Basic ${Buffer.from(`${clientId}:${clientSecret}`).toString('base64')}`;
@@ -49,6 +50,7 @@ export async function refreshAccess(creds, refreshToken) {
 
 async function api(accessToken, path) {
   await whenReady('spotify-api', 5000);
+  await pace('spotify-api', SPOTIFY_GAP);
   let res;
   try {
     res = await fetch(`https://api.spotify.com/v1${path}`, { headers: { Authorization: `Bearer ${accessToken}` }, signal: AbortSignal.timeout(15_000) });
