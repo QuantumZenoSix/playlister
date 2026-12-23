@@ -25,6 +25,7 @@ async function getHtml(url, site) {
     throw new HttpError(502, `Couldn’t reach ${site}`);
   }
   if (res.status === 404) throw new HttpError(404, `${site} says that page doesn’t exist`);
+  if (res.status === 429) throw new HttpError(429, `${site} asked us to slow down`);
   if (!res.ok) throw new HttpError(502, `${site} returned ${res.status}`);
   return res.text();
 }
@@ -51,9 +52,27 @@ export function spotifyTrackId(value) {
 export const spotifyUrl = (id) => `https://open.spotify.com/track/${id}`;
 const fromMs = (ms) => (Number(ms) > 0 ? String(Math.round(Number(ms) / 1000)) : '');
 
+// When Spotify says "too many requests", every lookup waits a while (1 min, doubling up to
+// 30 min) instead of asking again and again.
+let coolUntil = 0;
+let coolMs = 60_000;
+/** How long until Spotify lookups resume (ms; 0 = now). */
+export const spotifyCoolDown = () => Math.max(0, coolUntil - Date.now());
+
 /** The data behind Spotify's embed page for a track/album/playlist. */
 async function embedEntity(type, id) {
-  const html = await getHtml(`https://open.spotify.com/embed/${type}/${id}`, 'Spotify');
+  if (spotifyCoolDown()) throw new HttpError(429, 'Spotify asked us to slow down: trying again in a few minutes');
+  let html;
+  try {
+    html = await getHtml(`https://open.spotify.com/embed/${type}/${id}`, 'Spotify');
+  } catch (err) {
+    if (err.status === 429) {
+      coolUntil = Date.now() + coolMs;
+      coolMs = Math.min(coolMs * 2, 30 * 60_000);
+    }
+    throw err;
+  }
+  coolMs = 60_000;
   let props;
   try {
     props = JSON.parse(/<script id="__NEXT_DATA__" type="application\/json">(.+?)<\/script>/s.exec(html)[1]).props.pageProps;
@@ -66,19 +85,31 @@ async function embedEntity(type, id) {
 }
 
 /**
- * Whether a Spotify track can be played here (Spotify answers for the country this computer is in).
- * → { playable, reason } with reason e.g. PLAYABLE, COUNTRY_RESTRICTED, NOT_FOUND.
+ * Whether a Spotify track can be played here (Spotify answers for the country this computer is in),
+ * and its length. → { playable, reason, duration } with reason e.g. PLAYABLE, COUNTRY_RESTRICTED,
+ * NOT_FOUND, and duration in seconds (0 if unknown). Lookups of the same track at the same time
+ * share one request.
  */
-export async function spotifyAvailability(id) {
-  let entity;
-  try {
-    entity = await embedEntity('track', id);
-  } catch (err) {
-    if (err.status === 404) return { playable: false, reason: 'NOT_FOUND' };
-    throw err;
-  }
-  const playable = entity.isPlayable !== false;
-  return { playable, reason: entity.playabilityReason || (playable ? 'PLAYABLE' : 'UNAVAILABLE') };
+const inFlight = new Map();
+export function spotifyAvailability(id) {
+  if (inFlight.has(id)) return inFlight.get(id);
+  const p = (async () => {
+    let entity;
+    try {
+      entity = await embedEntity('track', id);
+    } catch (err) {
+      if (err.status === 404) return { playable: false, reason: 'NOT_FOUND', duration: 0 };
+      throw err;
+    }
+    const playable = entity.isPlayable !== false;
+    return {
+      playable,
+      reason: entity.playabilityReason || (playable ? 'PLAYABLE' : 'UNAVAILABLE'),
+      duration: Math.round((Number(entity.duration) || 0) / 1000),
+    };
+  })().finally(() => inFlight.delete(id));
+  inFlight.set(id, p);
+  return p;
 }
 
 export async function spotifyDetails(value) {

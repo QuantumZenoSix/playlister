@@ -5,13 +5,13 @@ import { isPlayable, playableSources } from './player.svelte.js';
 /**
  * Quiet YouTube linking: when a playlist is open, its tracks with nothing to play are searched on
  * YouTube in the background and linked when there's a clear match. No prompts or review; the
- * playlist header shows a one-line note while it runs. The server remembers every search, so a
+ * playlist header shows a one-line note while it runs (links arrive through the store's changes
+ * feed). The server remembers every search, so a
  * track is only ever searched once.
  */
 class QuietLinker {
   progress = $state.raw(null); // { playlistId, total, done, linked, checking, status, error, links, statuses }
   #asked = new Set(); // what's been sent this session: `s:<id>` (search) / `c:<id>` (check Spotify first)
-  #applied = new Set();
   #timer = 0;
 
   /** Looks at the open playlist; sends anything new to the server. */
@@ -53,27 +53,14 @@ class QuietLinker {
     }
   }
 
+  /** Progress for the note; the links themselves reach the page through store.followChanges(). */
   #update(p) {
     if (!p) return;
-    if (p.id !== this.progress?.id) this.#applied.clear();
-    // Apply what the server saved: new YouTube links and Spotify statuses.
-    const changes = {};
-    for (const [id, youtube] of Object.entries(p.links ?? {})) {
-      if (!this.#applied.has(`y:${id}`)) {
-        this.#applied.add(`y:${id}`);
-        changes[id] = { ...changes[id], youtube };
-      }
-    }
-    for (const [id, s] of Object.entries(p.statuses ?? {})) {
-      if (!this.#applied.has(`c:${id}`)) {
-        this.#applied.add(`c:${id}`);
-        changes[id] = { ...changes[id], spotify_status: s, ...(s !== 'ok' && { spotifyLocked: false }) };
-      }
-    }
-    store.patchTracks(changes);
+    const started = p.id !== this.progress?.id;
     this.progress = p;
+    if (started) store.followChanges(1500);
     if (p.status === 'running') this.#schedule(1500);
-    else if (p.linked) store.refresh(); // settle everything once it's done
+    else store.followChanges(0); // pick up the last links
   }
 
   #schedule(ms) {

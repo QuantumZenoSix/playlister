@@ -337,10 +337,17 @@ button.src.blocked:hover {
 .tracks {
   --src-cols: 3;
   --src-w: max(64px, calc(var(--src-cols) * 30px + (var(--src-cols) - 1) * 6px));
-  --cols: 48px minmax(0, 4fr) minmax(0, 3fr) var(--src-w) 40px;
+  --len-w: 52px;
+  --cols: 48px minmax(0, 4fr) minmax(0, 3fr) var(--len-w) var(--src-w) 40px;
 }
 .tracks.show-lists {
-  --cols: 48px minmax(0, 4fr) minmax(0, 2.6fr) minmax(0, 2.4fr) var(--src-w) 40px;
+  --cols: 48px minmax(0, 4fr) minmax(0, 2.6fr) minmax(0, 2.4fr) var(--len-w) var(--src-w) 40px;
+}
+.tracks .c-len {
+  color: var(--text-3);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
 }
 .tracks .list-head,
 .tracks .row {
@@ -353,7 +360,7 @@ button.src.blocked:hover {
 
 @media (max-width: 1180px) {
   .tracks.show-lists {
-    --cols: 48px minmax(0, 4fr) minmax(0, 2.6fr) var(--src-w) 40px;
+    --cols: 48px minmax(0, 4fr) minmax(0, 2.6fr) var(--len-w) var(--src-w) 40px;
   }
   .tracks.show-lists .c-album {
     display: none !important;
@@ -362,7 +369,7 @@ button.src.blocked:hover {
 @media (max-width: 900px) {
   .tracks,
   .tracks.show-lists {
-    --cols: 40px minmax(0, 1fr) var(--src-w) 36px;
+    --cols: 40px minmax(0, 1fr) var(--len-w) var(--src-w) 36px;
   }
   .tracks .c-album,
   .tracks .c-lists {
@@ -374,7 +381,8 @@ button.src.blocked:hover {
   .tracks.show-lists {
     --cols: minmax(0, 1fr) var(--src-w) 32px;
   }
-  .tracks .c-idx {
+  .tracks .c-idx,
+  .tracks .c-len {
     display: none !important;
   }
   .tracks .list-head,

@@ -30,8 +30,9 @@ export function checkSpotify(tracks) {
 }
 
 async function send(ids) {
-  const { statuses } = await api('/spotify/check', { method: 'POST', body: { trackIds: ids } });
+  const { statuses, durations } = await api('/spotify/check', { method: 'POST', body: { trackIds: ids } });
   store.patchSpotify(statuses);
+  store.patchTracks(Object.fromEntries(Object.entries(durations ?? {}).filter(([id]) => !(Number(store.byId.get(id)?.duration) > 0)).map(([id, d]) => [id, { duration: d }])));
   return statuses;
 }
 

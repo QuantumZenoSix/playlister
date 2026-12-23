@@ -80,6 +80,18 @@ export const forgetStatus = (musicDir, value) => {
   if (file) statCache.delete(file);
 };
 
+/** A local file's length in seconds from its tags/headers (0 if unknown). */
+export async function readDuration(musicDir, value) {
+  const file = resolveLocal(musicDir, value);
+  if (!file || !mediaType(file)) return 0;
+  try {
+    const m = await parseFile(file, { skipCovers: true, duration: false });
+    return Math.round(m.format.duration || 0);
+  } catch {
+    return 0;
+  }
+}
+
 /** "Song - Remastered 2011" / "Song (feat. X)" → "Song" */
 export function coreTitle(title) {
   const t = String(title ?? '')
@@ -101,14 +113,20 @@ export const useIndexCache = (file) => {
   cacheFile = file;
 };
 
-/** Lists every media file below `root`, reading many folders at once (network shares are slow). */
+/**
+ * Lists every media file below `root`, a few folders at a time. Node does file system work on a
+ * pool of 4 threads: over a network share, more parallel reads barely speed the scan up (31 s vs
+ * 39 s for 21k files) but leave every other file operation (the library CSVs, file streaming)
+ * queued behind them (~350 ms each instead of 0.2 ms), so the scan uses 3 and leaves one free.
+ */
+const WALK_PARALLEL = 3;
 function walk(root) {
   const out = [];
   const queue = [root];
   let active = 0;
   return new Promise((resolve) => {
     const pump = () => {
-      while (active < 32 && queue.length && out.length < MAX_FILES) {
+      while (active < WALK_PARALLEL && queue.length && out.length < MAX_FILES) {
         const dir = queue.shift();
         active++;
         fsp
@@ -202,15 +220,26 @@ export const invalidateIndex = () => {
   statCache.clear();
 };
 
-/** Load the saved index (if any) and rescan in the background, e.g. at startup. */
+/** Load the saved index (if any) and rescan in the background if it's old, e.g. at startup. */
 export const warmIndex = (dir) => {
   loadCached(dir)
     .then((cached) => {
       if (cached && index?.dir !== dir) index = cached;
-      return build(dir);
+      // A restart (e.g. the dev server reloading) doesn't need a rescan of a recent scan.
+      if (!cached || Date.now() - cached.at > MAX_AGE) return build(dir);
     })
     .catch(() => {});
 };
+
+/** Whether the music folder is being scanned right now (file reads then compete for threads). */
+export const scanning = () => Boolean(building);
+
+/** Makes sure the saved index is loaded (no scan), so file checks can be answered from it. */
+export async function loadIndex(dir) {
+  if (index?.dir === dir) return;
+  const cached = building?.dir === dir ? null : await loadCached(dir);
+  if (cached && index?.dir !== dir) index = cached;
+}
 
 /** Files whose name contains every one of the given words. */
 function candidates(idx, titleWords) {

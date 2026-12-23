@@ -154,7 +154,7 @@
 <svelte:window {ondragend} />
 
 {#snippet sortButton(key, label)}
-  <button class={['sort', { active: sortDir(key) }]} onclick={() => store.cycleSort(key)} title="Sort by {key}">
+  <button class={['sort', { active: sortDir(key) }]} onclick={() => store.cycleSort(key)} title="Sort by {label.toLowerCase()}">
     {label}
     {#if sortDir(key)}<Icon name={sortDir(key) === 'asc' ? 'up' : 'down'} />{/if}
   </button>
@@ -191,6 +191,7 @@
       </div>
       <div class="c-album">{@render sortButton('album', 'Album')}</div>
       {#if showLists}<div class="c-lists">Playlists</div>{/if}
+      <div class="c-len">{@render sortButton('duration', 'Length')}</div>
       <div class="c-src">Sources</div>
       <div class="c-act"></div>
     </div>

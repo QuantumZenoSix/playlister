@@ -8,6 +8,13 @@ export function fmtTime(sec) {
 }
 
 /** Stable hue (0–359) for a string — used for generated playlist art. */
+/** A total length in words: "4 hr 12 min", "38 min". */
+export function fmtLong(sec) {
+  const m = Math.round((Number(sec) || 0) / 60);
+  if (m < 60) return `${m} min`;
+  return `${Math.floor(m / 60)} hr${m % 60 ? ` ${m % 60} min` : ''}`;
+}
+
 export function hue(str) {
   let h = 2166136261;
   for (const ch of String(str)) {

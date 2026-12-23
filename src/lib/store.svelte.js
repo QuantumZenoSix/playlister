@@ -63,7 +63,10 @@ class Store {
   loaded = $state(false);
   error = $state('');
   lastRefresh = 0;
+  fill = $state.raw(null); // background length fill: { total, done, status }
   #lastBody = '';
+  #cursor = '';
+  #changesTimer = 0;
 
   // View state
   view = $state(parseRoute());
@@ -132,6 +135,10 @@ class Store {
         this.sources = data.sources;
         this.info = data.info;
         this.#lastBody = body;
+        this.#cursor = data.info.cursor ?? '';
+        this.fill = data.info.fill ?? null;
+        if (data.info.busy) this.followChanges();
+        else if (this.fill?.status === 'waiting') this.followChanges(30_000);
       }
       this.error = '';
     } catch (err) {
@@ -141,10 +148,38 @@ class Store {
     this.lastRefresh = Date.now();
   }
 
+  /**
+   * Picks up what the server does on its own (lengths filled in, quiet YouTube links, Spotify
+   * checks) as small patches, polling only while it's busy.
+   */
+  followChanges(ms = 2500) {
+    clearTimeout(this.#changesTimer);
+    this.#changesTimer = setTimeout(() => this.#pollChanges(), ms);
+  }
+
+  async #pollChanges() {
+    try {
+      const r = await api(`/changes?since=${encodeURIComponent(this.#cursor)}`);
+      if (r.reset) return void (await this.refresh());
+      this.patchTracks(r.changes);
+      this.#cursor = r.cursor;
+      this.fill = r.fill;
+      if (r.busy) this.followChanges();
+      else if (r.fill?.status === 'waiting') this.followChanges(30_000); // resumes after Spotify's pause
+    } catch {
+      this.followChanges(8000);
+    }
+  }
+
   /** Applies changes the server already saved ({ [trackId]: { field: value } }) without a full refresh. */
   patchTracks(changes) {
     if (!changes || !Object.keys(changes).length) return;
-    this.tracks = this.tracks.map((t) => (Object.hasOwn(changes, t.id) ? { ...t, ...changes[t.id] } : t));
+    this.tracks = this.tracks.map((t) => {
+      if (!Object.hasOwn(changes, t.id)) return t;
+      const next = { ...t, ...changes[t.id] };
+      if (next.spotify_status && next.spotify_status !== 'ok') next.spotifyLocked = false; // a link that won't play can be replaced
+      return next;
+    });
   }
 
   /** Applies Spotify playability results ({ [trackId]: 'ok' | reason }). */

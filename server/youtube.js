@@ -37,12 +37,8 @@ export const watchUrl = (id) => `https://www.youtube.com/watch?v=${id}`;
 const text = (t) => t?.simpleText ?? t?.runs?.map((r) => r.text).join('') ?? '';
 const seconds = (s) => (s ? String(s).split(':').reduce((acc, n) => acc * 60 + Number(n), 0) : 0);
 
-async function scrape(query) {
-  const url = `https://www.youtube.com/results?search_query=${encodeURIComponent(query)}&sp=EgIQAQ%253D%253D`;
-  const res = await fetch(url, { headers: HEADERS, signal: AbortSignal.timeout(12_000) });
-  if (!res.ok) throw new Error(`YouTube returned ${res.status}`);
-  const m = /var ytInitialData\s*=\s*(\{.+?\});\s*<\/script>/s.exec(await res.text());
-  if (!m) throw new Error('Unexpected response from YouTube');
+/** Videos (at most 15) in YouTube's search data, in order. */
+function videosIn(data) {
   const found = [];
   (function walk(o) {
     if (!o || typeof o !== 'object' || found.length >= 15) return;
@@ -51,13 +47,54 @@ async function scrape(query) {
       return;
     }
     for (const k in o) walk(o[k]);
-  })(JSON.parse(m[1]));
+  })(data);
   return found.map((v) => ({
     id: v.videoId,
     title: text(v.title),
     channel: text(v.ownerText),
     seconds: seconds(v.lengthText?.simpleText),
   }));
+}
+
+/**
+ * The JSON endpoint YouTube's own page uses for search: the same results as the results page in
+ * about a quarter of the download (~350 KB instead of ~1.2 MB).
+ */
+async function searchApi(query) {
+  const res = await fetch('https://www.youtube.com/youtubei/v1/search?prettyPrint=false', {
+    method: 'POST',
+    headers: { ...HEADERS, 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      context: { client: { clientName: 'WEB', clientVersion: '2.20250101.00.00', hl: 'en', gl: 'US' } },
+      query,
+      params: 'EgIQAQ%3D%3D', // videos only
+    }),
+    signal: AbortSignal.timeout(12_000),
+  });
+  if (!res.ok) throw new Error(`YouTube returned ${res.status}`);
+  return videosIn((await res.json())?.contents);
+}
+
+/** A video's length in seconds (0 if YouTube doesn't say), from the small player-data endpoint. */
+export async function youtubeLength(id) {
+  const res = await fetch('https://www.youtube.com/youtubei/v1/player?prettyPrint=false', {
+    method: 'POST',
+    headers: { ...HEADERS, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ context: { client: { clientName: 'WEB', clientVersion: '2.20250101.00.00', hl: 'en' } }, videoId: id }),
+    signal: AbortSignal.timeout(12_000),
+  });
+  if (!res.ok) throw Object.assign(new Error(`YouTube returned ${res.status}`), { status: res.status });
+  return Number((await res.json())?.videoDetails?.lengthSeconds) || 0;
+}
+
+/** The results page (the fallback): its data sits in a script tag. */
+async function scrape(query) {
+  const url = `https://www.youtube.com/results?search_query=${encodeURIComponent(query)}&sp=EgIQAQ%253D%253D`;
+  const res = await fetch(url, { headers: HEADERS, signal: AbortSignal.timeout(12_000) });
+  if (!res.ok) throw new Error(`YouTube returned ${res.status}`);
+  const m = /var ytInitialData\s*=\s*(\{.+?\});\s*<\/script>/s.exec(await res.text());
+  if (!m) throw new Error('Unexpected response from YouTube');
+  return videosIn(JSON.parse(m[1]));
 }
 
 let ytDlp; // undefined = unknown, then true/false
@@ -85,11 +122,13 @@ async function viaYtDlp(query) {
 
 export async function searchYouTube(query) {
   let error;
-  try {
-    const results = await scrape(query);
-    if (results.length) return results;
-  } catch (err) {
-    error = err;
+  for (const attempt of [searchApi, scrape]) {
+    try {
+      const results = await attempt(query);
+      if (results.length) return results;
+    } catch (err) {
+      error = err;
+    }
   }
   const fallback = await viaYtDlp(query);
   if (fallback) return fallback;
@@ -122,7 +161,9 @@ export function rankVideos(results, track) {
     const credited = artist.length > 0 && artist.every((w) => titleWords.has(w) || channelWords.has(w));
     if (artist.length) s += credited ? 3 : -2;
     const topic = channel.endsWith(' topic'); // "Artist - Topic" = the album version
-    if (topic) s += 1;
+    // The artist's own channel ("Artist", "ArtistVEVO", "Artist Official") counts like a Topic one.
+    const ownChannel = artist.length > 0 && channel.replace(/ (vevo|official|music|topic)$/, '') === artist.join(' ');
+    if (topic || ownChannel) s += 1;
     // "Artist - Title …" is how proper uploads are named; fan uploads pile on extra words.
     const words = title.split(' ');
     const lead =
@@ -135,8 +176,7 @@ export function rankVideos(results, track) {
     const skip = SKIP.exec(title)?.[1];
     const ownSkip = SKIP.exec(own)?.[1];
     const variant = Boolean((skip && !own.includes(skip)) || (ownSkip && !title.includes(ownSkip)));
-    if (variant) s -= 1.5;
-    const ownChannel = artist.length > 0 && channel.replace(/ (vevo|official|music|topic)$/, '') === artist.join(' ');
+    if (variant) s -= 2.5; // outweighs "Artist - Title" naming: the right version comes first
     out.push({ r, score: s, credited, official: topic || lead || ownChannel, variant });
   });
   return out.sort((a, b) => b.score - a.score);

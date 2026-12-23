@@ -4,7 +4,7 @@
   import { store } from '../lib/store.svelte.js';
   import { player, isPlayable } from '../lib/player.svelte.js';
   import { sourceHref, sourceMeta } from '../lib/sources.js';
-  import { hue, playlistHref } from '../lib/util.js';
+  import { fmtTime, hue, playlistHref } from '../lib/util.js';
   import { chooseLocalFile } from '../lib/actions.js';
 
   /**
@@ -76,6 +76,8 @@
       {/each}
     </div>
   {/if}
+
+  <div class="c-len">{Number(track.duration) > 0 ? fmtTime(Number(track.duration)) : ''}</div>
 
   <div class="c-src">
     {#each store.sources as s (s)}

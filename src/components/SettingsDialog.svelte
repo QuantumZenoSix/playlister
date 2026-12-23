@@ -22,6 +22,7 @@
     local: store.tracks.filter((t) => t.local_status === 'ok').length,
     youtube: store.tracks.filter((t) => t.youtube).length,
     blocked: store.tracks.filter(spotifyBlocked).length,
+    lengths: store.tracks.filter((t) => Number(t.duration) > 0).length,
   });
   const when = (iso) => (iso ? new Date(iso).toLocaleDateString(undefined, { dateStyle: 'medium' }) : '');
 
@@ -173,7 +174,9 @@
               <b>{fmtCount(store.lists.length)}</b> playlists, <b>{fmtCount(store.tracks.length)}</b> tracks:
               <b>{fmtCount(counts.local)}</b> with a local file, <b>{fmtCount(counts.youtube)}</b> with a YouTube link{#if counts.blocked}, <b
                   >{fmtCount(counts.blocked)}</b
-                > Spotify won’t play{/if}. Saved in
+                > Spotify won’t play{/if}; <b>{fmtCount(counts.lengths)}</b> with a known length{#if store.fill?.status === 'running'}
+                (filling in the rest in the background: {fmtCount(store.fill.done)} of {fmtCount(store.fill.total)} looked up){:else if store.fill?.status === 'waiting'}
+                (filling in the rest resumes in a few minutes: Spotify asked to slow down){/if}. Saved in
               <code>{info.dataDir}/</code>.
             </p>
           </section>

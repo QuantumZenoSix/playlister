@@ -35,11 +35,14 @@ export function playlister(options = {}) {
       server.middlewares.use(api.middleware);
       announce(server).catch(() => {});
       api.library.warm().catch(() => {});
+      // A restart (after a server-code change) closes this server and starts a new library.
+      server.httpServer?.once('close', () => api.library.dispose().catch(() => {}));
     },
     configurePreviewServer(server) {
       server.middlewares.use(api.middleware);
       announce(server).catch(() => {});
       api.library.warm().catch(() => {});
+      server.httpServer?.once('close', () => api.library.dispose().catch(() => {}));
     },
   };
 }

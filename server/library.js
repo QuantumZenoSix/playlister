@@ -12,10 +12,10 @@ import path from 'node:path';
 import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
 import { createDb, emptyDb, parseTable, TABLES } from './db.js';
 import * as files from './files.js';
-import { bandcampStream, bandcampUrl, linkDetails, spotifyAvailability, spotifyTrackId, spotifyUrl } from './links.js';
+import { bandcampDetails, bandcampStream, bandcampUrl, linkDetails, spotifyAvailability, spotifyCoolDown, spotifyTrackId, spotifyUrl } from './links.js';
 import { ExportError, metaKey, readSpotifyExport } from './spotify.js';
 import { checkCredentials, findOnSpotify } from './spotifyapi.js';
-import { judgeVideos, pickVideo, searchYouTube, videoId, watchUrl } from './youtube.js';
+import { judgeVideos, pickVideo, searchYouTube, videoId, watchUrl, youtubeLength } from './youtube.js';
 import { pickBandcamp, rankBandcamp, searchBandcamp } from './bandcamp.js';
 import { HttpError, expandHome, isInside, isObject, sleep, tildify, writeAtomic } from './util.js';
 
@@ -458,7 +458,7 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, spotif
         if (current && !t.spotify_status) {
           // Linked but never checked: only look for another version if this one won't play.
           const a = await spotifyAvailability(current);
-          statuses.set(t.id, { linkId: current, status: a.playable ? 'ok' : a.reason });
+          statuses.set(t.id, checkResult(current, a));
           if (a.playable) return { kind: 'skip', candidates: [] };
         }
         const verdict = await findOnSpotify(creds, t);
@@ -486,16 +486,227 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, spotif
     },
   };
 
-  // ── Spotify playability (spotify_status) ───────────────────────────────
-  /** Looks tracks up on Spotify and saves spotify_status ('ok' or the reason it won't play). */
-  async function saveStatuses(results) {
+  // ── Background changes feed ────────────────────────────────────────────
+  // Work that happens on its own (filling in lengths, quiet linking, Spotify checks) is published
+  // here as small per-track patches, so the page can apply them without reloading the library.
+  const feed = { epoch: crypto.randomUUID().slice(0, 8), log: [] };
+  const cursor = () => `${feed.epoch}:${feed.log.length}`;
+  function publish(id, patch) {
+    if (feed.log.length >= 50_000) {
+      feed.epoch = crypto.randomUUID().slice(0, 8); // clients notice and reload once
+      feed.log = [];
+    }
+    feed.log.push([id, patch]);
+  }
+  let lookingUp = 0; // single-track length lookups under way
+  const busy = () => fill?.status === 'running' || quiet?.status === 'running' || lookingUp > 0;
+
+  // ── Spotify playability (spotify_status) and lengths ───────────────────
+  /**
+   * Saves Spotify lookups ({ linkId, status, duration } per track id): the status if the link is
+   * still the one checked, and the length if the track has none.
+   */
+  async function saveSpotifyChecks(results) {
     if (!results.size) return;
-    await db.mutate(['tracks'], (d) => {
+    const changed = await db.mutate(['tracks'], (d) => {
+      const out = [];
       for (const r of d.tracks.rows) {
         const res = results.get(r.id);
-        if (res && spotifyTrackId(r.spotify) === res.linkId) r.spotify_status = res.status;
+        if (!res || spotifyTrackId(r.spotify) !== res.linkId) continue;
+        const patch = {};
+        if (r.spotify_status !== res.status) patch.spotify_status = r.spotify_status = res.status;
+        if (res.duration > 0 && !(Number(r.duration) > 0)) patch.duration = r.duration = String(res.duration);
+        if (Object.keys(patch).length) out.push([r.id, patch]);
       }
+      return out;
     });
+    for (const [id, patch] of changed) publish(id, patch);
+  }
+  const checkResult = (linkId, a) => ({ linkId, status: a.playable ? 'ok' : a.reason, duration: a.duration });
+
+  /** Saves lengths ({ [trackId]: seconds }) for tracks that don't have one yet. */
+  async function saveLengths(lengths) {
+    if (!lengths.size) return;
+    const changed = await db.mutate(['tracks'], (d) => {
+      const out = [];
+      for (const r of d.tracks.rows) {
+        const sec = lengths.get(r.id);
+        if (sec > 0 && !(Number(r.duration) > 0)) {
+          r.duration = String(sec);
+          out.push(r.id);
+        }
+      }
+      return out;
+    });
+    for (const id of changed) publish(id, { duration: String(lengths.get(id)) });
+  }
+
+  // ── Filling in lengths (and Spotify playability) in the background ─────
+  // Once per track: Spotify first (one ~10 KB request that also says whether it plays here), then,
+  // for what's still missing, local files' tags (slow on network shares: ~4 s a file), Bandcamp
+  // and YouTube; gently, a few at a time. Lookups that found nothing aren't repeated
+  // (fill-tried.json).
+  const triedFile = path.join(dataDir, '.cache', 'fill-tried.json');
+  let tried = null;
+  let fill = null;
+  let fillTimer = null;
+  let fillAgain = false;
+  const fillView = () => fill && { total: fill.total, done: fill.done, status: fill.status, phase: fill.phase };
+  const hasLength = (r) => Number(r.duration) > 0;
+
+  /** One track's length right away (after its links or file change), from whichever source has it. */
+  async function fillOne(id) {
+    const r = (await db.load())?.tracks.rows.find((x) => x.id === id);
+    if (!r || hasLength(r)) return;
+    lookingUp++;
+    try {
+      await lengthOf(r);
+    } finally {
+      lookingUp--;
+    }
+  }
+  async function lengthOf(r) {
+    const id = r.id;
+    const { musicDir } = await config();
+    const lookups = [
+      async () => {
+        const sid = spotifyTrackId(r.spotify);
+        if (!sid) return 0;
+        const res = checkResult(sid, await spotifyAvailability(sid));
+        await saveSpotifyChecks(new Map([[id, res]]));
+        return res.duration;
+      },
+      () => r.local && files.localStatus(musicDir, r.local).then((s) => (s === 'ok' ? files.readDuration(musicDir, r.local) : 0)),
+      () => /\/track\//.test(r.bandcamp ?? '') && bandcampDetails(r.bandcamp).then((d) => d.tracks[0]?.duration || 0),
+      () => videoId(r.youtube) && youtubeLength(videoId(r.youtube)),
+    ];
+    for (const lookup of lookups) {
+      const sec = await Promise.resolve(lookup()).catch(() => 0);
+      if (sec > 0) return saveLengths(new Map([[id, Math.round(sec)]]));
+    }
+  }
+
+  /** Starts a fill soon (debounced; after edits that add tracks or links). */
+  function kickFill(delay = 2500) {
+    clearTimeout(fillTimer);
+    fillTimer = setTimeout(() => runFill().catch(() => {}), delay);
+  }
+
+  async function runFill() {
+    if (fill?.status === 'running') {
+      fillAgain = true;
+      return;
+    }
+    const data = await db.load();
+    if (!data) return;
+    tried ??= new Set(await fsp.readFile(triedFile, 'utf8').then(JSON.parse, () => []));
+    const { musicDir } = await config();
+    const key = (r, source, value) => `${r.id}|${source}|${value}`;
+    const fresh = (r, source, value) => !tried.has(key(r, source, value));
+    const rows = data.tracks.rows;
+    // Tracks with a Spotify link get their length from Spotify; the slower sources are for the rest.
+    const noSpotify = (r) => {
+      const sid = spotifyTrackId(r.spotify);
+      return !sid || tried.has(key(r, 'spotify', sid));
+    };
+    const local = rows.filter((r) => !hasLength(r) && r.local && noSpotify(r) && fresh(r, 'local', r.local));
+    const needsSpotify = (r) => {
+      const id = spotifyTrackId(r.spotify);
+      return Boolean(id) && (!r.spotify_status || (!hasLength(r) && fresh(r, 'spotify', id)));
+    };
+    const spotify = rows.filter(needsSpotify);
+    const bandcamp = rows.filter((r) => !hasLength(r) && /\/track\//.test(r.bandcamp ?? '') && noSpotify(r) && fresh(r, 'bandcamp', r.bandcamp));
+    const youtube = rows.filter((r) => !hasLength(r) && videoId(r.youtube) && noSpotify(r) && fresh(r, 'youtube', videoId(r.youtube)));
+    const total = local.length + spotify.length + bandcamp.length + youtube.length;
+    if (!total) return;
+    const f = (fill = { total, done: 0, status: 'running', cancel: false });
+    // The latest version of a row (other work, like quiet linking or on-screen checks, may have
+    // filled it in since the list was made).
+    let seen = null;
+    let byId = null;
+    const latest = async (id) => {
+      const now = await db.load();
+      if (now !== seen) [seen, byId] = [now, new Map(now.tracks.rows.map((r) => [r.id, r]))];
+      return byId.get(id);
+    };
+    let retryIn = 0; // a service asked us to slow down: carry on later
+    const pass = async (phase, list, parallel, pause, lookup, save, needed) => {
+      f.phase = phase;
+      let pending = new Map();
+      let failures = 0;
+      let limited = false;
+      let i = 0;
+      while (i < list.length && !f.cancel) {
+        // A music-folder scan holds 3 of Node's 4 file threads (which also do DNS and unzip web
+        // responses): wait it out rather than crawl alongside it.
+        while (files.scanning() && !f.cancel) await sleep(2000);
+        const batch = [];
+        while (batch.length < parallel && i < list.length) {
+          const r = await latest(list[i++].id);
+          if (r && needed(r)) batch.push(r);
+          else f.done++; // done meanwhile
+        }
+        if (!batch.length) continue;
+        await Promise.all(
+          batch.map(async (r) => {
+            try {
+              const got = await lookup(r); // a result, 0 (nothing to be had: don't ask again) or null (not now)
+              if (got) pending.set(r.id, got);
+              else if (got === 0) tried.add(key(r, ...lookup.key(r)));
+              failures = 0;
+            } catch (err) {
+              if (err.status === 429) limited = true;
+              failures++;
+            }
+            f.done++;
+          }),
+        );
+        if (limited) {
+          retryIn = Math.max(retryIn, phase === 'spotify' ? spotifyCoolDown() : 10 * 60_000);
+          break;
+        }
+        if (pending.size >= 40) {
+          await save(pending);
+          pending = new Map();
+        }
+        if (failures >= 8) break; // the service isn't answering: try again another time
+        if (pause) await sleep(pause);
+      }
+      if (pending.size) await save(pending);
+    };
+    try {
+      // 1. Spotify: length and whether it plays here, in one small request.
+      const lookupSpotify = async (r) => {
+        const id = spotifyTrackId(r.spotify);
+        const res = checkResult(id, await spotifyAvailability(id));
+        if (!res.duration) tried.add(key(r, 'spotify', id));
+        return res;
+      };
+      lookupSpotify.key = (r) => ['spotify', spotifyTrackId(r.spotify)];
+      // ~2 a second: thousands of quick lookups in a row get "too many requests" from Spotify.
+      await pass('spotify', spotify, 2, 600, lookupSpotify, saveSpotifyChecks, needsSpotify);
+      // 2. Local files' tags, one at a time: on a network share each read holds a file thread for seconds.
+      const lookupLocal = async (r) =>
+        (await files.localStatus(musicDir, r.local)) === 'ok' ? files.readDuration(musicDir, r.local) : null;
+      lookupLocal.key = (r) => ['local', r.local];
+      await pass('local', local, 1, 0, lookupLocal, saveLengths, (r) => !hasLength(r) && Boolean(r.local));
+      // 3. Bandcamp and YouTube, for whatever still has no length.
+      const lookupBandcamp = async (r) => (await bandcampDetails(r.bandcamp)).tracks[0]?.duration || 0;
+      lookupBandcamp.key = (r) => ['bandcamp', r.bandcamp];
+      await pass('bandcamp', bandcamp, 2, 300, lookupBandcamp, saveLengths, (r) => !hasLength(r));
+      const lookupYouTube = (r) => youtubeLength(videoId(r.youtube));
+      lookupYouTube.key = (r) => ['youtube', videoId(r.youtube)];
+      await pass('youtube', youtube, 2, 300, lookupYouTube, saveLengths, (r) => !hasLength(r) && Boolean(videoId(r.youtube)));
+      f.status = f.cancel ? 'cancelled' : retryIn ? 'waiting' : 'done';
+    } catch (err) {
+      f.status = 'error';
+      f.error = err.message;
+    }
+    await writeAtomic(triedFile, JSON.stringify([...tried])).catch(() => {});
+    if (f.cancel) return;
+    if (retryIn) kickFill(retryIn + 15_000);
+    else if (fillAgain) kickFill(500);
+    fillAgain = false;
   }
 
   // ── Quiet YouTube linking (when a playlist is opened) ──────────────────
@@ -512,8 +723,6 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, spotif
       linked: quiet.linked,
       checking: quiet.checking, // Spotify checks still to do
       checked: quiet.checked,
-      links: quiet.links, // { [trackId]: youtube link } made in this run
-      statuses: quiet.statuses, // { [trackId]: spotify_status } learned in this run
       status: quiet.status,
       error: quiet.error,
     };
@@ -541,7 +750,7 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, spotif
               verdict = null;
             }
           }
-          if (verdict?.kind === 'clear' && verdict.candidates[0] && !q.cancel) await quietLink(q, t, watchUrl(verdict.candidates[0].id));
+          if (verdict?.kind === 'clear' && verdict.candidates[0] && !q.cancel) await quietLink(q, t, verdict.candidates[0]);
           q.done++;
           if (searched) await sleep(searchers.youtube.pause());
           continue;
@@ -555,9 +764,7 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, spotif
             const linkId = spotifyTrackId(t.spotify);
             try {
               const a = await spotifyAvailability(linkId);
-              const status = a.playable ? 'ok' : a.reason;
-              results.set(t.id, { linkId, status });
-              q.statuses[t.id] = status;
+              results.set(t.id, checkResult(linkId, a));
               if (!a.playable) {
                 q.queue.push(t); // nothing to play after all: search YouTube for it next
                 q.total++;
@@ -567,7 +774,7 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, spotif
             q.checked++;
           }),
         );
-        await saveStatuses(results);
+        await saveSpotifyChecks(results);
         if (!results.size) {
           if (++checkFailures >= 3) {
             // Spotify isn't answering (or is limiting us): leave the rest for another time.
@@ -584,16 +791,17 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, spotif
     }
   }
 
-  /** Saves a quietly found YouTube link (unless the track got one meanwhile). */
-  async function quietLink(q, t, url) {
-    const ok = await db.mutate(['tracks'], (d) => {
+  /** Saves a quietly found YouTube video as the link (unless the track got one meanwhile). */
+  async function quietLink(q, t, video) {
+    const patch = await db.mutate(['tracks'], (d) => {
       const row = d.tracks.rows.find((r) => r.id === t.id);
-      if (!row || row.youtube) return false;
-      row.youtube = url;
-      return true;
+      if (!row || row.youtube) return null;
+      const p = { youtube: (row.youtube = watchUrl(video.id)) };
+      if (video.seconds > 0 && !hasLength(row)) p.duration = row.duration = String(video.seconds);
+      return p;
     });
-    if (!ok) return;
-    q.links[t.id] = url;
+    if (!patch) return;
+    publish(t.id, patch);
     q.linked++;
     forget('youtube', [t.id]);
     const pending = job?.source === 'youtube' && job.proposals.find((p) => p.id === t.id && !p.linked);
@@ -660,7 +868,7 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, spotif
         j.done++;
         if (j.done % 20 === 0) {
           await saveReview();
-          await saveStatuses(statuses);
+          await saveSpotifyChecks(statuses);
           statuses.clear();
         }
         if (!known) await sleep(searcher.pause());
@@ -670,7 +878,7 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, spotif
       j.status = 'error';
       j.error = err.message;
     }
-    await saveStatuses(statuses).catch(() => {});
+    await saveSpotifyChecks(statuses).catch(() => {});
     await saveReview();
   }
 
@@ -680,10 +888,15 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, spotif
     /** Index the music folder in the background so the first search/auto-link is quick. */
     async warm() {
       const { musicDir } = await config();
-      if ((await fsp.stat(musicDir).catch(() => null))?.isDirectory()) files.warmIndex(musicDir);
+      if ((await fsp.stat(musicDir).catch(() => null))?.isDirectory()) {
+        files.warmIndex(musicDir);
+        await files.loadIndex(musicDir);
+      }
+      kickFill(4000); // lengths still missing (once the page has had a chance to load)
     },
 
     async snapshot() {
+      const at = cursor(); // before loading: changes after this are sent again (harmless)
       const { musicDir, settings } = await config();
       const data = await db.load();
       const musicStat = await fsp.stat(musicDir).catch(() => null);
@@ -693,6 +906,9 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, spotif
         musicDirFound: Boolean(musicStat?.isDirectory()),
         dataDir: portable(dataDir),
         dataPath: tildify(dataDir),
+        cursor: at,
+        busy: busy(),
+        fill: fillView(),
         library: settings.library ?? null,
         spotifyApi: await (async () => {
           const c = await spotifyCreds();
@@ -728,6 +944,9 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, spotif
         position: order(f),
       }));
       const links = linkColumns(data.tracks.columns);
+      // Answer "is the local file there?" from the saved folder scan where possible: checking
+      // 2,000+ files one by one over a network share takes seconds.
+      if (info.musicDirFound && data.tracks.rows.some((r) => r.local)) await files.loadIndex(musicDir);
       const tracks = await Promise.all(
         data.tracks.rows.map(async (r) => {
           const t = {
@@ -786,13 +1005,16 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, spotif
 
       if (job?.status === 'running') job.cancel = true;
       if (quiet) quiet.cancel = true;
+      if (fill) fill.cancel = true;
       const backup = current ? await saveBackup('before-start-over') : null;
       await db.replace(next);
       // Matches and search results belonged to the old library.
       job = null;
       quiet = null;
       memory = {};
+      tried = new Set();
       await Promise.all([saveReview(), saveMemory()]);
+      kickFill();
       await writeSettings({ library: info });
       return { ...info, backup: backup && portable(backup) };
     },
@@ -831,6 +1053,7 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, spotif
 
       if (job?.status === 'running') job.cancel = true;
       if (quiet) quiet.cancel = true;
+      if (fill) fill.cancel = true;
       quiet = null;
       const backup = (await db.load()) ? await saveBackup('before-restore') : null;
       await db.replace(next);
@@ -866,6 +1089,7 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, spotif
       const { musicDir } = await config();
       const musicDirFound = Boolean((await fsp.stat(musicDir).catch(() => null))?.isDirectory());
       if (musicDirFound) files.warmIndex(musicDir);
+      kickFill();
 
       return {
         tracks: next.tracks.rows.length,
@@ -916,6 +1140,9 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, spotif
         const [id] = insertTracks(d, [input], musicDir);
         if (playlistId) appendToPlaylist(d, playlistId, [id], { skipPresent: false });
         return { id };
+      }).then((r) => {
+        fillOne(r.id).catch(() => {});
+        return r;
       });
     },
 
@@ -937,7 +1164,7 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, spotif
         const ids = items.map((it) => (it?.existingId ? String(it.existingId) : newIds[k++])).filter((id) => known.has(id) || newIds.includes(id));
         const added = playlistId ? appendToPlaylist(d, playlistId, ids) : 0;
         return { created: newIds.length, added, ids };
-      });
+      }).finally(() => kickFill());
     },
 
     async updateTrack(id, input) {
@@ -959,10 +1186,13 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, spotif
         Object.assign(row, details, sources);
         if (row.spotify !== before) row.spotify_status = ''; // a new link hasn't been checked yet
         return { ok: true };
-      });
+      }).finally(() => fillOne(id).catch(() => {}));
     },
 
-    /** Checks (up to 50) tracks' Spotify links right now. → { statuses: { [trackId]: 'ok' | reason } } */
+    /**
+     * Checks (up to 50) tracks' Spotify links right now. → { statuses: { [trackId]: 'ok' | reason },
+     * durations: { [trackId]: seconds } } (lengths are only saved for tracks without one).
+     */
     async checkSpotify(input) {
       const ids = Array.isArray(input?.trackIds) ? input.trackIds.map(String).slice(0, 50) : null;
       if (!ids?.length) throw new HttpError(400, 'No tracks given');
@@ -970,15 +1200,17 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, spotif
       const want = new Set(ids);
       const rows = data.tracks.rows.filter((r) => want.has(r.id) && spotifyTrackId(r.spotify));
       const results = new Map();
-      await eachLimit(rows, 4, async (r) => {
+      await eachLimit(rows, 3, async (r) => {
         const linkId = spotifyTrackId(r.spotify);
         try {
-          const a = await spotifyAvailability(linkId);
-          results.set(r.id, { linkId, status: a.playable ? 'ok' : a.reason });
+          results.set(r.id, checkResult(linkId, await spotifyAvailability(linkId)));
         } catch {} // couldn't tell: leave it unknown
       });
-      await saveStatuses(results);
-      return { statuses: Object.fromEntries([...results].map(([id, r]) => [id, r.status])) };
+      await saveSpotifyChecks(results);
+      return {
+        statuses: Object.fromEntries([...results].map(([id, r]) => [id, r.status])),
+        durations: Object.fromEntries([...results].filter(([, r]) => r.duration > 0).map(([id, r]) => [id, String(r.duration)])),
+      };
     },
 
     async deleteTracks(input) {
@@ -1260,7 +1492,7 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, spotif
           linked++;
         }
         return { linked };
-      });
+      }).finally(() => kickFill());
     },
 
     // ── Auto-link (YouTube / Spotify) ────────────────────────────────────
@@ -1321,6 +1553,9 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, spotif
         for (const l of links) {
           const row = byId.get(String(l?.id));
           if (!row) continue;
+          // The match's length, if the track has none (searches report it).
+          const cand = job?.proposals.find((p) => p.id === row.id)?.candidates.find((c) => c.id === (source === 'youtube' ? videoId(l.value) : spotifyTrackId(l.value)));
+          if (cand?.seconds > 0 && !hasLength(row)) row.duration = String(Math.round(cand.seconds));
           if (source === 'youtube') {
             const id = videoId(l.value);
             if (!id) continue;
@@ -1404,8 +1639,6 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, spotif
         checked: 0,
         done: 0,
         linked: 0,
-        links: {},
-        statuses: {},
         status: 'running',
         error: '',
         cancel: false,
@@ -1415,6 +1648,16 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, spotif
     },
 
     quietLink: quietView,
+
+    /** Background changes since `since` (a cursor from the library or an earlier call). */
+    changes(since) {
+      const [epoch, n] = String(since ?? '').split(':');
+      const base = { cursor: cursor(), busy: busy(), fill: fillView() };
+      if (epoch !== feed.epoch) return { ...base, reset: true };
+      const changes = {};
+      for (const [id, patch] of feed.log.slice(Number(n) || 0)) changes[id] = { ...changes[id], ...patch };
+      return { ...base, changes };
+    },
 
     /** Track ids whose `source` search results are remembered (auto-link reuses them). */
     async rememberedIds(source) {
@@ -1471,6 +1714,17 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, spotif
     },
 
     job: jobView,
+
+    /**
+     * Stops background work (fill, quiet linking, auto-link search) and saves what's pending. The
+     * dev server creates a new library each time it restarts (after a server-code change), and an
+     * old one left running would keep working, and writing, alongside the new one.
+     */
+    async dispose() {
+      clearTimeout(fillTimer);
+      for (const work of [fill, quiet, job]) if (work?.status === 'running') work.cancel = true;
+      await Promise.all([saveMemory(), saveReview()]);
+    },
 
     cancelJob() {
       if (job?.status === 'running') job.cancel = true;

@@ -127,6 +127,17 @@ If a file or link is already in your library, you're offered that track instead 
   opens it on the platform instead. The source a track is playing from pulses in its color. The
   source pills under the title filter to *has it* → *missing it* → *all*.
 
+### Lengths
+
+- Every track list has a sortable **Length** column, and the playlist header shows the total.
+- Missing lengths are filled in once, in the background: from Spotify for tracks with a Spotify
+  link (the same small lookup also tells whether Spotify plays it here), and for the rest from the
+  local file's tags, the Bandcamp page or YouTube. New links bring their length with them.
+  Settings → Library shows the progress.
+- Spotify lookups are paced at about 2 a second; if Spotify still says "too many requests", they
+  pause (1 minute, doubling up to 30) and the fill carries on afterwards. Lookups that found
+  nothing aren't repeated (`data/.cache/fill-tried.json`).
+
 ### Playback
 
 - Tracks play from Spotify, YouTube, Bandcamp or a local file, whichever they have, preferring that
@@ -181,6 +192,7 @@ The page picks them up when you switch back to the tab.
 | `backups/`                 | Automatic backups (zip)                                                           |
 | `.cache/music-index.json`  | The list of audio files in the local music folder (rebuilt in the background)      |
 | `.cache/autolink-review.json`, `.cache/autolink-memory.json` | Auto-link matches waiting for review; remembered search results |
+| `.cache/fill-tried.json`   | Length lookups that found nothing (not retried)                                    |
 
 - `spotify_status` is blank (not checked yet), `ok`, or why Spotify won't play the link here
   (`COUNTRY_RESTRICTED`, `NOT_FOUND`, …).
@@ -192,9 +204,12 @@ The page picks them up when you switch back to the tab.
 - Adding a `soundcloud`, `apple_music`, `tidal`, `deezer` or `youtube_music` column to `tracks.csv`
   gives that platform its own icon and field.
 
-**Network music folders:** scanning a big folder on a network share can take a while (about 30 s
-for 16k files over SMB). The scan runs in the background at startup and is cached, so searches
-and auto-link stay fast.
+**Network music folders:** scanning a big folder on a network share takes a while (about 40 s
+for 21k files over SMB). The scan runs in the background and is saved: a restart within 10
+minutes of the last scan reuses it, "is this file there?" checks are answered from it, and it reads
+only 3 folders at a time. (Node does file work on 4 threads; more parallel reads barely speed up a
+network scan but leave everything else, like loading the library, waiting behind them.) Reading a
+local file's tags over a share takes seconds, so lengths come from Spotify where possible.
 
 ## Spotify API
 

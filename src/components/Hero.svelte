@@ -4,13 +4,23 @@
   import { store } from '../lib/store.svelte.js';
   import { player, isPlayable } from '../lib/player.svelte.js';
   import { sourceMeta } from '../lib/sources.js';
-  import { fmtCount } from '../lib/util.js';
+  import { fmtCount, fmtLong } from '../lib/util.js';
   import { openAddMenu, openLibraryMenu, openPlaylistMenu } from '../lib/actions.js';
   import { quiet } from '../lib/quiet.svelte.js';
 
   const view = $derived(store.view);
   const base = $derived(store.baseTracks);
   const brokenLocal = $derived(base.filter((t) => t.local && t.local_status !== 'ok').length);
+  const length = $derived.by(() => {
+    let total = 0;
+    let unknown = 0;
+    for (const t of base) {
+      const d = Number(t.duration);
+      if (d > 0) total += d;
+      else unknown++;
+    }
+    return { total, unknown };
+  });
   const firstPlayable = $derived(store.visible.find((r) => isPlayable(r.t))?.t);
   const playingHere = $derived(player.currentId !== null && store.visible.some((r) => r.t.id === player.currentId));
   const stats = $derived(
@@ -71,6 +81,12 @@
       {#if store.currentList?.description}<p class="desc">{store.currentList.description}</p>{/if}
       <div class="meta">
         <span>{fmtCount(base.length)} {base.length === 1 ? 'track' : 'tracks'}</span>
+        {#if length.total}
+          <span class="dot">•</span>
+          <span title={length.unknown ? `${fmtCount(length.unknown)} without a length yet` : 'Total length'}>
+            {length.unknown ? 'over ' : ''}{fmtLong(length.total)}
+          </span>
+        {/if}
         {#if view.kind === 'all' && store.lists.length}
           <span class="dot">•</span><span>{store.lists.length} playlists</span>
         {/if}
