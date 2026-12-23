@@ -563,25 +563,52 @@ export async function autoLinkSource(source, target, { confirm = true } = {}) {
   if (!missing && !blocked && !unchecked) {
     return toast(source === 'spotify' ? `Every track ${where} already plays on Spotify` : `Every track ${where} already has a ${label} link`);
   }
-  if (jobs.current?.pending && !(jobs.current.source === source && sameTarget(jobs.current, target))) {
-    const ok = await ask({
-      title: 'Start a new search?',
-      message: `${plural(jobs.current.pending, `${sourceMeta(jobs.current.source).label} match`, `${sourceMeta(jobs.current.source).label} matches`)} for ${jobs.current.label} haven’t been reviewed yet. They aren’t lost: auto-linking those tracks again brings them straight back, without searching.`,
-      confirm: 'Start a new search',
+  const why = missing && blocked ? 'without a link or that Spotify won’t play' : blocked ? 'that Spotify won’t play' : 'without a link';
+  let fresh = false; // search again, ignoring earlier results
+  let asked = false;
+  const cur = jobs.current;
+  if (cur?.pending && cur.source === source && sameTarget(cur, target)) {
+    // Matches from the last search for these tracks are waiting: review those instead?
+    const choice = await ask({
+      title: `${label} matches already found`,
+      message: `Your last ${label} search for ${cur.label} found ${plural(cur.pending, 'match', 'matches')} you haven’t reviewed yet. Review those, or search again from scratch?`,
+      confirm: 'Review them',
+      alt: 'Search again',
     });
-    if (!ok) return;
+    if (choice === true) return openReview();
+    if (choice !== 'alt') return;
+    fresh = asked = true;
   }
-  // Tracks searched before (and not changed since) reuse those results instead of searching again.
-  const remembered = await api(`/autolink/remembered?source=${source}`).then(
-    (r) => new Set(r.ids),
-    () => new Set(),
-  );
-  const searchIds = tracks.filter((t) => !t[source] || (source === 'spotify' && spotifyBlocked(t))).map((t) => t.id);
-  const reused = searchIds.filter((id) => remembered.has(id)).length;
-  if (confirm) {
-    const secs = (missing + blocked - reused) * (source === 'spotify' ? 0.4 : 1.2) + unchecked * 0.35;
+  // Other matches waiting for review get replaced in the review list, but aren't lost.
+  const other =
+    cur?.pending && !fresh
+      ? ` (The ${plural(cur.pending, `${sourceMeta(cur.source).label} match`, `${sourceMeta(cur.source).label} matches`)} for ${cur.label} waiting for review ${cur.pending === 1 ? 'stays' : 'stay'} saved: auto-link those tracks again to get ${cur.pending === 1 ? 'it' : 'them'} back.)`
+      : '';
+  if (!fresh) {
+    // Tracks searched before (and not changed since): use those results, or search again?
+    const remembered = await api(`/autolink/remembered?source=${source}`).then(
+      (r) => new Set(r.ids),
+      () => new Set(),
+    );
+    const searchIds = tracks.filter((t) => !t[source] || (source === 'spotify' && spotifyBlocked(t))).map((t) => t.id);
+    const reused = searchIds.filter((id) => remembered.has(id)).length;
+    if (reused && confirm) {
+      const total = missing + blocked;
+      const rest = total - reused;
+      const choice = await ask({
+        title: 'Results already found',
+        message: `${label} was already searched for ${reused === total ? `all ${plural(total, 'track')}` : `${fmtCount(reused)} of the ${plural(total, 'track')}`} ${where} ${why}. Use those results (instant${rest ? `; the other ${fmtCount(rest)} are searched` : ''}), or search everything again? Either way you review the matches before anything is saved.${other}`,
+        confirm: 'Use previous results',
+        alt: 'Search again',
+      });
+      if (!choice) return;
+      fresh = choice === 'alt';
+      asked = true;
+    }
+  }
+  if (confirm && !asked) {
+    const secs = (missing + blocked) * (source === 'spotify' ? 0.4 : 1.2) + unchecked * 0.35;
     const mins = Math.max(1, Math.round(secs / 60));
-    const why = missing && blocked ? 'without a link or that Spotify won’t play' : blocked ? 'that Spotify won’t play' : 'without a link';
     const lines = [];
     if (missing + blocked) lines.push(`Searches ${label} for the ${plural(missing + blocked, 'track')} ${where} ${why}.`);
     if (unchecked) {
@@ -591,23 +618,13 @@ export async function autoLinkSource(source, target, { confirm = true } = {}) {
           : `Checks whether Spotify plays the ${plural(unchecked, 'linked track')} ${where} (not checked yet) and looks for another version of any it won’t.`,
       );
     }
-    if (reused) {
-      lines.push(
-        reused === missing + blocked
-          ? `All of them were searched before, so those results are reused (no new search).`
-          : `${fmtCount(reused)} of them ${reused === 1 ? 'was' : 'were'} searched before; those results are reused.`,
-      );
-    }
-    lines.push(
-      reused === missing + blocked && !unchecked
-        ? 'You review the matches, clear and unsure, before anything is saved.'
-        : `About ${mins} min, in the background. You review the matches, clear and unsure, before anything is saved.`,
-    );
+    lines.push(`About ${mins} min, in the background. You review the matches, clear and unsure, before anything is saved.${other}`);
     const ok = await ask({ title: `Auto-link ${label}?`, message: lines.join(' '), confirm: `Search ${label}` });
     if (!ok) return;
   }
   try {
-    await jobs.start(source, target.playlistId ? { playlistId: target.playlistId } : target.trackIds ? { trackIds: [...new Set(target.trackIds)] } : { all: true });
+    const scope = target.playlistId ? { playlistId: target.playlistId } : target.trackIds ? { trackIds: [...new Set(target.trackIds)] } : { all: true };
+    await jobs.start(source, { ...scope, fresh });
   } catch (err) {
     report(err);
   }

@@ -53,6 +53,17 @@
       {/if}
       <div class="actions">
         <button type="button" class="btn ghost" onclick={() => dialog.close()}>Cancel</button>
+        {#if p.alt}
+          <!-- A second choice (ask() resolves to 'alt') -->
+          <button
+            type="button"
+            class="btn ghost"
+            onclick={() => {
+              result = 'alt';
+              dialog.close();
+            }}>{p.alt}</button
+          >
+        {/if}
         <button type="submit" class="btn {p.danger ? 'danger' : 'primary'}">{p.confirm ?? 'OK'}</button>
       </div>
     </form>

@@ -531,14 +531,23 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, spotif
     return writeAtomic(reviewFile, JSON.stringify(rest)).catch(() => {});
   };
 
-  // Pick up proposals from before a restart.
-  fsp
-    .readFile(reviewFile, 'utf8')
-    .then((text) => {
-      const saved = JSON.parse(text);
-      if (!job && saved?.proposals) job = { ...saved, status: saved.status === 'running' ? 'cancelled' : saved.status, cancel: false };
-    })
-    .catch(() => {});
+  /**
+   * Picks up unreviewed matches saved before a restart. Also done again later while there are
+   * none: when the dev server restarts, the old library may save them after the new one started.
+   */
+  let reviewSig = '';
+  async function pickUpReview() {
+    if (job) return;
+    const st = await fsp.stat(reviewFile).catch(() => null);
+    const sig = st ? `${st.mtimeMs}:${st.size}` : '';
+    if (!sig || sig === reviewSig) return;
+    reviewSig = sig;
+    const saved = await fsp.readFile(reviewFile, 'utf8').then(JSON.parse, () => null);
+    if (!job && saved?.proposals?.some((p) => !p.linked)) {
+      job = { ...saved, status: saved.status === 'running' ? 'cancelled' : saved.status, cancel: false };
+    }
+  }
+  pickUpReview();
 
   // ── Remembered search results (per platform, per track) ───────────────
   // Every auto-link search result (found or not) is kept for 30 days, so running auto-link again,
@@ -561,12 +570,31 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, spotif
     (memory[source] ??= {})[t.id] = { key: memoKey(source, t), at: Date.now(), kind: verdict.kind, candidates: verdict.candidates ?? [] };
     saveMemorySoon();
   }
+  const forgotten = new Set(); // `source|id` forgotten since the last save (so a merge doesn't bring them back)
   function forget(source, ids) {
-    for (const id of ids) delete memory[source]?.[id];
+    for (const id of ids) {
+      delete memory[source]?.[id];
+      forgotten.add(`${source}|${id}`);
+    }
     saveMemorySoon();
   }
-  function saveMemory() {
+  /**
+   * Saves the remembered results. It merges with what's on disk first: when the dev server
+   * restarts, the new library may start before the old one has saved its last results, and
+   * writing over them would lose them. `replace` (start over, restore) writes exactly this.
+   */
+  async function saveMemory({ replace = false } = {}) {
     clearTimeout(memoryTimer);
+    if (!replace) {
+      const disk = await fsp.readFile(memoryFile, 'utf8').then(JSON.parse, () => null);
+      for (const [source, list] of Object.entries(isObject(disk) ? disk : {})) {
+        memory[source] ??= {};
+        for (const [id, m] of Object.entries(isObject(list) ? list : {})) {
+          if (!(id in memory[source]) && !forgotten.has(`${source}|${id}`)) memory[source][id] = m;
+        }
+      }
+    }
+    forgotten.clear();
     const now = Date.now();
     for (const list of Object.values(memory)) for (const [id, m] of Object.entries(list)) if (now - m.at >= MEMORY_MS) delete list[id];
     return writeAtomic(memoryFile, JSON.stringify(memory)).catch(() => {});
@@ -1068,7 +1096,7 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, spotif
     try {
       for (const t of todo) {
         if (j.cancel) break;
-        const known = recall(j.source, t);
+        const known = j.fresh ? null : recall(j.source, t); // "search again" ignores earlier results
         try {
           let verdict;
           if (known) {
@@ -1333,7 +1361,7 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, spotif
       quiet = null;
       memory = {};
       tried = new Set();
-      await Promise.all([saveReview(), saveMemory()]);
+      await Promise.all([saveReview(), saveMemory({ replace: true })]);
       kickFill();
       await writeSettings({ library: info });
       return { ...info, backup: backup && portable(backup) };
@@ -1452,7 +1480,7 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, spotif
       // Remembered search results.
       const remembered = parse('autolink-memory.json');
       memory = isObject(remembered) ? remembered : {};
-      await saveMemory();
+      await saveMemory({ replace: true });
 
       // The music-folder scan (saves rescanning a big or network folder).
       const scan = find('music-index.json');
@@ -1964,13 +1992,15 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, spotif
         status: 'running',
         error: '',
         cancel: false,
+        fresh: input.fresh === true,
       };
       runJob(job, todo, creds);
       return jobView();
     },
 
     /** Proposals from auto-link that haven't been linked yet. */
-    reviewAutoLink() {
+    async reviewAutoLink() {
+      await pickUpReview();
       return { job: jobView(), proposals: job ? job.proposals.filter((p) => !p.linked) : [] };
     },
 
@@ -2237,7 +2267,11 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, spotif
       };
     },
 
-    job: jobView,
+    /** The current auto-link job (or unreviewed matches), picking up any saved by another copy of the library. */
+    async job() {
+      await pickUpReview();
+      return jobView();
+    },
 
     /**
      * Stops background work (fill, quiet linking, auto-link search) and saves what's pending. The

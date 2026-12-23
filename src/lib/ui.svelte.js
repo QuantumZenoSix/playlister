@@ -17,6 +17,10 @@ export const ui = $state({
 });
 
 /** Opens the prompt dialog. Resolves to the entered text (if `value` is given), `true`, or `null` if cancelled. */
+/**
+ * A yes/no question (or a prompt for text with `value`). With `alt: 'Label'` there's a second
+ * choice: resolves to true (confirm), 'alt', or null (cancelled).
+ */
 export function ask(options) {
   return new Promise((resolve) => {
     ui.prompt?.resolve(null);

@@ -6,7 +6,8 @@
   import { sourceMeta } from '../lib/sources.js';
   import { fmtCount, playlistHref } from '../lib/util.js';
 
-  const job = $derived(jobs.current);
+  // A finished job's chip can be closed (its matches stay); a running one always shows.
+  const job = $derived(jobs.current && (jobs.current.status === 'running' || jobs.current.id !== jobs.hiddenId) ? jobs.current : null);
   const running = $derived(job?.status === 'running');
   const pct = $derived(job?.total ? Math.round((job.done / job.total) * 100) : 100);
   const found = $derived(job ? job.clear + (job.veryclose ?? 0) + job.close + job.weak : 0);
@@ -42,7 +43,12 @@
     {#if running}
       <button class="btn ghost sm" onclick={() => jobs.cancel()}>Stop</button>
     {:else}
-      <button class="icon-btn xs" aria-label="Discard these matches" title="Discard these matches" onclick={() => jobs.discard()}>
+      <button
+        class="icon-btn xs"
+        aria-label="Close (the matches stay)"
+        title="Close: the matches stay (playlist ⋯ → Review … matches, or Auto-link again). Discard them in the review window."
+        onclick={() => jobs.hide()}
+      >
         <Icon name="x" />
       </button>
     {/if}

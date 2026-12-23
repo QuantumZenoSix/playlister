@@ -7,9 +7,21 @@ import { sourceMeta } from './sources.js';
  * Follows the server's auto-link job (YouTube or Spotify). While it runs, a chip shows progress;
  * once it's done, its matches wait (even across reloads) until they're reviewed or discarded.
  */
+const HIDDEN_KEY = 'playlister:job-hidden';
+
 class Jobs {
   current = $state.raw(null);
+  /** The job whose chip you closed (its matches stay: ⋯ → Review … matches). */
+  hiddenId = $state(read(HIDDEN_KEY));
   #timer = 0;
+
+  /** Hides the chip without throwing the matches away. */
+  hide() {
+    this.hiddenId = this.current?.id ?? null;
+    try {
+      localStorage.setItem(HIDDEN_KEY, this.hiddenId ?? '');
+    } catch {}
+  }
 
   async poll() {
     try {
@@ -20,7 +32,7 @@ class Jobs {
     }
   }
 
-  /** source: 'youtube' | 'spotify'; target: { playlistId } | { trackIds } | { all: true } */
+  /** source: 'youtube' | 'spotify'; target: { playlistId } | { trackIds } | { all: true }, plus fresh: search again */
   async start(source, target) {
     const job = await api('/autolink/start', { method: 'POST', body: { source, ...target } });
     this.update(job);
@@ -57,6 +69,14 @@ class Jobs {
   #schedule(ms) {
     clearTimeout(this.#timer);
     this.#timer = setTimeout(() => this.poll(), ms);
+  }
+}
+
+function read(key) {
+  try {
+    return localStorage.getItem(key) || null;
+  } catch {
+    return null;
   }
 }
 

@@ -121,8 +121,10 @@ If a file or link is already in your library, you're offered that track instead 
   saved until you link it, and unreviewed matches survive a restart
   (`data/.cache/autolink-review.json`). One search runs at a time.
   - **Searches are remembered** (for 30 days, per platform and per track, until the track's
-    title/artist/album change), so running auto-link again, even after discarding or not reviewing
-    the matches, brings them back without searching again. The confirmation says how many are reused.
+    title/artist/album change). Auto-linking the same tracks again asks first: if matches are
+    still waiting for review, *Review them* or *Search again*; if they were searched before, *Use
+    previous results* (instant) or *Search again*. Closing the progress chip (✕) only hides it:
+    the matches stay (*Review … matches* in the ⋯ menu); *Discard* in the review window drops them.
   - **Spotify:** clear = same title and artist, the same version (not a live/remix/cover one) and,
     when the length is known (e.g. for the local files in your Spotify export), the same length.
     Proposed versions are checked to actually play here. Needs a free Spotify API key: the first

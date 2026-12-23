@@ -148,7 +148,7 @@ export function createApi(options) {
     ['POST', 'autolink/link', ({ json }) => json().then(library.linkAutoLink)],
     ['POST', 'autolink/discard', () => library.discardAutoLink()],
     ['GET', 'bandcamp/stream', ({ q }) => library.bandcampStream(q.get('url'))],
-    ['GET', 'jobs/current', () => ({ job: library.job() })],
+    ['GET', 'jobs/current', async () => ({ job: await library.job() })],
     ['POST', 'jobs/current/cancel', () => ({ job: library.cancelJob() })],
 
     ['POST', 'auto-link/preview', ({ json }) => json().then(library.autoLinkPreview)],
