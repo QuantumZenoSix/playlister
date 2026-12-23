@@ -22,7 +22,8 @@ import {
   spotifyTrackPage,
   spotifyUrl,
 } from './links.js';
-import { ExportError, metaKey, readSpotifyExport } from './spotify.js';
+import { ExportError, metaKey, norm, readSpotifyExport } from './spotify.js';
+import { sameSong } from './match.js';
 import { bestSpotifyMatch, checkCredentials, findOnSpotify, searchSpotify } from './spotifyapi.js';
 import { judgeVideos, pickVideo, searchYouTube, videoId, watchUrl, youtubeLength } from './youtube.js';
 import { pickBandcamp, rankBandcamp, searchBandcamp } from './bandcamp.js';
@@ -1004,6 +1005,7 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, spotif
       linked: quiet.linked,
       checking: quiet.checking, // Spotify checks still to do
       checked: quiet.checked,
+      copied: quiet.copied ?? 0, // linked from another copy of the song in the library
       waiting: waitingView(quiet.waiting),
       status: quiet.status,
       error: quiet.error,
@@ -1020,6 +1022,12 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, spotif
           while (job?.status === 'running' && job.source === 'youtube' && !q.cancel) await sleep(1000); // the user's own search first
           if (q.cancel) break;
           const t = q.queue.shift();
+          if (t.afterCheck && (await copyFromTwins([t.id])).size) {
+            // Spotify won't play it, but another copy of the song in the library will.
+            q.copied++;
+            q.done++;
+            continue;
+          }
           let verdict = recall('youtube', t);
           const searched = !verdict;
           if (searched) {
@@ -1055,7 +1063,7 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, spotif
               const a = await spotifyAvailability(linkId);
               results.set(t.id, checkResult(linkId, a));
               if (!a.playable) {
-                q.queue.push(t); // nothing to play after all: search YouTube for it next
+                q.queue.push({ ...t, afterCheck: true }); // nothing to play after all: another copy, or YouTube, next
                 q.total++;
               }
             } catch (err) {
@@ -1089,6 +1097,80 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, spotif
       q.status = 'error';
       q.error = err.message;
     }
+  }
+
+  /**
+   * Tracks with nothing to play that are in the library more than once (the album version and a
+   * compilation's, a copy added from YouTube or a file…; see sameSong): their empty sources are
+   * filled from the other copy, before anything is searched. A Spotify link is only replaced when
+   * Spotify won't play it here and the other copy's does. Links the user removed from a track
+   * aren't brought back. → Set of the track ids that got something to play
+   */
+  async function copyFromTwins(ids) {
+    const want = new Set(ids.map(String));
+    if (!want.size) return new Set();
+    const { musicDir } = await config();
+    const data = await requireDb();
+    const byTitle = new Map();
+    for (const r of data.tracks.rows) {
+      const k = norm(r.title);
+      if (k) (byTitle.get(k) ?? byTitle.set(k, []).get(k)).push(r);
+    }
+    const localOk = new Map(); // path → plays here?
+    const playsLocal = async (path) => {
+      if (!localOk.has(path)) localOk.set(path, (await files.localStatus(musicDir, path).catch(() => null)) === 'ok');
+      return localOk.get(path);
+    };
+    // What each track could get: { id → { source → { value, from } } }
+    const plans = new Map();
+    for (const t of data.tracks.rows) {
+      if (!want.has(t.id)) continue;
+      const twins = (byTitle.get(norm(t.title)) ?? []).filter((o) => o !== t && sameSong(t, o));
+      if (!twins.length) continue;
+      const plan = {};
+      for (const source of ['youtube', 'bandcamp', 'local']) {
+        if (t[source] || removedBefore(t, source)) continue;
+        for (const o of twins) {
+          if (!o[source] || isUnlinked(t, source, o[source])) continue;
+          if (source === 'local' && !(await playsLocal(o.local))) continue;
+          plan[source] = { value: o[source], from: o };
+          break;
+        }
+      }
+      const blocked = t.spotify && t.spotify_status && t.spotify_status !== 'ok'; // Spotify won't play it here
+      if ((!t.spotify && !removedBefore(t, 'spotify')) || blocked) {
+        const o = twins.find((o) => o.spotify && o.spotify_status === 'ok' && !isUnlinked(t, 'spotify', o.spotify));
+        if (o && spotifyTrackId(o.spotify) !== spotifyTrackId(t.spotify)) plan.spotify = { value: o.spotify, from: o };
+      }
+      if (Object.keys(plan).length) plans.set(t.id, plan);
+    }
+    if (!plans.size) return new Set();
+    const patches = await db.mutate(['tracks'], (d) => {
+      const out = new Map();
+      for (const row of d.tracks.rows) {
+        const plan = plans.get(row.id);
+        if (!plan) continue;
+        const patch = {};
+        for (const [source, { value, from }] of Object.entries(plan)) {
+          if (source === 'spotify') {
+            const blocked = row.spotify && row.spotify_status && row.spotify_status !== 'ok';
+            if (row.spotify && !blocked) continue; // got one meanwhile
+            patch.spotify = row.spotify = value;
+            patch.spotify_status = row.spotify_status = 'ok';
+            patch.art = row.art = from.art || '';
+          } else {
+            if (row[source]) continue;
+            patch[source] = row[source] = value;
+          }
+        }
+        if (!hasLength(row) && Number(Object.values(plan)[0].from.duration) > 0) patch.duration = row.duration = String(Object.values(plan)[0].from.duration);
+        if (Object.keys(patch).length) out.set(row.id, patch);
+      }
+      return out;
+    });
+    for (const [id, patch] of patches) publish(id, patch);
+    if (patches.size) kickFill(); // covers and lengths for the new links
+    return new Set(patches.keys());
   }
 
   /** Saves a quietly found YouTube video as the link (unless the track got one meanwhile). */
@@ -2119,10 +2201,12 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, spotif
       const data = await requireDb();
       const playlist = findItem(data, 'playlist', String(input?.playlistId ?? '')).row;
       const inList = new Set(data.entries.rows.filter((e) => e.playlist_id === playlist.id).map((e) => e.track_id));
+      // Before searching: the same song elsewhere in the library may already have something to play.
+      const copied = await copyFromTwins((Array.isArray(input?.trackIds) ? input.trackIds.map(String) : []).filter((id) => inList.has(id)));
       const byId = new Map(data.tracks.rows.map((r) => [r.id, r]));
       const pick = (ids) =>
         (Array.isArray(ids) ? ids.map(String) : [])
-          .filter((id) => inList.has(id))
+          .filter((id) => inList.has(id) && !copied.has(id))
           .map((id) => byId.get(id))
           .filter((t) => t && !t.youtube && t.title && !removedBefore(t, 'youtube'));
       // Searched before? Skip it, unless that search found a clear match (then just link it).
@@ -2135,6 +2219,9 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, spotif
 
       if (quiet?.status === 'running' && quiet.playlistId === playlist.id) {
         // Already on it: just add what's new.
+        quiet.copied += copied.size;
+        quiet.total += copied.size;
+        quiet.done += copied.size;
         for (const t of search.filter((t) => !quiet.seen.has(t.id))) {
           quiet.seen.add(t.id);
           quiet.queue.push(snapshot(t));
@@ -2147,7 +2234,12 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, spotif
         }
         return quietView();
       }
-      if (!search.length && !check.length) return null; // all tried before: nothing to do, nothing to say
+      if (!search.length && !check.length) {
+        // All tried before: nothing to search. (Say what was linked from other copies, if anything.)
+        if (!copied.size) return null;
+        const n = copied.size;
+        return { id: crypto.randomUUID(), playlistId: playlist.id, total: n, done: n, linked: 0, copied: n, checking: 0, checked: 0, status: 'done', error: '' };
+      }
       if (quiet?.status === 'running') quiet.cancel = true; // another playlist: this one now
       quiet = {
         id: crypto.randomUUID(),
@@ -2155,11 +2247,12 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, spotif
         queue: search.map(snapshot),
         checks: check.map(snapshot),
         seen: new Set([...search, ...check].map((t) => t.id)),
-        total: search.length,
+        total: search.length + copied.size, // (tracks linked from other copies count as done)
         checking: check.length,
         checked: 0,
-        done: 0,
+        done: copied.size,
         linked: 0,
+        copied: copied.size,
         status: 'running',
         error: '',
         cancel: false,

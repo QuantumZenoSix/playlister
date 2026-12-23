@@ -109,6 +109,13 @@ If a file or link is already in your library, you're offered that track instead 
   a Spotify one that Spotify won't play here), and links the **clear** matches straight away: no
   prompts, nothing to review, just a one-line note under the source pills while it runs. Each track
   is only searched once; its unsure matches wait for *Auto-link YouTube…* (which reuses them).
+  Before searching, it looks for **the same song elsewhere in your library** (another playlist has
+  the album version, or a copy added from YouTube, Bandcamp or a file) and uses that copy's links.
+  "The same song" is strict: the same title, lengths that agree (or the same album when a length is
+  missing), not a live album unless both are from it, and the same artist, or a different credit
+  (the band vs the composer) on the same album with the same length. Only empty sources are filled;
+  a Spotify link is only swapped when Spotify won't play it here and the other copy's does, and a
+  link you removed from a track isn't brought back.
 - **Auto-link Spotify / YouTube:** playlist ⋯ (or a selection's menu, or the All tracks ⋯) →
   *Auto-link Spotify…* / *Auto-link YouTube…* searches the platform in the background for every
   track without that link (Spotify: and every track whose link Spotify won't play). When it's

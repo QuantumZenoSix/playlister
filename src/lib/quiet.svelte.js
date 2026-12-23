@@ -3,7 +3,8 @@ import { store } from './store.svelte.js';
 import { isPlayable, playableSources } from './player.svelte.js';
 
 /**
- * Quiet YouTube linking: when a playlist is open, its tracks with nothing to play are searched on
+ * Quiet YouTube linking: when a playlist is open, its tracks with nothing to play first get the
+ * links of another copy of the same song in the library, if there is one; the rest are searched on
  * YouTube in the background and linked when there's a clear match. No prompts or review; the
  * playlist header shows a one-line note while it runs (links arrive through the store's changes
  * feed). The server remembers every search, so a

@@ -152,8 +152,8 @@
   </div>
 
   {#if note}
-    <p class={['quiet', note.status]} role="status" style:--c={sourceMeta('youtube').color}>
-      <Icon name="youtube" />
+    <p class={['quiet', note.status]} role="status" style:--c={note.linked || !note.copied ? sourceMeta('youtube').color : 'var(--accent)'}>
+      <Icon name={note.linked || !note.copied ? 'youtube' : 'link'} />
       <span>
         {#if note.status === 'error'}
           Couldn’t look for YouTube links: {note.error}
@@ -166,13 +166,15 @@
         {:else if note.status === 'running'}
           Auto-linking {tracksWord(note.total)} with nothing to play via YouTube (clear matches only) · {fmtCount(note.done)}/{fmtCount(
             note.total,
-          )}{note.linked ? ` · ${fmtCount(note.linked)} linked` : ''}{note.checking
+          )}{note.linked ? ` · ${fmtCount(note.linked)} linked` : ''}{note.copied
+            ? ` · ${fmtCount(note.copied)} from other copies in your library`
+            : ''}{note.checking
             ? ` · checking Spotify for ${fmtCount(note.checking)} more`
             : ''}
-        {:else if note.linked}
-          Linked {fmtCount(note.linked)} of {tracksWord(note.total)} with nothing to play to YouTube.{note.linked < note.total
-            ? ' For the rest, ⋯ → Auto-link YouTube… lets you review the unsure matches.'
-            : ''}
+        {:else if note.linked || note.copied}
+          Linked {fmtCount(note.linked + note.copied)} of {tracksWord(note.total)} with nothing to play{note.copied
+            ? `: ${fmtCount(note.copied)} from another copy of the same song in your library${note.linked ? `, ${fmtCount(note.linked)} to YouTube` : ''}`
+            : ' to YouTube'}.{note.linked + note.copied < note.total ? ' For the rest, ⋯ → Auto-link YouTube… lets you review the unsure matches.' : ''}
         {:else}
           No clear YouTube matches for the {tracksWord(note.total)} with nothing to play. ⋯ → Auto-link YouTube… lets you review the
           unsure ones.

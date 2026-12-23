@@ -49,4 +49,37 @@ export function similar(a, b) {
 /** Lengths (seconds) that agree: within 5 s, or 3% for long tracks. */
 export const sameLength = (a, b) => a > 0 && b > 0 && Math.abs(a - b) <= Math.max(5, 0.03 * a);
 
+// "(Deluxe Edition)", "[2011 Remaster]", "(2xCD)": the same album.
+const EDITION = /\s*[([][^)\]]*\b(deluxe|remaster(ed)?|edition|expanded|anniversary|bonus|version|reissue|\d+ ?x ?cd|cd ?\d+|disc ?\d+)\b[^)\]]*[)\]]/gi;
+// A live recording, by its album: "Live at …", "Unplugged", "Weeze, Germany 08/19/2000".
+const LIVE = /\b(live|concert|unplugged|bootleg|sessions?)\b|\b\d{1,2}[/.-]\d{1,2}[/.-]\d{2,4}\b|\b\d{4}-\d{2}-\d{2}\b/i;
+const mainArtist = (a) => norm(String(a ?? '').split(/,|;|&|\s(?:feat|ft)\.?\s/i)[0]);
+const albumName = (s) => norm(String(s ?? '').replace(EDITION, ''));
+const within = (small, big) => small.length > 0 && small.every((w) => big.includes(w));
+
+/**
+ * Whether two tracks in the library are the same recording (the album version and a compilation's,
+ * a copy added from YouTube or a file…): the same title, lengths that agree (or the same album when
+ * a length is missing), not a live album unless both are from it, and the same artist, or, credited
+ * differently ("Moonchild Trio" / "John Zorn"), the same album and length.
+ */
+export function sameSong(a, b) {
+  const title = norm(a.title);
+  if (!title || title !== norm(b.title)) return false;
+  const albumA = albumName(a.album);
+  const albumB = albumName(b.album);
+  const sameAlbum = Boolean(albumA && albumB) && (albumA === albumB || similar(albumA, albumB) >= 0.9);
+  if (!sameAlbum && (LIVE.test(a.album ?? '') || LIVE.test(b.album ?? ''))) return false;
+  const lengthA = Number(a.duration) || 0;
+  const lengthB = Number(b.duration) || 0;
+  const lengths = lengthA > 0 && lengthB > 0;
+  if (lengths ? !sameLength(lengthA, lengthB) : !sameAlbum) return false;
+  const x = mainArtist(a.artist);
+  const y = mainArtist(b.artist);
+  if (x && y && (x === y || similar(x, y) >= 0.9)) return true;
+  // "MULK - PRESSTERROR" / "Mulk"
+  if (x && y && (within(words(y), words(a.artist)) || within(words(x), words(b.artist)))) return true;
+  return sameAlbum && lengths;
+}
+
 export { words };
