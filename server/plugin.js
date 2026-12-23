@@ -20,6 +20,19 @@ export function playlister(options = {}) {
     );
   }
 
+  /**
+   * The server listens on 127.0.0.1 (Spotify's sign-in sends you back there), but the address to
+   * open is localhost: browsers keep per-site settings, and the one that lets Spotify's player see
+   * you're logged in (full tracks rather than previews) is usually set for localhost.
+   */
+  function printLocalhost(server) {
+    const print = server.printUrls.bind(server);
+    server.printUrls = () => {
+      if (server.resolvedUrls) server.resolvedUrls.local = server.resolvedUrls.local.map((u) => u.replace('//127.0.0.1:', '//localhost:'));
+      print();
+    };
+  }
+
   return {
     name: 'playlister-api',
     configResolved(config) {
@@ -32,6 +45,7 @@ export function playlister(options = {}) {
       api = createApi({ root: config.root, dataDir, musicDir: resolve(options.musicDir || '~/Music'), spotifyApi });
     },
     configureServer(server) {
+      printLocalhost(server);
       server.middlewares.use(api.middleware);
       announce(server).catch(() => {});
       api.library.warm().catch(() => {});
@@ -39,6 +53,7 @@ export function playlister(options = {}) {
       server.httpServer?.once('close', () => api.library.dispose().catch(() => {}));
     },
     configurePreviewServer(server) {
+      printLocalhost(server);
       server.middlewares.use(api.middleware);
       announce(server).catch(() => {});
       api.library.warm().catch(() => {});

@@ -7,7 +7,15 @@
   import { store } from '../lib/store.svelte.js';
   import { toast } from '../lib/toast.svelte.js';
   import { fmtCount } from '../lib/util.js';
-  import { downloadBackup, exportTuneMyMusic, openStartOver, restoreBackup } from '../lib/actions.js';
+  import {
+    connectSpotifyAccount,
+    disconnectSpotifyAccount,
+    downloadBackup,
+    exportTuneMyMusic,
+    importSpotifyExport,
+    openStartOver,
+    restoreBackup,
+  } from '../lib/actions.js';
 
   let dialog = $state();
   let musicDir = $state('');
@@ -149,6 +157,24 @@
               spellcheck="false"
             />
           </div>
+          {#if info.spotifyApi?.configured}
+            <div class="account">
+              {#if info.spotifyUser?.connected}
+                <p class="note ok">
+                  <Icon name="check" />Your Spotify account is connected{info.spotifyUser.name ? ` (${info.spotifyUser.name})` : ''}: Add
+                  track offers what you're playing.
+                  <button type="button" class="linklike" onclick={disconnectSpotifyAccount}>Disconnect</button>
+                </p>
+              {:else}
+                <button type="button" class="btn ghost sm" onclick={connectSpotifyAccount}><Icon name="spotify" />Connect your Spotify account</button>
+                <p class="note">
+                  Lets <b>Add track</b> offer the song you're playing on Spotify (or played last). Spotify asks you to allow it; Playlister
+                  only sees what you play. Spotify sends you back to <code>http://127.0.0.1:{location.port || '80'}/</code>, which must be a
+                  Redirect URI in your Spotify app (it is if you followed the steps below).
+                </p>
+              {/if}
+            </div>
+          {/if}
           <details class="howto" open={!info.spotifyApi?.configured}>
             <summary><Icon name="help" />How do I get these?</summary>
             <div class="steps"><SpotifySteps action="Save" /></div>
@@ -178,6 +204,22 @@
                 (filling in the rest in the background: {fmtCount(store.fill.done)} of {fmtCount(store.fill.total)} looked up){:else if store.fill?.status === 'waiting'}
                 (filling in the rest resumes in a few minutes: Spotify asked to slow down){/if}. Saved in
               <code>{info.dataDir}/</code>.
+            </p>
+            <div class="buttons lib">
+              <button
+                type="button"
+                class="btn ghost sm"
+                onclick={() => {
+                  close();
+                  importSpotifyExport();
+                }}
+              >
+                <Icon name="spotify" />Import a newer Spotify export…
+              </button>
+            </div>
+            <p class="note">
+              Adds playlists and tracks that are new in a fresh export; nothing in Playlister is removed. Tracks you removed from a
+              playlist (and playlists you deleted) are only brought back if you say so.
             </p>
           </section>
 
@@ -350,6 +392,15 @@
   }
   .linklike:hover {
     text-decoration: underline;
+  }
+  .account {
+    margin-top: 12px;
+  }
+  .account .note {
+    margin-top: 8px;
+  }
+  .buttons.lib {
+    margin-top: 12px;
   }
   .check {
     display: flex;

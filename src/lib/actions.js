@@ -6,7 +6,8 @@ import { ui, ask, openMenu, pickPath, searchLinks, searchOnYouTube } from './ui.
 import { toast, toastAfterReload } from './toast.svelte.js';
 import { undoable } from './undo.js';
 import { api, download } from './api.js';
-import { sourceHref, sourceMeta, spotifyBlocked, spotifyReason } from './sources.js';
+import { sourceHref, sourceMeta, spotifyBlocked, spotifyReason, spotifyTrackId } from './sources.js';
+import { spotifyNow } from './spotifynow.svelte.js';
 import { dirname, fmtCount, hue, playlistHref } from './util.js';
 
 const report = (err) => toast(err.message, 'error');
@@ -197,7 +198,99 @@ export async function addFromLink(source, playlistId = null) {
   if (url) await addLinkUrl(url, playlistId);
 }
 
+// ── What you're playing on Spotify ───────────────────────────────────────
+
+/** "Add “Song” to this playlist" for what's playing on Spotify, unless it's already there. */
+function nowPlayingItem(playlistId) {
+  const now = spotifyNow.current;
+  if (!now?.track) return null;
+  const t = now.track;
+  const ids = playlistId ? (store.listById.get(playlistId)?.ids ?? []) : store.tracks.map((x) => x.id);
+  if (ids.some((id) => id === now.libraryId || spotifyTrackId(store.byId.get(id)?.spotify) === t.id)) return null;
+  return {
+    label: `Add “${t.title}” to ${playlistId ? 'this playlist' : 'your library'}`,
+    hint: `${t.artist} · ${now.playing ? 'playing now on Spotify' : 'last played on Spotify'}`,
+    icon: 'spotify',
+    run: () => addNowPlaying(playlistId, now),
+  };
+}
+
+async function addNowPlaying(playlistId, now) {
+  const t = now.track;
+  const existing = now.libraryId && store.byId.get(now.libraryId);
+  if (existing) return playlistId ? addTracks(playlistId, [existing.id]) : toast(`${named(existing)} is already in your library`);
+  const before = [...(store.listById.get(playlistId)?.ids ?? [])];
+  try {
+    await store.createTrack({
+      title: t.title,
+      artist: t.artist,
+      album: t.album,
+      duration: t.duration,
+      spotify: t.url,
+      origin: 'spotify_link',
+      playlistId,
+    });
+    if (!playlistId) return toast(`Added “${t.title}” to your library`);
+    const after = [...(store.listById.get(playlistId)?.ids ?? [])];
+    undoable(`Added “${t.title}” to ${listName(playlistId)}`, () => store.setEntries(playlistId, before, after));
+  } catch (err) {
+    report(err);
+  }
+}
+
+/** Connects your Spotify account: off to Spotify's sign-in page, which sends you back here. */
+export async function connectSpotifyAccount() {
+  try {
+    const { url } = await api('/spotify/account/start', { method: 'POST', body: { port: location.port || '80', origin: location.origin } });
+    location.href = url;
+  } catch (err) {
+    report(err);
+  }
+}
+
+export async function disconnectSpotifyAccount() {
+  try {
+    await api('/spotify/account', { method: 'DELETE' });
+    await store.refresh();
+    toast('Your Spotify account is disconnected');
+  } catch (err) {
+    report(err);
+  }
+}
+
+/** Back from Spotify's sign-in page (?code=…&state=… or ?error=…): finish connecting. */
+export async function finishSpotifySignIn() {
+  const q = new URLSearchParams(location.search);
+  const clean = () => history.replaceState(null, '', location.pathname + location.hash);
+  if (q.has('spotify-connected')) {
+    // Finished on 127.0.0.1 and sent back to the address you use (browser storage is per address).
+    const name = q.get('spotify-connected');
+    clean();
+    return toast(`Connected to Spotify${name ? ` as ${name}` : ''}: Add track now offers what you're playing`);
+  }
+  if (!q.has('state') || !(q.has('code') || q.has('error'))) return;
+  if (q.has('error')) {
+    clean();
+    return toast(q.get('error') === 'access_denied' ? 'Spotify account not connected (you said no)' : `Spotify sign-in failed: ${q.get('error')}`, 'error');
+  }
+  try {
+    const { name, origin } = await api('/spotify/account/finish', { method: 'POST', body: { code: q.get('code'), state: q.get('state') } });
+    const message = `Connected to Spotify${name ? ` as ${name}` : ''}: Add track now offers what you're playing`;
+    if (origin && origin !== location.origin) {
+      // Back to the address you were using (it has your layout and preferences).
+      return location.replace(`${origin}/?spotify-connected=${encodeURIComponent(name ?? '')}${location.hash}`);
+    }
+    clean();
+    await store.refresh();
+    toast(message);
+  } catch (err) {
+    clean();
+    report(err);
+  }
+}
+
 export const addMenuItems = (playlistId = null) => [
+  ...[nowPlayingItem(playlistId)].filter(Boolean),
   { label: 'Search YouTube…', icon: 'search', run: () => addFromSearch('youtube', playlistId) },
   { label: 'Search Bandcamp…', icon: 'search', run: () => addFromSearch('bandcamp', playlistId) },
   { label: 'Local files…', icon: 'drive', run: () => addFromLocal(playlistId) },
@@ -208,7 +301,11 @@ export const addMenuItems = (playlistId = null) => [
   { label: 'Type in the details…', icon: 'edit', run: () => newTrack({ playlistId, origin: 'manual' }) },
 ];
 
-export const openAddMenu = (where, playlistId = null) => show(where, addMenuItems(playlistId));
+export async function openAddMenu(where, playlistId = null) {
+  // What's playing on Spotify goes first: give the lookup a moment (it usually ran on hover).
+  if (store.info.spotifyUser?.connected) await Promise.race([spotifyNow.refresh(), new Promise((r) => setTimeout(r, 800))]);
+  show(where, addMenuItems(playlistId));
+}
 
 /** Files dragged from the desktop or a link dragged from another tab. */
 export async function handleExternalDrop(dt, playlistId = null) {
@@ -554,9 +651,9 @@ export function queueTracks(tracks, { next = false } = {}) {
 
 // ── Removing links ───────────────────────────────────────────────────────
 
-/** Sources a track has that can be removed (an imported Spotify track keeps its own link). */
+/** Sources a track has (any of them can be removed). */
 export const removableSources = (t) =>
-  [...store.linkSources, 'spotify', 'local'].filter((s) => t[s] && !(s === 'spotify' && t.spotifyLocked));
+  [...store.linkSources, 'spotify', 'local'].filter((s) => t[s]);
 
 /**
  * Removes the `source` link from tracks (undoable). Removed links are remembered, so auto-link
@@ -590,10 +687,10 @@ export function openSourceMenu(e, track, source) {
   if (source === 'youtube') items.push({ label: track.youtube ? 'Change YouTube link…' : 'Find on YouTube…', icon: 'search', run: () => findOnYouTube(track) });
   else if (source === 'bandcamp') items.push({ label: track.bandcamp ? 'Change Bandcamp link…' : 'Find on Bandcamp…', icon: 'search', run: () => findOnBandcamp(track) });
   else if (source === 'local') items.push({ label: track.local ? 'Change local file…' : 'Choose local file…', icon: 'folder', run: () => chooseLocalFile(track) });
-  else if (source === 'spotify' && !track.spotifyLocked) {
+  else if (source === 'spotify') {
     items.push({ label: spotifyBlocked(track) ? 'Find a playable version…' : track.spotify ? 'Find another version…' : 'Find on Spotify…', icon: 'sparkles', run: () => findSpotifyVersion(track) });
   }
-  if (source !== 'local' && !(source === 'spotify' && track.spotifyLocked)) items.push({ label: 'Paste a link…', icon: 'edit', run: () => editTrack(track) });
+  if (source !== 'local') items.push({ label: 'Paste a link…', icon: 'edit', run: () => editTrack(track) });
   if (removableSources(track).includes(source)) {
     items.push('-', { label: source === 'local' ? 'Unlink local file' : `Remove ${meta.label} link`, icon: 'unlink', danger: true, run: () => removeLinks([track], source) });
   }
@@ -659,6 +756,7 @@ export function openLibraryMenu(where) {
     { label: 'New playlist…', icon: 'list-plus', run: () => promptNewPlaylist() },
     { label: 'New folder…', icon: 'folder-plus', run: () => promptNewFolder() },
     '-',
+    { label: 'Import a newer Spotify export…', icon: 'spotify', run: importSpotifyExport },
     { label: 'Export all playlists for TuneMyMusic', icon: 'download', disabled: !store.lists.length, run: () => exportTuneMyMusic({ all: true }) },
   ]);
 }
@@ -913,6 +1011,20 @@ export function openAddToPlaylistMenu(anchor, rows) {
 }
 
 // ── Setup, backups ───────────────────────────────────────────────────────
+
+/** Imports a newer Spotify export into the library, adding only (see ImportDialog). */
+export async function importSpotifyExport() {
+  const picked = await chooseSpotifyExport();
+  if (!picked) return;
+  try {
+    const preview = await api('/import/preview', { method: 'POST', body: { file: picked.file } });
+    const nothing = !preview.newPlaylists.length && !preview.updates.length && !preview.removedBefore.length && !preview.deletedPlaylists.length;
+    if (nothing) return toast('Nothing new: everything in this export is already in Playlister');
+    ui.importer = { file: picked.file, fileName: picked.file.split(/[\\/]/).pop(), preview };
+  } catch (err) {
+    report(err);
+  }
+}
 
 /** Picks a Playlist1.json and returns { file, summary } (or null). */
 export async function chooseSpotifyExport() {

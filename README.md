@@ -67,18 +67,24 @@ Then set your **local music folder** (⚙ Settings), the folder holding your `Ar
 - **Local files:** pick one or several files (Shift for a range, *Select all* for a whole album).
   Title, artist, album and length are filled in from each file's tags (or its folders and name);
   change anything, then **Save**.
-- **Spotify / YouTube / Bandcamp link:** paste a link and the details are filled in from the page.
-  Spotify albums and playlists and Bandcamp albums add every track, in a review table where you
-  can edit rows or set the artist/album for all of them.
+- **What you're playing on Spotify** (first, once your Spotify account is connected): *Add “Song”
+  to this playlist* adds the song playing on Spotify right now, or the last one you played. It only
+  shows when that song isn't in the playlist yet. See [Your Spotify account](#your-spotify-account).
+- **Spotify / YouTube / Bandcamp link:** paste a link and the details are filled in from the page
+  (a Spotify track's album too). Spotify albums and playlists and Bandcamp albums add every
+  track, in a review table where you can edit rows or set the artist/album for all of them.
+  Albums a Spotify playlist didn't name are filled in later, in the background.
 - **Type in the details** for anything else.
 
 If a file or link is already in your library, you're offered that track instead of a duplicate.
 
 ### Sources
 
-- **Spotify imports are locked:** their title/artist/album can't be edited, but you can link a
-  local file and YouTube/Bandcamp links. The export's *local files* (no Spotify link) can also be
-  given a Spotify link. Tracks you add yourself are fully editable.
+- **Spotify imports are locked:** their title/artist/album can't be edited, but all their links
+  can: add a local file or YouTube/Bandcamp links, and change or remove the Spotify link too.
+  Tracks you add yourself are fully editable.
+- **Artist and album names** open their page on Spotify in a new tab (for tracks without a
+  Spotify link, a Spotify search for them).
 - **Link local files:**
   - *Auto-link local files…* (playlist ⋯ or the All tracks ⋯) proposes a file for every track
     with one clear match: the title is in the file name (files whose name *ends* with the title, or
@@ -130,8 +136,8 @@ If a file or link is already in your library, you're offered that track instead 
 - **Removing a link:** right-click a source icon → *Remove … link* (or *Unlink local file*), or
   right-click tracks → *Remove link ▸* for several at once (with Undo). Removed links are
   remembered: auto-link never suggests them again, and once you've removed a track's YouTube link,
-  quiet linking leaves that track alone. Adding the same link back yourself forgets that. (A track
-  imported from Spotify keeps its own Spotify link unless Spotify won't play it.)
+  quiet linking leaves that track alone. Adding the same link back yourself forgets that. This
+  includes the Spotify link of a track imported from Spotify.
 
 ### Covers
 
@@ -178,15 +184,32 @@ tracks play first, then the list you started from carries on.
   playing an unchecked one), and saved in `tracks.csv` (`spotify_status`). Tracks Spotify won't play
   skip it and play from their other sources; the original export link is kept, but you can link
   another version (it stays editable while the original won't play).
-- **Spotify** plays in Spotify's embedded player: full tracks if you're logged in to Spotify in the
-  same browser, 30-second previews otherwise (browsers that block third-party cookies, like Brave by
-  default, get previews). It has no volume control here.
+- **Spotify** plays in Spotify's embedded player: full tracks if you're logged in to Spotify
+  (Premium) in the same browser and it shares that login with the embedded player, 30-second
+  previews otherwise (browsers that block third-party cookies, like Brave by default, get
+  previews: allow cross-site cookies for `localhost` in Brave's Shields). Use Playlister at
+  `localhost`, where that setting lives: opening `127.0.0.1` sends you there (127.0.0.1 is only
+  where Spotify's sign-in returns). It has no volume control here.
 - **YouTube** plays in a small video window above the player bar (hide it with the arrow; it keeps
   playing, and *show player* brings it back).
 - **Bandcamp** track links stream directly (only tracks the artist allows to be streamed; album
   links open on Bandcamp instead).
 - **Local files**: mp3, m4a/aac, flac, wav, ogg/opus, webm, mp4. Next/previous play through the list
   you started from; media keys work.
+
+## Importing a newer Spotify export
+
+**Settings → Library → Import a newer Spotify export…** (or the All tracks ⋯) reads a fresh
+`Playlist1.json` and only **adds**; nothing in Playlister is removed or changed:
+
+- playlists that aren't in Playlister yet are added, with their tracks;
+- playlists you have get the tracks they're missing, at the end. Playlists match by the name they
+  had in the export, so renaming one in Playlister doesn't break that;
+- tracks you **removed** from a playlist (or deleted from your library), and playlists you
+  **deleted**, are listed in a separate step, unticked: tick the ones you want back. Playlister
+  keeps track of what you removed in `removed.csv`.
+
+A backup is saved before anything changes. (*Start over* is the other way: it replaces everything.)
 
 ## Backups and starting over
 
@@ -233,15 +256,17 @@ The page picks them up when you switch back to the tab.
 | File                       | What's in it                                                                      |
 | -------------------------- | --------------------------------------------------------------------------------- |
 | `tracks.csv`               | `id,title,artist,album,duration,origin,spotify,spotify_status,local,youtube,bandcamp,art,unlinked,added_at` |
-| `playlists.csv`            | `id,name,description,folder_id,position,created_at`                               |
+| `playlists.csv`            | `id,name,description,folder_id,position,created_at,export_name` (its name in the Spotify export) |
 | `playlist_tracks.csv`      | `playlist_id,track_id,added_at`; row order is playlist order                      |
 | `folders.csv`              | `id,name,parent_id,position,created_at`                                           |
-| `settings.json`            | Local music folder, how the library was set up, Spotify API key (if added)       |
+| `removed.csv`              | `kind,playlist_id,track_id,name,removed_at`: tracks you took out of playlists and playlists you deleted (an import asks before bringing them back) |
+| `settings.json`            | Local music folder, how the library was set up, Spotify API key and account sign-in (if added) |
 | `backups/`                 | Automatic backups (zip)                                                           |
 | `.cache/music-index.json`  | The list of audio files in the local music folder (rebuilt in the background)      |
 | `.cache/autolink-review.json`, `.cache/autolink-memory.json` | Auto-link matches waiting for review; remembered search results |
 | `.cache/fill-tried.json`   | Length lookups that found nothing (not retried)                                    |
 | `.cache/art/`              | Local files' covers, one per album folder                                        |
+| `.cache/spotify-pages.json` | Spotify artist/album pages looked up for the clickable names                     |
 
 - `unlinked` lists links you removed (`youtube:<id> local:<path> …`), which auto-link won't suggest
   again.
@@ -271,8 +296,9 @@ carries on with the search. (It's also in **Settings → Spotify API**.)
 
 1. Open the [Spotify Developer Dashboard](https://developer.spotify.com/dashboard) and log in with
    your Spotify account (free accounts work). Accept the developer terms the first time.
-2. **Create app**: any name and description; **Redirect URI** `http://127.0.0.1:5173/` (required,
-   but not used; press *Add*); tick **Web API**; agree and **Save**.
+2. **Create app**: any name and description; **Redirect URI** `http://127.0.0.1:5173/` (press
+   *Add*; it's where Spotify sends you back if you connect your account, below); tick **Web API**;
+   agree and **Save**.
 3. In the app's **Settings**, copy the **Client ID**, then **View client secret** and copy the
    **Client secret**.
 4. Paste both into Playlister and press **Connect**. They're checked with Spotify right away.
@@ -281,6 +307,16 @@ They're only used for catalog search (client-credentials flow, no access to your
 stored in `data/settings.json` on this computer, never sent to the page, and included in backups
 unless you untick that.
 You can put them in `.env` instead (`SPOTIFY_CLIENT_ID`, `SPOTIFY_CLIENT_SECRET`).
+
+### Your Spotify account
+
+To have *Add track* offer the song you're playing on Spotify, connect your account: **Settings →
+Spotify API → Connect your Spotify account**. Spotify's own page asks you to allow it (Playlister
+asks only to see what you're playing and played recently), then sends you back to
+`http://127.0.0.1:<port>/`, which must be a Redirect URI in your Spotify app (step 2). The sign-in
+is kept in `data/settings.json` (left out of backups along with the API key when you untick that);
+*Disconnect* removes it. While your Spotify app is in development mode, Spotify only lets accounts
+listed under its *User Management* sign in; your own usually is.
 
 ## Configuration
 
@@ -302,6 +338,7 @@ server/            Node side
   spotify.js       reads Playlist1.json
   links.js         details from Spotify / Bandcamp / YouTube links, Bandcamp streams, Spotify playability
   spotifyapi.js    Spotify Web API search + match scoring (Spotify auto-link)
+  spotifyuser.js   your Spotify account (sign-in, what you're playing / played last)
   files.js         music folder: browse, index, tags, suggestions, auto-link, dropped files
   youtube.js       search, best-match picking, link details
   bandcamp.js      Bandcamp search + best-match picking (the in-page Find on Bandcamp window)

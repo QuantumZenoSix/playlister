@@ -17,6 +17,7 @@
   import LinkReviewDialog from './components/LinkReviewDialog.svelte';
   import SpotifyConnectDialog from './components/SpotifyConnectDialog.svelte';
   import QueuePanel from './components/QueuePanel.svelte';
+  import ImportDialog from './components/ImportDialog.svelte';
   import PlayerDock from './components/PlayerDock.svelte';
   import Welcome from './components/Welcome.svelte';
   import JobStatus from './components/JobStatus.svelte';
@@ -29,7 +30,7 @@
   import { isExternalDrag } from './lib/dnd.svelte.js';
   import { runUndo } from './lib/undo.js';
   import { ui, closeMenu, anyDialogOpen } from './lib/ui.svelte.js';
-  import { confirmDeleteTracks, handleExternalDrop, openSettings, removeAt } from './lib/actions.js';
+  import { confirmDeleteTracks, finishSpotifySignIn, handleExternalDrop, openSettings, removeAt } from './lib/actions.js';
   import { isPlayable } from './lib/player.svelte.js';
 
   let main = $state();
@@ -39,6 +40,7 @@
   onMount(() => {
     store.refresh();
     jobs.poll(); // pick up a YouTube lookup that's still running
+    finishSpotifySignIn(); // back from Spotify's sign-in page?
   });
 
   $effect(() => {
@@ -198,6 +200,7 @@
 <LinkReviewDialog />
 <SpotifyConnectDialog />
 <QueuePanel />
+<ImportDialog />
 <Menu />
 <Toasts />
 

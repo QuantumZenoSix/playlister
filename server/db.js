@@ -1,10 +1,15 @@
 /**
- * The library database: three CSV files in the data folder.
+ * The library database: CSV files in the data folder.
  *
  *   tracks.csv           id,title,artist,album,duration,origin,spotify,spotify_status,local,youtube,bandcamp,art,unlinked,added_at
- *   playlists.csv        id,name,description,folder_id,position,created_at
+ *   playlists.csv        id,name,description,folder_id,position,created_at,export_name
  *   playlist_tracks.csv  playlist_id,track_id,added_at     (row order = playlist order)
  *   folders.csv          id,name,parent_id,position,created_at
+ *   removed.csv          kind,playlist_id,track_id,name,removed_at   (tracks/playlists you removed)
+ *
+ * `export_name` is a playlist's name in the Spotify export it came from (it still matches after a
+ * rename). `removed.csv` lists tracks taken out of playlists (kind "track") and deleted playlists
+ * (kind "playlist", by name), so importing a newer export asks before bringing them back.
  *
  * `origin` is how a track got here: spotify (the export; details locked), local, youtube,
  * bandcamp, spotify_link or manual. `spotify_status` is blank (not checked yet), `ok`, or why Spotify
@@ -24,9 +29,11 @@ export const TABLES = {
     file: 'tracks.csv',
     columns: ['id', 'title', 'artist', 'album', 'duration', 'origin', 'spotify', 'spotify_status', 'local', 'youtube', 'bandcamp', 'art', 'unlinked', 'added_at'],
   },
-  playlists: { file: 'playlists.csv', columns: ['id', 'name', 'description', 'folder_id', 'position', 'created_at'] },
+  playlists: { file: 'playlists.csv', columns: ['id', 'name', 'description', 'folder_id', 'position', 'created_at', 'export_name'] },
   entries: { file: 'playlist_tracks.csv', columns: ['playlist_id', 'track_id', 'added_at'] },
   folders: { file: 'folders.csv', columns: ['id', 'name', 'parent_id', 'position', 'created_at'] },
+  // What you took out (tracks from playlists, whole playlists), so a later import asks before re-adding it.
+  removed: { file: 'removed.csv', columns: ['kind', 'playlist_id', 'track_id', 'name', 'removed_at'] },
 };
 const NAMES = Object.keys(TABLES);
 export const DATA_FILES = NAMES.map((n) => TABLES[n].file);
@@ -80,10 +87,12 @@ export function createDb(dataDir) {
 
   /** The whole database, or null if the library hasn't been set up yet. */
   async function readAll() {
-    const [tracks, playlists, entries, folders] = await Promise.all(NAMES.map(readTable));
-    if (!tracks || !playlists) return null;
-    const empty = emptyDb();
-    return { tracks, playlists, entries: entries ?? empty.entries, folders: folders ?? empty.folders };
+    const read = await Promise.all(NAMES.map(readTable));
+    const db = Object.fromEntries(NAMES.map((n, i) => [n, read[i]]));
+    if (!db.tracks || !db.playlists) return null;
+    const empty = emptyDb(); // the other tables are optional
+    for (const n of NAMES) db[n] ??= empty[n];
+    return db;
   }
 
   async function load() {

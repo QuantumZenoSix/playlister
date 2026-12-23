@@ -6,6 +6,15 @@
   import { player, isPlayable } from '../lib/player.svelte.js';
   import { sourceHref, sourceMeta } from '../lib/sources.js';
   import { fmtTime, hue, playlistHref } from '../lib/util.js';
+
+  /** Artist and album names open their Spotify page (or a Spotify search) in a new tab. */
+  const linkProps = {
+    target: '_blank',
+    rel: 'noopener noreferrer',
+    draggable: 'false',
+    onclick: (e) => e.stopPropagation(), // not a row click (selection)
+    ondblclick: (e) => e.stopPropagation(), // …nor a double-click (play)
+  };
   import { chooseLocalFile } from '../lib/actions.js';
 
   /**
@@ -13,6 +22,7 @@
    * mark: 'before' | 'after' | null — where dragged rows would land.
    */
   let { track, pos, showLists, selected = false, dragging = false, mark = null, onmenu } = $props();
+  const spotifyPage = (kind) => `/api/go/spotify/${kind}/${encodeURIComponent(track.id)}`;
 
   const tags = $derived(showLists ? track.playlists.map((id) => ({ id, name: store.playlistName(id) })) : []);
 
@@ -67,11 +77,17 @@
     <TrackArt {track} size={40} />
     <div class="names">
       <span class="title">{track.title || 'Untitled'}</span>
-      <span class="artist">{track.artist || 'Unknown artist'}</span>
+      {#if track.artist}
+        <a class="artist link" href={spotifyPage('artist')} {...linkProps} title="{track.artist} on Spotify">{track.artist}</a>
+      {:else}
+        <span class="artist">Unknown artist</span>
+      {/if}
     </div>
   </div>
 
-  <div class="c-album">{track.album}</div>
+  <div class="c-album">
+    {#if track.album}<a class="link" href={spotifyPage('album')} {...linkProps} title="{track.album} on Spotify">{track.album}</a>{/if}
+  </div>
 
   {#if showLists}
     <div class="c-lists">
@@ -232,6 +248,21 @@
   }
   .c-album {
     font-size: 13.5px;
+  }
+  .link {
+    color: inherit;
+    text-underline-offset: 2px;
+  }
+  .link:hover {
+    color: var(--text);
+    text-decoration: underline;
+  }
+  .c-album .link {
+    display: block;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    max-width: max-content;
   }
 
   .c-lists {

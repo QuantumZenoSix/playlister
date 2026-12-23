@@ -8,6 +8,7 @@
   import { fmtCount, fmtLong } from '../lib/util.js';
   import { openAddMenu, openLibraryMenu, openPlaylistMenu } from '../lib/actions.js';
   import { quiet } from '../lib/quiet.svelte.js';
+  import { spotifyNow } from '../lib/spotifynow.svelte.js';
 
   const view = $derived(store.view);
   const base = $derived(store.baseTracks);
@@ -134,6 +135,7 @@
       <button
         class="btn ghost add"
         onclick={(e) => openAddMenu(e.currentTarget, store.currentList?.id ?? null)}
+        onpointerenter={() => spotifyNow.refresh()}
         title={store.currentList ? 'Add a track to this playlist' : 'Add a track to your library'}
       >
         <Icon name="plus" /><span>Add track</span><span class="caret"><Icon name="chevron-down" /></span>

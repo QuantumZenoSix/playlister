@@ -17,10 +17,10 @@ const HEADERS = {
 };
 const tidy = (s) => String(s ?? '').replace(/\s+/g, ' ').trim();
 
-async function getHtml(url, site) {
+async function getHtml(url, site, headers = HEADERS) {
   let res;
   try {
-    res = await fetch(url, { headers: HEADERS, signal: AbortSignal.timeout(15_000), redirect: 'follow' });
+    res = await fetch(url, { headers, signal: AbortSignal.timeout(15_000), redirect: 'follow' });
   } catch {
     throw new HttpError(502, `Couldn’t reach ${site}`);
   }
@@ -59,12 +59,12 @@ let coolMs = 60_000;
 /** How long until Spotify lookups resume (ms; 0 = now). */
 export const spotifyCoolDown = () => Math.max(0, coolUntil - Date.now());
 
-/** The data behind Spotify's embed page for a track/album/playlist. */
-async function embedEntity(type, id) {
+/** A page on open.spotify.com, respecting Spotify's "too many requests" pauses. */
+async function spotifyHtml(url, headers) {
   if (spotifyCoolDown()) throw new HttpError(429, 'Spotify asked us to slow down: trying again in a few minutes');
   let html;
   try {
-    html = await getHtml(`https://open.spotify.com/embed/${type}/${id}`, 'Spotify');
+    html = await getHtml(url, 'Spotify', headers);
   } catch (err) {
     if (err.status === 429) {
       coolUntil = Date.now() + coolMs;
@@ -73,6 +73,12 @@ async function embedEntity(type, id) {
     throw err;
   }
   coolMs = 60_000;
+  return html;
+}
+
+/** The data behind Spotify's embed page for a track/album/playlist. */
+async function embedEntity(type, id) {
+  const html = await spotifyHtml(`https://open.spotify.com/embed/${type}/${id}`);
   let props;
   try {
     props = JSON.parse(/<script id="__NEXT_DATA__" type="application\/json">(.+?)<\/script>/s.exec(html)[1]).props.pageProps;
@@ -116,6 +122,41 @@ export function spotifyAvailability(id) {
   return p;
 }
 
+const unescape = (s) =>
+  String(s ?? '')
+    .replace(/&#x([0-9a-f]+);/gi, (_, h) => String.fromCodePoint(parseInt(h, 16)))
+    .replace(/&#(\d+);/g, (_, d) => String.fromCodePoint(Number(d)))
+    .replace(/&quot;/g, '"')
+    .replace(/&apos;/g, "'")
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&amp;/g, '&');
+
+/**
+ * A track's album (name and link) and its artists' links. Spotify only puts these in the track
+ * page's link-preview tags, which it serves to link-preview crawlers; the page is ~200 KB, so
+ * this is for one track at a time (and cached). → { album, albumUrl, artistUrls }
+ */
+const trackPages = new Map();
+export async function spotifyTrackPage(id) {
+  if (trackPages.has(id)) return trackPages.get(id);
+  const html = await spotifyHtml(`https://open.spotify.com/track/${id}`, {
+    ...HEADERS,
+    'User-Agent': 'facebookexternalhit/1.1 (+http://www.facebook.com/externalhit_uatext.php)',
+  });
+  const meta = (name) => [...html.matchAll(new RegExp(`<meta (?:property|name)="${name}" content="([^"]*)"`, 'g'))].map((m) => unescape(m[1]));
+  // "Daft Punk · Discovery · Song · 2001"
+  const parts = (meta('og:description')[0] ?? '').split(' · ');
+  const page = {
+    album: parts.length >= 4 ? parts.slice(1, -2).join(' · ') : '',
+    albumUrl: meta('music:album')[0] ?? '',
+    artistUrls: meta('music:musician'),
+  };
+  trackPages.set(id, page);
+  if (trackPages.size > 2000) trackPages.delete(trackPages.keys().next().value);
+  return page;
+}
+
 export async function spotifyDetails(value) {
   const ref = spotifyRef(value);
   if (!ref) throw new HttpError(400, 'That doesn’t look like a Spotify track, album or playlist link');
@@ -129,7 +170,8 @@ export async function spotifyDetails(value) {
         {
           title: tidy(entity.name ?? entity.title),
           artist: tidy((entity.artists ?? []).map((a) => a.name).join(', ')),
-          album: '',
+          // The embed doesn't name the album; the track page does.
+          album: tidy((await spotifyTrackPage(ref.id).catch(() => null))?.album),
           duration: fromMs(entity.duration),
           spotify: spotifyUrl(ref.id),
         },

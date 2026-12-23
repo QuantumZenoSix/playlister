@@ -14,7 +14,10 @@
     Press <b>Create app</b> and fill in:
     <ul>
       <li><b>App name</b> and <b>description</b>: anything, e.g. “Playlister”</li>
-      <li><b>Redirect URI</b>: <code>{redirect}</code> (Spotify requires one; Playlister doesn’t use it), then press <b>Add</b></li>
+      <li>
+        <b>Redirect URI</b>: <code>{redirect}</code> (Spotify sends you back there if you connect your account to add what you're
+        playing), then press <b>Add</b>
+      </li>
       <li><b>Which API/SDKs are you planning to use?</b> tick <b>Web API</b></li>
     </ul>
     Agree to the terms and press <b>Save</b>.

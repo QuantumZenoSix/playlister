@@ -12,12 +12,23 @@ import path from 'node:path';
 import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
 import { createDb, emptyDb, parseTable, TABLES } from './db.js';
 import * as files from './files.js';
-import { bandcampDetails, bandcampStream, bandcampUrl, linkDetails, spotifyAvailability, spotifyCoolDown, spotifyTrackId, spotifyUrl } from './links.js';
+import {
+  bandcampDetails,
+  bandcampStream,
+  bandcampUrl,
+  linkDetails,
+  spotifyAvailability,
+  spotifyCoolDown,
+  spotifyTrackId,
+  spotifyTrackPage,
+  spotifyUrl,
+} from './links.js';
 import { ExportError, metaKey, readSpotifyExport } from './spotify.js';
 import { checkCredentials, findOnSpotify } from './spotifyapi.js';
 import { judgeVideos, pickVideo, searchYouTube, videoId, watchUrl, youtubeLength } from './youtube.js';
 import { pickBandcamp, rankBandcamp, searchBandcamp } from './bandcamp.js';
 import { createArtCache } from './art.js';
+import * as spotifyUser from './spotifyuser.js';
 import { HttpError, expandHome, isInside, isObject, sleep, tildify, writeAtomic } from './util.js';
 
 const LINK_SOURCES = new Set(['youtube', 'bandcamp', 'youtube_music', 'soundcloud', 'apple_music', 'tidal', 'deezer']);
@@ -27,15 +38,6 @@ const DETAILS = ['title', 'artist', 'album', 'duration'];
 const ADDED_VIA = new Set(['local', 'youtube', 'bandcamp', 'spotify_link', 'manual']);
 
 const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
-/** Spotify knows the track but won't play it here (pulled, region-restricted, …). */
-const spotifyUnavailable = (row) => Boolean(row.spotify) && Boolean(row.spotify_status) && row.spotify_status !== 'ok';
-/**
- * Tracks that came from the export *as Spotify tracks* (their id is the Spotify id) keep that link,
- * unless Spotify won't play it: then another version may be linked.
- */
-const spotifyLinkLocked = (row) =>
-  row.origin === 'spotify' && /^[0-9A-Za-z]{22}$/.test(row.id) && spotifyTrackId(row.spotify) === row.id && !spotifyUnavailable(row);
-
 /** Runs `fn` over `list`, `n` at a time. */
 async function eachLimit(list, n, fn) {
   let next = 0;
@@ -271,7 +273,24 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, spotif
     return rows.map((r) => r.id);
   }
 
+  // ── What you removed (removed.csv): asked about before a newer export brings it back ──
+  const removalKey = (playlistId, trackId) => `${playlistId}|${trackId}`;
+  function noteRemoved(d, pairs) {
+    const have = new Set(d.removed.rows.filter((r) => r.kind === 'track').map((r) => removalKey(r.playlist_id, r.track_id)));
+    for (const [playlistId, trackId] of pairs) {
+      if (have.has(removalKey(playlistId, trackId))) continue;
+      have.add(removalKey(playlistId, trackId));
+      d.removed.rows.push({ kind: 'track', playlist_id: playlistId, track_id: trackId, name: '', removed_at: today() });
+    }
+  }
+  /** Tracks (back) in a playlist aren't "removed" any more. */
+  function forgetRemoved(d, playlistId, trackIds) {
+    const back = new Set(trackIds);
+    d.removed.rows = d.removed.rows.filter((r) => !(r.kind === 'track' && r.playlist_id === playlistId && back.has(r.track_id)));
+  }
+
   function appendToPlaylist(d, playlistId, ids, { skipPresent = true } = {}) {
+    forgetRemoved(d, playlistId, ids);
     let added = 0;
     rewritePlaylist(d.entries, playlistId, (own) => {
       const present = new Set(own.map((e) => e.track_id));
@@ -314,7 +333,7 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, spotif
     const data = await db.load();
     const { settings } = await config();
     const entries = Object.fromEntries(Object.entries(raw).map(([k, v]) => [k, new Uint8Array(v)]));
-    const { spotifyApi, ...withoutSecret } = settings;
+    const { spotifyApi, spotifyUser: account, ...withoutSecret } = settings;
     const json = (v) => strToU8(JSON.stringify(v, null, 2) + '\n');
     entries['settings.json'] = json(includeSecrets ? settings : withoutSecret);
     if (job?.proposals?.some((p) => !p.linked)) {
@@ -348,6 +367,69 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, spotif
   }
 
   // ── Spotify import helpers ─────────────────────────────────────────────
+  /**
+   * What importing an export into the current library would do: new playlists, tracks missing
+   * from existing ones, and what you removed before (asked about separately). Playlists match by
+   * the name they had in the export (then by name); tracks by id, Spotify link, then
+   * title/artist/album.
+   */
+  async function planImport(file) {
+    if (!oneLine(file)) throw new HttpError(400, 'Choose your Playlist1.json file');
+    const exp = await readExport(file);
+    const data = await requireDb();
+    const byId = new Map(data.tracks.rows.map((r) => [r.id, r]));
+    const bySpotify = new Map();
+    const byMeta = new Map();
+    for (const r of data.tracks.rows) {
+      const sid = spotifyTrackId(r.spotify);
+      if (sid && !bySpotify.has(sid)) bySpotify.set(sid, r.id);
+      if (!byMeta.has(metaKey(r))) byMeta.set(metaKey(r), r.id);
+    }
+    const trackInfo = new Map(); // export track id → its details (for new tracks and the summary)
+    const resolve = (t) => {
+      const sid = spotifyTrackId(t.spotify);
+      const id = byId.has(t.id) ? t.id : (sid && bySpotify.get(sid)) || (!sid && byMeta.get(metaKey(t))) || t.id;
+      trackInfo.set(id, byId.get(id) ?? t);
+      return id;
+    };
+    const exportTracks = new Map(exp.tracks.map((t) => [t.id, t]));
+    const inPlaylist = new Map();
+    for (const e of data.entries.rows) {
+      if (!inPlaylist.has(e.playlist_id)) inPlaylist.set(e.playlist_id, new Set());
+      inPlaylist.get(e.playlist_id).add(e.track_id);
+    }
+    const removedTracks = new Set(data.removed.rows.filter((r) => r.kind === 'track').map((r) => removalKey(r.playlist_id, r.track_id)));
+    const deletedNames = new Set(data.removed.rows.filter((r) => r.kind === 'playlist').map((r) => r.name));
+    const plan = { newPlaylists: [], updates: [], removedBefore: [], deletedPlaylists: [], unchanged: 0, matchedNames: [], trackInfo };
+    for (const p of exp.playlists) {
+      const items = p.items.map((it) => ({ id: resolve(exportTracks.get(it.id)), added_at: it.added_at }));
+      const match =
+        data.playlists.rows.find((x) => x.export_name === p.name) ??
+        data.playlists.rows.find((x) => !x.export_name && x.name === p.name) ??
+        data.playlists.rows.find((x) => x.name === p.name);
+      if (!match) {
+        (deletedNames.has(p.name) ? plan.deletedPlaylists : plan.newPlaylists).push({ name: p.name, description: p.description, items });
+        continue;
+      }
+      plan.matchedNames.push([match.id, p.name]);
+      const have = inPlaylist.get(match.id) ?? new Set();
+      const seen = new Set();
+      const add = [];
+      const removed = [];
+      for (const it of items) {
+        if (have.has(it.id) || seen.has(it.id)) continue;
+        seen.add(it.id);
+        (removedTracks.has(removalKey(match.id, it.id)) ? removed : add).push(it);
+      }
+      if (add.length) plan.updates.push({ playlistId: match.id, name: match.name, items: add });
+      if (removed.length) plan.removedBefore.push({ playlistId: match.id, name: match.name, items: removed });
+      if (!add.length && !removed.length) plan.unchanged++;
+    }
+    const applied = [...plan.newPlaylists, ...plan.updates].flatMap((p) => p.items.map((it) => it.id));
+    plan.newTrackCount = new Set(applied.filter((id) => !byId.has(id))).size;
+    return { exp, plan };
+  }
+
   async function readExport(file) {
     try {
       return await readSpotifyExport(abs(file));
@@ -395,6 +477,20 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, spotif
     const saved = isObject(settings.spotifyApi) ? settings.spotifyApi : null;
     const creds = saved?.clientId && saved?.clientSecret ? saved : defaultSpotifyApi;
     return creds?.clientId && creds?.clientSecret ? { clientId: String(creds.clientId), clientSecret: String(creds.clientSecret), from: creds === saved ? 'settings' : 'env' } : null;
+  }
+
+  // ── Your Spotify account (optional; for "add what I'm playing") ────────
+  let access = null; // { accessToken, expiresAt }
+  const logins = new Map(); // state → { redirectUri, origin, at }
+  async function accountToken() {
+    const creds = await spotifyCreds();
+    const saved = (await readSettings()).spotifyUser;
+    if (!creds || !saved?.refreshToken) throw new HttpError(409, 'Connect your Spotify account in Settings first');
+    if (access && access.expiresAt > Date.now()) return access.accessToken;
+    const t = await spotifyUser.refreshAccess(creds, saved.refreshToken);
+    access = { accessToken: t.accessToken, expiresAt: t.expiresAt };
+    if (t.refreshToken !== saved.refreshToken) await writeSettings({ spotifyUser: { ...saved, refreshToken: t.refreshToken } });
+    return access.accessToken;
   }
 
   // ── Auto-link for YouTube / Spotify (one background job at a time) ─────
@@ -594,12 +690,41 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, spotif
         const patch = {};
         if (f.duration > 0 && !(Number(r.duration) > 0)) patch.duration = r.duration = String(Math.round(f.duration));
         if (f.art && !r.art) patch.cover = r.art = f.art;
+        if (f.album && !r.album) patch.album = r.album = f.album;
         if (Object.keys(patch).length) out.push([r.id, patch]);
       }
       return out;
     });
     for (const [id, patch] of changed) publish(id, patch);
   }
+
+  // ── Artist and album pages on Spotify (behind the clickable names) ─────
+  const pagesFile = path.join(dataDir, '.cache', 'spotify-pages.json');
+  let pages = null; // { [spotify track id]: { albumUrl, artistUrls } }
+  let pagesTimer = null;
+  /** Looks up (and remembers) a Spotify track's album/artist pages. */
+  async function trackPage(sid) {
+    pages ??= await fsp.readFile(pagesFile, 'utf8').then(JSON.parse, () => ({}));
+    if (pages[sid]) return pages[sid];
+    const page = await spotifyTrackPage(sid);
+    pages[sid] = { albumUrl: page.albumUrl, artistUrls: page.artistUrls, album: page.album };
+    clearTimeout(pagesTimer);
+    pagesTimer = setTimeout(() => writeAtomic(pagesFile, JSON.stringify(pages)).catch(() => {}), 2000);
+    return pages[sid];
+  }
+  /** Where a track's artist or album is on Spotify: its page, or a Spotify search for it. */
+  async function spotifyPageOf(r, kind) {
+    const sid = spotifyTrackId(r.spotify);
+    if (sid) {
+      const p = await trackPage(sid).catch(() => null);
+      const url = kind === 'album' ? p?.albumUrl : p?.artistUrls?.[0];
+      if (url) return url;
+    }
+    const artist = String(r.artist ?? '').split(/,\s*/)[0];
+    const q = kind === 'album' ? `${r.album} ${artist}` : artist;
+    return `https://open.spotify.com/search/${encodeURIComponent(q.trim())}/${kind === 'album' ? 'albums' : 'artists'}`;
+  }
+
   /** Saves lengths ({ [trackId]: seconds }) for tracks that don't have one yet. */
   const saveLengths = (lengths) => saveFound(new Map([...lengths].map(([id, duration]) => [id, { duration }])));
 
@@ -702,7 +827,9 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, spotif
       coverFolders.add(path.dirname(file));
       return true;
     });
-    const total = local.length + spotify.length + bandcamp.length + youtube.length + localCovers.length;
+    const albumNeeded = (r) => !r.album && Boolean(spotifyTrackId(r.spotify));
+    const albums = rows.filter((r) => albumNeeded(r) && fresh(r, 'album', spotifyTrackId(r.spotify)));
+    const total = local.length + spotify.length + bandcamp.length + youtube.length + localCovers.length + albums.length;
     if (!total) return;
     const f = (fill = { total, done: 0, status: 'running', cancel: false });
     // The latest version of a row (other work, like quiet linking or on-screen checks, may have
@@ -786,7 +913,14 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, spotif
       const lookupYouTube = (r) => youtubeLength(videoId(r.youtube));
       lookupYouTube.key = (r) => ['youtube', videoId(r.youtube)];
       await pass('youtube', youtube, 2, 300, lookupYouTube, saveLengths, (r) => !hasLength(r) && Boolean(videoId(r.youtube)));
-      // 4. Local covers, ready before they're needed (each read takes seconds on a network share).
+      // 4. Albums Spotify links came without (the track page names it; ~200 KB, so gently).
+      const lookupAlbum = async (r) => {
+        const p = await trackPage(spotifyTrackId(r.spotify));
+        return p.album ? { album: p.album } : 0;
+      };
+      lookupAlbum.key = (r) => ['album', spotifyTrackId(r.spotify)];
+      await pass('albums', albums, 1, 1000, lookupAlbum, saveFound, albumNeeded);
+      // 5. Local covers, ready before they're needed (each read takes seconds on a network share).
       const lookupCover = async (r) => {
         if ((await files.localStatus(musicDir, r.local)) !== 'ok') return null;
         await covers.get(files.resolveLocal(musicDir, r.local));
@@ -1013,6 +1147,7 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, spotif
           const c = await spotifyCreds();
           return c ? { configured: true, from: c.from, clientId: `${c.clientId.slice(0, 6)}…` } : { configured: false };
         })(),
+        spotifyUser: settings.spotifyUser?.refreshToken ? { connected: true, name: settings.spotifyUser.name ?? '' } : { connected: false },
       };
       if (!data) return { tracks: [], playlists: [], folders: [], sources: ['spotify', 'youtube', 'bandcamp', 'local'], info };
 
@@ -1068,7 +1203,6 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, spotif
             duration: r.duration,
             origin: r.origin || 'manual',
             locked: r.origin === 'spotify',
-            spotifyLocked: spotifyLinkLocked(r),
             spotify_status: r.spotify_status,
             spotify: r.spotify,
             local: r.local,
@@ -1082,6 +1216,80 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, spotif
         }),
       );
       return { tracks, playlists: lists, folders, sources: ['spotify', ...links, 'local'], info };
+    },
+
+    // ── Importing a newer Spotify export (adds, never removes) ─────────────
+    /** What importing an export would add. → a summary for the import window */
+    async importPreview(input) {
+      const { plan } = await planImport(input?.file);
+      const titleOf = (id) => plan.trackInfo.get(id) ?? {};
+      const count = (p) => p.items.length;
+      return {
+        newPlaylists: plan.newPlaylists.map((p) => ({ name: p.name, tracks: count(p) })),
+        updates: plan.updates.map((u) => ({ playlistId: u.playlistId, name: u.name, tracks: count(u) })),
+        removedBefore: plan.removedBefore.map((r) => ({
+          playlistId: r.playlistId,
+          name: r.name,
+          tracks: r.items.map((it) => ({ id: it.id, title: titleOf(it.id).title, artist: titleOf(it.id).artist, album: titleOf(it.id).album })),
+        })),
+        deletedPlaylists: plan.deletedPlaylists.map((p) => ({ name: p.name, tracks: count(p) })),
+        unchanged: plan.unchanged,
+        newTracks: plan.newTrackCount,
+      };
+    },
+
+    /**
+     * Imports an export without removing anything: new playlists are added, existing ones get
+     * the tracks they're missing (at the end). Tracks you removed from a playlist, and playlists
+     * you deleted, only come back if listed in `readd` ([{ playlistId, trackId }]) / `restore` (names).
+     */
+    async importApply(input) {
+      const { plan } = await planImport(input?.file);
+      const readd = new Set((Array.isArray(input?.readd) ? input.readd : []).map((r) => removalKey(r?.playlistId, r?.trackId)));
+      const restore = new Set((Array.isArray(input?.restore) ? input.restore : []).map(String));
+      const backup = await saveBackup('before-import');
+      const result = await db.mutate(['tracks', 'playlists', 'entries', 'removed'], (d) => {
+        const existing = new Set(d.tracks.rows.map((r) => r.id));
+        let newTracks = 0;
+        const addTrack = (id) => {
+          if (existing.has(id)) return;
+          const t = plan.trackInfo.get(id);
+          if (!t) return;
+          d.tracks.rows.push({ ...blankRow(d.tracks), ...t, origin: 'spotify', added_at: t.added_at || today() });
+          existing.add(id);
+          newTracks++;
+        };
+        const addEntry = (playlistId, it) => {
+          addTrack(it.id);
+          if (existing.has(it.id)) d.entries.rows.push({ playlist_id: playlistId, track_id: it.id, added_at: it.added_at || today() });
+        };
+        // New playlists (and deleted ones you chose to bring back) go at the end of the sidebar.
+        const taken = new Set(d.playlists.rows.map((p) => p.id));
+        let position = Math.max(-1, ...[...d.playlists.rows, ...d.folders.rows].filter((x) => !(x.folder_id || x.parent_id)).map((x) => Number(x.position) || 0)) + 1;
+        let playlists = 0;
+        for (const p of [...plan.newPlaylists, ...plan.deletedPlaylists.filter((x) => restore.has(x.name))]) {
+          const id = newId(taken, 4);
+          d.playlists.rows.push({ id, name: p.name, description: p.description, folder_id: '', position: String(position++), created_at: today(), export_name: p.name });
+          d.removed.rows = d.removed.rows.filter((r) => !(r.kind === 'playlist' && r.name === p.name));
+          for (const it of p.items) addEntry(id, it);
+          playlists++;
+        }
+        let added = 0;
+        for (const u of plan.updates) for (const it of u.items) (addEntry(u.playlistId, it), added++);
+        for (const r of plan.removedBefore) {
+          const back = r.items.filter((it) => readd.has(removalKey(r.playlistId, it.id)));
+          for (const it of back) (addEntry(r.playlistId, it), added++);
+          forgetRemoved(d, r.playlistId, back.map((it) => it.id));
+        }
+        // Remember export names, so these playlists still match after you rename them.
+        for (const [id, name] of plan.matchedNames) {
+          const row = d.playlists.rows.find((p) => p.id === id);
+          if (row && !row.export_name) row.export_name = name;
+        }
+        return { playlists, added, newTracks };
+      });
+      kickFill();
+      return { ...result, backup: portable(backup) };
     },
 
     // ── Setup, start over, backups ───────────────────────────────────────
@@ -1104,7 +1312,7 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, spotif
         const sorted = [...exp.playlists].sort((a, b) => collator.compare(a.name, b.name));
         sorted.forEach((p, i) => {
           const id = newId(taken, 4);
-          next.playlists.rows.push({ id, name: p.name, description: p.description, folder_id: '', position: String(i), created_at: today() });
+          next.playlists.rows.push({ id, name: p.name, description: p.description, folder_id: '', position: String(i), created_at: today(), export_name: p.name });
           for (const it of p.items) next.entries.rows.push({ playlist_id: id, track_id: it.id, added_at: it.added_at });
         });
         const kept = input.keepLinks && current ? carryLinks(current.tracks, next.tracks) : 0;
@@ -1209,6 +1417,7 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, spotif
         playlists: parseTable('playlists', strFromU8(p)),
         entries: table('entries', 'playlist_tracks.csv'),
         folders: table('folders', 'folders.csv'),
+        removed: table('removed', 'removed.csv'),
       };
       if (next.tracks.rows.some((r) => !r.id) || next.playlists.rows.some((r) => !r.id)) {
         throw new HttpError(400, 'That backup looks damaged (rows without ids)');
@@ -1279,7 +1488,8 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, spotif
       }
       if (input.spotifyApi !== undefined) {
         if (input.spotifyApi === null) {
-          await writeSettings({ spotifyApi: undefined });
+          await writeSettings({ spotifyApi: undefined, spotifyUser: undefined }); // the account sign-in belongs to that app
+          access = null;
         } else {
           const clientId = oneLine(input.spotifyApi?.clientId);
           let clientSecret = oneLine(input.spotifyApi?.clientSecret);
@@ -1299,7 +1509,7 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, spotif
       if (!isObject(input)) throw new HttpError(400, 'Expected a JSON object');
       const { musicDir } = await config();
       const playlistId = input.playlistId ? String(input.playlistId) : null;
-      return db.mutate(['tracks', 'entries'], (d) => {
+      return db.mutate(['tracks', 'entries', 'removed'], (d) => {
         if (playlistId) findItem(d, 'playlist', playlistId);
         const [id] = insertTracks(d, [input], musicDir);
         if (playlistId) appendToPlaylist(d, playlistId, [id], { skipPresent: false });
@@ -1319,7 +1529,7 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, spotif
       if (!items?.length) throw new HttpError(400, 'No tracks given');
       const { musicDir } = await config();
       const playlistId = input.playlistId ? String(input.playlistId) : null;
-      return db.mutate(['tracks', 'entries'], (d) => {
+      return db.mutate(['tracks', 'entries', 'removed'], (d) => {
         if (playlistId) findItem(d, 'playlist', playlistId);
         const known = new Set(d.tracks.rows.map((t) => t.id));
         const fresh = items.filter((it) => !it?.existingId);
@@ -1340,10 +1550,9 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, spotif
         const details = cleanDetails(input, { partial: true });
         const sources = cleanSources(input, d.tracks.columns, musicDir);
         if (row.origin === 'spotify') {
-          const changed =
-            Object.entries(details).some(([k, v]) => v !== row[k]) ||
-            ('spotify' in sources && sources.spotify !== row.spotify && spotifyLinkLocked(row));
-          if (changed) throw new HttpError(403, 'Tracks imported from Spotify can’t be edited (their local file and other links can).');
+          // Their details come from Spotify; their links (Spotify's included) can change.
+          const changed = Object.entries(details).some(([k, v]) => v !== row[k]);
+          if (changed) throw new HttpError(403, 'Tracks imported from Spotify can’t be edited (their links and local file can).');
         }
         addColumns(d.tracks, Object.keys(sources));
         const before = { spotify: row.spotify, bandcamp: row.bandcamp };
@@ -1359,8 +1568,8 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, spotif
 
     /**
      * Sets or removes links on many tracks: { changes: [{ id, source, value }] } ('' removes).
-     * Removed and replaced links are remembered (never suggested again). An imported Spotify
-     * track's own link can't be changed. → { changed, before: changes that undo it }
+     * Removed and replaced links are remembered (never suggested again).
+     * → { changed, before: changes that undo it }
      */
     async setLinks(input) {
       const changes = Array.isArray(input?.changes) ? input.changes : null;
@@ -1376,7 +1585,6 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, spotif
           if (!row || !(source === 'local' || source === 'spotify' || source === 'youtube' || source === 'bandcamp' || linkColumns(d.tracks.columns).includes(source))) continue;
           const value = cleanSources({ [source]: c.value ?? '' }, d.tracks.columns, musicDir)[source] ?? '';
           if (value === (row[source] ?? '')) continue;
-          if (source === 'spotify' && spotifyLinkLocked(row)) continue;
           before.push({ id: row.id, source, value: row[source] ?? '' });
           noteLinkChange(row, source, row[source], value);
           row[source] = value;
@@ -1419,8 +1627,9 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, spotif
     async deleteTracks(input) {
       const ids = new Set(Array.isArray(input?.ids) ? input.ids.map(String) : []);
       if (!ids.size) throw new HttpError(400, 'No tracks given');
-      return db.mutate(['tracks', 'entries'], (d) => {
+      return db.mutate(['tracks', 'entries', 'removed'], (d) => {
         const before = d.tracks.rows.length;
+        noteRemoved(d, d.entries.rows.filter((e) => ids.has(e.track_id)).map((e) => [e.playlist_id, e.track_id]));
         d.tracks.rows = d.tracks.rows.filter((t) => !ids.has(t.id));
         d.entries.rows = d.entries.rows.filter((e) => !ids.has(e.track_id));
         return { deleted: before - d.tracks.rows.length };
@@ -1523,8 +1732,12 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, spotif
     async deletePlaylists(input) {
       const ids = new Set(Array.isArray(input?.ids) ? input.ids.map(String) : []);
       if (!ids.size) throw new HttpError(400, 'No playlists given');
-      return db.mutate(['playlists', 'entries'], (d) => {
+      return db.mutate(['playlists', 'entries', 'removed'], (d) => {
         const before = d.playlists.rows.length;
+        for (const p of d.playlists.rows.filter((x) => ids.has(x.id))) {
+          d.removed.rows = d.removed.rows.filter((r) => r.playlist_id !== p.id);
+          d.removed.rows.push({ kind: 'playlist', playlist_id: p.id, track_id: '', name: p.export_name || p.name, removed_at: today() });
+        }
         d.playlists.rows = d.playlists.rows.filter((p) => !ids.has(p.id));
         d.entries.rows = d.entries.rows.filter((e) => !ids.has(e.playlist_id));
         return { deleted: before - d.playlists.rows.length };
@@ -1551,7 +1764,7 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, spotif
     async addToPlaylist(id, input) {
       const ids = Array.isArray(input?.trackIds) ? input.trackIds.map(String) : null;
       if (!ids?.length) throw new HttpError(400, 'No tracks given');
-      return db.mutate(['entries'], (d) => {
+      return db.mutate(['entries', 'removed'], (d) => {
         findItem(d, 'playlist', id);
         const known = new Set(d.tracks.rows.map((t) => t.id));
         return { added: appendToPlaylist(d, id, ids.filter((t) => known.has(t))) };
@@ -1565,9 +1778,13 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, spotif
     async setEntries(id, input) {
       const ids = Array.isArray(input?.trackIds) ? input.trackIds.map(String) : null;
       if (!ids) throw new HttpError(400, 'No tracks given');
-      return db.mutate(['entries'], (d) => {
+      return db.mutate(['entries', 'removed'], (d) => {
         findItem(d, 'playlist', id);
         const known = new Set(d.tracks.rows.map((t) => t.id));
+        const kept = new Set(ids);
+        const gone = d.entries.rows.filter((e) => e.playlist_id === id && !kept.has(e.track_id)).map((e) => [id, e.track_id]);
+        noteRemoved(d, gone);
+        forgetRemoved(d, id, ids);
         rewritePlaylist(d.entries, id, (own) => {
           if (Array.isArray(input.from)) {
             const current = own.filter((e) => known.has(e.track_id)).map((e) => e.track_id);
@@ -1778,7 +1995,7 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, spotif
             row.youtube = watchUrl(id);
           } else {
             const id = spotifyTrackId(l.value);
-            if (!id || spotifyLinkLocked(row)) continue;
+            if (!id) continue;
             if (spotifyTrackId(row.spotify) !== id) row.art = '';
             row.spotify = spotifyUrl(id);
             // Already confirmed while searching? Otherwise it's checked when it's next on screen.
@@ -1866,6 +2083,61 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, spotif
     },
 
     quietLink: quietView,
+
+    /**
+     * Starts connecting your Spotify account: → { url } of Spotify's sign-in page. Spotify sends
+     * you back to http://127.0.0.1:<port>/ (the Redirect URI registered in your Spotify app).
+     */
+    async startSpotifyLogin(input) {
+      const creds = await spotifyCreds();
+      if (!creds) throw new HttpError(409, 'Add your Spotify API key in Settings first');
+      const port = Number(input?.port) || 5173;
+      const redirectUri = `http://127.0.0.1:${port}/`;
+      const state = crypto.randomBytes(16).toString('hex');
+      for (const [k, v] of logins) if (Date.now() - v.at > 15 * 60_000) logins.delete(k);
+      logins.set(state, { redirectUri, origin: /^https?:\/\/[\w.:[\]-]+$/.test(String(input?.origin)) ? String(input.origin) : '', at: Date.now() });
+      return { url: spotifyUser.authorizeUrl({ clientId: creds.clientId, redirectUri, state }), redirectUri };
+    },
+
+    /** Finishes it with the code Spotify sent back. → { name, origin } (where to go back to) */
+    async finishSpotifyLogin(input) {
+      const login = logins.get(String(input?.state ?? ''));
+      if (!login) throw new HttpError(400, 'That Spotify sign-in expired or didn’t start here: try Connect again');
+      logins.delete(String(input.state));
+      const creds = await spotifyCreds();
+      if (!creds) throw new HttpError(409, 'Add your Spotify API key in Settings first');
+      const t = await spotifyUser.exchangeCode(creds, { code: String(input?.code ?? ''), redirectUri: login.redirectUri });
+      access = { accessToken: t.accessToken, expiresAt: t.expiresAt };
+      const profile = await spotifyUser.me(t.accessToken).catch(() => null);
+      const name = profile?.display_name || profile?.id || '';
+      await writeSettings({ spotifyUser: { refreshToken: t.refreshToken, name, scope: spotifyUser.SCOPES } });
+      return { name, origin: login.origin };
+    },
+
+    async disconnectSpotifyAccount() {
+      access = null;
+      await writeSettings({ spotifyUser: undefined });
+      return { ok: true };
+    },
+
+    /**
+     * What you're playing on Spotify (or played last): → { track: { id, title, artist, album,
+     * duration, art, url }, playing, playedAt, libraryId } | { track: null }
+     */
+    async spotifyNow() {
+      const now = await spotifyUser.nowPlaying(await accountToken());
+      if (!now) return { track: null };
+      const data = await requireDb();
+      const lib = data.tracks.rows.find((r) => spotifyTrackId(r.spotify) === now.track.id);
+      return { ...now, track: { ...now.track, url: spotifyUrl(now.track.id) }, libraryId: lib?.id ?? null };
+    },
+
+    /** The Spotify page for a track's artist or album (kind), or a Spotify search for it. */
+    async spotifyPageUrl(id, kind) {
+      const row = (await requireDb()).tracks.rows.find((t) => t.id === id);
+      if (!row) throw new HttpError(404, 'Track not found');
+      return spotifyPageOf(row, kind === 'album' ? 'album' : 'artist');
+    },
 
     /** Background changes since `since` (a cursor from the library or an earlier call). */
     changes(since) {

@@ -13,6 +13,7 @@ export const ui = $state({
   menu: null, // { anchor: HTMLElement | { x, y }, items, search? }
   sidebarOpen: false,
   queueOpen: false, // the queue panel
+  importer: null, // { file, fileName, preview }: importing a newer Spotify export
 });
 
 /** Opens the prompt dialog. Resolves to the entered text (if `value` is given), `true`, or `null` if cancelled. */
@@ -66,4 +67,4 @@ export function closeMenu() {
 }
 
 export const anyDialogOpen = () =>
-  Boolean(ui.track || ui.settings || ui.startOver || ui.autoLink || ui.batch || ui.picker || ui.prompt || ui.linkSearch || ui.review || ui.spotifyConnect);
+  Boolean(ui.track || ui.settings || ui.startOver || ui.autoLink || ui.batch || ui.picker || ui.prompt || ui.linkSearch || ui.review || ui.spotifyConnect || ui.importer);

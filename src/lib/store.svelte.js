@@ -179,9 +179,7 @@ class Store {
     if (!changes || !Object.keys(changes).length) return;
     this.tracks = this.tracks.map((t) => {
       if (!Object.hasOwn(changes, t.id)) return t;
-      const next = { ...t, ...changes[t.id] };
-      if (next.spotify_status && next.spotify_status !== 'ok') next.spotifyLocked = false; // a link that won't play can be replaced
-      return next;
+      return { ...t, ...changes[t.id] };
     });
   }
 
@@ -191,7 +189,7 @@ class Store {
     const byId = this.byId;
     this.patchTracks(
       Object.fromEntries(
-        Object.entries(statuses).map(([id, s]) => [id, { spotify_status: s, spotifyLocked: s === 'ok' && Boolean(byId.get(id)?.spotifyLocked) }]),
+        Object.entries(statuses).map(([id, s]) => [id, { spotify_status: s }]),
       ),
     );
   }
@@ -231,6 +229,7 @@ class Store {
   }
 
   setup = (body) => this.#write('/setup', 'POST', body);
+  importApply = (body) => this.#write('/import/apply', 'POST', body);
   restore = (file) => this.#write('/backup/restore', 'POST', file, { raw: true });
   saveSettings = (body) => this.#write('/settings', 'PUT', body);
 

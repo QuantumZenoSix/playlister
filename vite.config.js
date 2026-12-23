@@ -17,8 +17,12 @@ export default defineConfig(({ mode }) => {
       }),
     ],
     server: {
+      // 127.0.0.1 rather than "localhost" (which can mean only IPv6 ::1): Spotify's sign-in sends
+      // you back to http://127.0.0.1:<port>/. localhost still works; nothing outside this computer can reach it.
+      host: '127.0.0.1',
       // The library CSVs, settings and backups are data, not source code — don't watch them.
       watch: { ignored: ['**/data/**', '**/*.csv', '**/*.CSV'] },
     },
+    preview: { host: '127.0.0.1' },
   };
 });

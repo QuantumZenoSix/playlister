@@ -4,9 +4,16 @@
  *   GET    /api/library                      everything the app shows
  *   GET    /api/local/:id                    stream a track's local file (Range supported)
  *   GET    /api/art/:key                     a local album folder's cover art (folder image or embedded; cached)
+ *   GET    /api/go/spotify/(artist|album)/:id  redirects to the track's artist/album page on Spotify (or a search)
  *
  *   GET    /api/spotify/inspect?path=        what a Spotify export contains
  *   POST   /api/setup                        { source: 'spotify', file, keepLinks?, reset? } | { source: 'empty', reset? }
+ *   POST   /api/spotify/account/start        { port, origin } → { url } of Spotify's sign-in page (your account)
+ *   POST   /api/spotify/account/finish       { code, state } → { name, origin }
+ *   DELETE /api/spotify/account              disconnect your Spotify account
+ *   GET    /api/spotify/now                  what you're playing on Spotify (or played last)
+ *   POST   /api/import/preview               { file }: what importing a newer Spotify export would add
+ *   POST   /api/import/apply                 { file, readd?: [{ playlistId, trackId }], restore?: [names] } (adds only)
  *   GET    /api/backup                       download a zip of everything (library, settings incl. the Spotify API key, review, scan)
  *   POST   /api/backup                       same, with { prefs?: {…page preferences}, includeSecrets?: bool }
  *   POST   /api/export/tunemymusic           { playlistIds?, folderIds? } | { all: true } → a CSV for TuneMyMusic
@@ -59,7 +66,7 @@
  *   GET    /api/browse?scope=&path=&show=    folder listing for the picker
  *   GET    /api/local-files?q=               search the music folder
  *
- * Every request except audio streaming and cover art must send `X-Playlister: 1`. Browsers can't add custom
+ * Every request except audio streaming, cover art and the Spotify redirects must send `X-Playlister: 1`. Browsers can't add custom
  * headers to cross-site requests without a CORS preflight, so other websites can't read your
  * folders or change your library.
  */
@@ -76,6 +83,12 @@ export function createApi(options) {
   const routes = [
     ['GET', 'library', () => library.snapshot()],
     ['GET', 'spotify/inspect', ({ q }) => library.inspectSpotify(q.get('path'))],
+    ['POST', 'import/preview', ({ json }) => json().then(library.importPreview)],
+    ['POST', 'spotify/account/start', ({ json }) => json().then(library.startSpotifyLogin)],
+    ['POST', 'spotify/account/finish', ({ json }) => json().then(library.finishSpotifyLogin)],
+    ['DELETE', 'spotify/account', () => library.disconnectSpotifyAccount()],
+    ['GET', 'spotify/now', () => library.spotifyNow()],
+    ['POST', 'import/apply', ({ json }) => json().then(library.importApply)],
     ['POST', 'setup', ({ json }) => json().then(library.setup)],
     ['GET', 'backup', ({ res }) => sendBackup(res)],
     ['POST', 'backup', async ({ res, json }) => sendBackup(res, await json())],
@@ -163,6 +176,12 @@ export function createApi(options) {
     // <audio> and <img> elements can't send headers; these only serve what tracks point to.
     if (parts[0] === 'local' && parts.length === 2 && reading) return streamLocal(req, res, parts[1]);
     if (parts[0] === 'art' && parts.length === 2 && reading) return sendArt(req, res, parts[1]);
+    // Links in the page (artist/album names) open these: they redirect to Spotify.
+    if (parts[0] === 'go' && parts[1] === 'spotify' && /^(artist|album)$/.test(parts[2] ?? '') && parts.length === 4 && reading) {
+      const url = await library.spotifyPageUrl(parts[3], parts[2]);
+      res.writeHead(302, { Location: url, 'Cache-Control': 'no-store' });
+      return res.end();
+    }
     if (req.headers['x-playlister'] !== '1') throw new HttpError(403, 'Missing X-Playlister header');
 
     const found = match(req.method, parts);

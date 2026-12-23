@@ -70,11 +70,6 @@
   >
     <Icon name={meta.icon} />
   </a>
-{:else if source === 'spotify' && track.spotifyLocked}
-  <span class="src off" role="img" aria-label="Not on Spotify" style:--c={meta.color}
-    oncontextmenu={(e) => openSourceMenu(e, track, source)} title="Not on Spotify">
-    <Icon name={meta.icon} />
-  </span>
 {:else}
   <button
     class="src {value ? 'bad' : 'off'}"

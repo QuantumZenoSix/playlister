@@ -5,7 +5,7 @@
   import { store } from '../lib/store.svelte.js';
   import { api } from '../lib/api.js';
   import { toast } from '../lib/toast.svelte.js';
-  import { sourceMeta, sourceHref, searchUrl, spotifyBlocked, spotifyReason } from '../lib/sources.js';
+  import { sourceMeta, searchUrl, spotifyBlocked, spotifyReason } from '../lib/sources.js';
   import { fmtTime, hue, playlistHref } from '../lib/util.js';
   import { browseLocalFile, confirmDeleteTracks, findSpotifyVersion } from '../lib/actions.js';
 
@@ -22,7 +22,6 @@
   const track = $derived(req?.mode === 'edit' ? req.track : null);
   const locked = $derived(Boolean(track?.locked));
   const links = $derived(store.linkSources.map((s) => ({ s, meta: sourceMeta(s) })));
-  const spotifyHref = $derived(track ? sourceHref('spotify', track.spotify) : null);
   const target = $derived(isNew && req.playlistId ? store.playlistName(req.playlistId) : '');
   const spotifyMeta = sourceMeta('spotify');
   /** The saved Spotify link won't play here (and hasn't been changed in the form). */
@@ -144,7 +143,6 @@
     }
     const body = { ...form };
     if (locked) for (const k of ['title', 'artist', 'album', 'duration']) delete body[k];
-    if (track?.spotifyLocked) delete body.spotify;
     saving = true;
     error = '';
     try {
@@ -219,19 +217,7 @@
 
         <div class="section">Sources</div>
         <div class="sources">
-          {#if track?.spotifyLocked}
-            <div class="source">
-              <span class={['src', spotifyHref ? 'on' : 'off']} style:--c={spotifyMeta.color} title="Spotify"><Icon name="spotify" /></span>
-              {#if spotifyHref}
-                <a class="value" href={spotifyHref} target="_blank" rel="noopener noreferrer">
-                  <span>{spotifyHref.replace(/^https:\/\//, '')}</span><Icon name="external" />
-                </a>
-              {:else}
-                <span class="value muted">Not on Spotify: a local file in your Spotify library</span>
-              {/if}
-            </div>
-          {:else}
-            <div class="source">
+          <div class="source">
               <span class="src on" style:--c={spotifyMeta.color} title="Spotify"><Icon name="spotify" /></span>
               <input
                 class="input"
@@ -261,7 +247,6 @@
                 </span>
               </p>
             {/if}
-          {/if}
 
           {#each links as { s, meta } (s)}
             <div class="source">
@@ -502,31 +487,6 @@
     height: 40px;
     border-radius: 10px;
     font-size: 18px;
-  }
-  .value {
-    display: flex;
-    flex: 1;
-    align-items: center;
-    gap: 8px;
-    min-width: 0;
-    height: 40px;
-    padding: 0 12px;
-    border-radius: 10px;
-    border: 1px dashed var(--border-2);
-    color: var(--text-2);
-    font-size: 13px;
-  }
-  .value span {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-  a.value:hover {
-    color: var(--text);
-    border-style: solid;
-  }
-  .value.muted {
-    color: var(--text-3);
   }
   .side {
     flex: none;
