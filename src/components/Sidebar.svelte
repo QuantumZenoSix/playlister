@@ -17,7 +17,8 @@
     promptNewFolder,
     promptNewPlaylist,
   } from '../lib/actions.js';
-  import { fmtCount, playlistHref } from '../lib/util.js';
+  import { fmtCount, fmtLeft, playlistHref } from '../lib/util.js';
+  import { copies } from '../lib/copies.svelte.js';
 
   const view = $derived(store.view);
 
@@ -397,9 +398,35 @@
     <span class="line" title="Local music folder: {store.info.musicDir}">
       <Icon name="folder" /><span class="path">{store.info.musicDir || '…'}</span>
     </span>
+    {#if copies.on}
+      {@render copyLine(copies.view)}
+    {/if}
     <span class="gear"><Icon name="settings" /></span>
   </button>
 </aside>
+
+{#snippet copyLine(v)}
+  <span
+    class={['line', 'copies', v.status]}
+    title="Your music folder is on a network share: Playlister keeps a copy of each file your tracks use on this computer, so they start instantly and play without the share. Click for details."
+  >
+    <Icon name={v.status === 'done' ? 'check' : v.status === 'full' ? 'alert' : 'download'} />
+    <span class="text">
+      {#if v.status === 'done'}
+        All {fmtCount(v.files)} local files on this computer
+      {:else if v.status === 'paused'}
+        Copying paused · {fmtCount(v.copied)}/{fmtCount(v.files)}
+      {:else if v.status === 'full'}
+        Not enough room to copy · {fmtCount(v.copied)}/{fmtCount(v.files)}
+      {:else if v.status === 'waiting'}
+        Copying waits while you play · {fmtCount(v.copied)}/{fmtCount(v.files)}
+      {:else}
+        Copying here · {fmtCount(v.copied)}/{fmtCount(v.files)}{v.eta ? ` · ${fmtLeft(v.eta)} left` : ''}
+      {/if}
+    </span>
+    {#if v.status !== 'done' && v.files}<i class="bar" style:width="{Math.round((v.bytes ? v.bytesCopied / v.bytes : v.copied / v.files) * 100)}%"></i>{/if}
+  </span>
+{/snippet}
 
 <style>
   .sidebar {
@@ -647,6 +674,32 @@
     align-items: center;
     gap: 8px;
     min-width: 0;
+  }
+  .copies {
+    position: relative;
+    padding-bottom: 4px;
+  }
+  .copies .text {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 11.5px;
+  }
+  .copies.done :global(svg) {
+    color: #7fe0a6;
+  }
+  .copies.full {
+    color: var(--warn);
+  }
+  .copies .bar {
+    position: absolute;
+    left: 22px;
+    bottom: 0;
+    height: 2px;
+    max-width: calc(100% - 22px);
+    border-radius: 1px;
+    background: var(--accent);
+    opacity: 0.7;
   }
   .path {
     overflow: hidden;

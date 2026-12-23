@@ -25,6 +25,7 @@ import {
 import { ExportError, metaKey, norm, readSpotifyExport } from './spotify.js';
 import { albumKey, sameSong, titlesAgree } from './match.js';
 import { appleCovers, bandcampCovers, spotifyCovers } from './coversearch.js';
+import { createLocalCopies, detectShare } from './localcopies.js';
 import { bestSpotifyMatch, checkCredentials, findOnSpotify, searchSpotify } from './spotifyapi.js';
 import { judgeVideos, pickVideo, searchYouTube, videoId, watchUrl, youtubeEmbeddable, youtubeLength } from './youtube.js';
 import { pickBandcamp, rankBandcamp, searchBandcamp } from './bandcamp.js';
@@ -252,6 +253,44 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, spotif
     const data = await db.load();
     if (!data) throw new HttpError(409, 'Set up your library first');
     return data;
+  }
+
+  // ── Local copies (a music folder on a network share) ──────────────────
+  // See localcopies.js: on a share, every linked file is copied to data/local-copies/ in the
+  // background and played from there. settings.localCopies: 'auto' (on for a network share,
+  // the default), 'always' or 'off'.
+  const copies = createLocalCopies({
+    dir: path.join(dataDir, 'local-copies'),
+    busy: () => files.scanning(),
+    onCopied: (key) =>
+      db
+        .load()
+        .then((d) => {
+          for (const r of d?.tracks.rows ?? []) if (r.local === key) publish(r.id, { local_copy: copies.has(key) });
+        })
+        .catch(() => {}),
+  });
+  let shareOf = null; // { dir, share }: is the music folder on a network share?
+  const copiesMode = (settings) => (['always', 'off'].includes(settings.localCopies) ? settings.localCopies : 'auto');
+  async function syncCopies() {
+    const data = await db.load();
+    if (!data) return;
+    const { musicDir, settings } = await config();
+    if (shareOf?.dir !== musicDir) shareOf = { dir: musicDir, share: await detectShare(musicDir) };
+    const mode = copiesMode(settings);
+    const on = mode === 'always' || (mode === 'auto' && shareOf.share.remote);
+    const wanted = new Map();
+    for (const r of data.tracks.rows) {
+      const file = r.local && files.resolveLocal(musicDir, r.local);
+      if (file) wanted.set(r.local, file);
+    }
+    await copies.sync(wanted, { on, share: shareOf.share });
+  }
+  let copiesTimer = 0;
+  /** Looks again at what should be copied (after links change), soon. */
+  function kickCopies(delay = 1500) {
+    clearTimeout(copiesTimer);
+    copiesTimer = setTimeout(() => syncCopies().catch(() => {}), delay);
   }
 
   /**
@@ -890,6 +929,7 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, spotif
 
   /** One track's length and cover right away (after its links or file change). */
   async function fillOne(id) {
+    kickCopies();
     const r = (await db.load())?.tracks.rows.find((x) => x.id === id);
     if (!r || (hasLength(r) && r.art)) return;
     lookingUp++;
@@ -933,6 +973,7 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, spotif
 
   /** Starts a fill soon (debounced; after edits that add tracks or links). */
   function kickFill(delay = 2500) {
+    kickCopies();
     clearTimeout(fillTimer);
     fillTimer = setTimeout(() => runFill().catch(() => {}), delay);
   }
@@ -1514,8 +1555,13 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, spotif
   return {
     config,
 
-    /** Index the music folder in the background so the first search/auto-link is quick. */
+    /**
+     * Starts the background work, once the app is actually being served (`vite` or `vite
+     * preview`; never for a build): indexing the music folder so the first search is quick,
+     * local copies (a network music folder), and the lengths still missing.
+     */
     async warm() {
+      kickCopies(3000);
       const { musicDir } = await config();
       if ((await fsp.stat(musicDir).catch(() => null))?.isDirectory()) {
         files.warmIndex(musicDir);
@@ -1597,6 +1643,8 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, spotif
           };
           for (const c of links) t[c] = r[c];
           t.local_status = r.local ? await files.localStatus(musicDir, r.local) : null;
+          t.local_copy = Boolean(r.local) && copies.has(r.local); // a copy on this computer (network folders)
+          if (t.local_copy && t.local_status !== 'ok') t.local_status = 'ok'; // (plays even while the share is away)
           t.cover = coverOf(r, t.local_status);
           t.coverChosen = Boolean(r.chosen_cover);
           t.youtube_status = r.youtube_status;
@@ -1871,6 +1919,8 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, spotif
         if (!st?.isDirectory()) throw new HttpError(400, `Folder not found: ${tildify(dir)}`);
         await writeSettings({ musicDir: portable(dir) });
         dirCheck = null;
+        shareOf = null; // (is the new one on a share?)
+        kickCopies(500);
         files.invalidateIndex();
         files.warmIndex(dir);
       }
@@ -2143,10 +2193,51 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, spotif
       return /^[0-9a-f]{20}$/.test(String(key)) ? covers.byKey(String(key)) : null;
     },
 
+    /** The file to play for a track: its copy on this computer if there is one. → { file, key, copy } | null */
     async localFile(id) {
       const { musicDir } = await config();
       const row = (await db.load())?.tracks.rows.find((t) => t.id === id);
-      return row?.local ? files.resolveLocal(musicDir, row.local) : null;
+      if (!row?.local) return null;
+      const copy = copies.playable(row.local);
+      return { file: copy ?? files.resolveLocal(musicDir, row.local), key: row.local, copy: Boolean(copy) };
+    },
+
+    /** Playing a file from the share: see localcopies.js streaming(). */
+    streamingFromShare: (key, stat, opts) => copies.streaming(key, stat, opts),
+    /** A copy was played: check it against the share now and then. */
+    verifyCopy: (key) => copies.verify(key).catch(() => {}),
+
+    /** Local copies, for the page: progress, the setting, room left. */
+    async localCopies() {
+      const { settings } = await config();
+      await copies.ready;
+      const st = await fsp.statfs(dataDir).catch(() => null);
+      return { ...copies.view(), mode: copiesMode(settings), free: st ? st.bavail * st.bsize : null, folder: portable(path.join(dataDir, 'local-copies')) };
+    },
+
+    /** { mode?: 'auto' | 'always' | 'off', paused?: boolean, remove?: true } → localCopies() */
+    async setLocalCopies(input) {
+      if (!isObject(input)) throw new HttpError(400, 'Expected a JSON object');
+      if (input.mode !== undefined) {
+        if (!['auto', 'always', 'off'].includes(input.mode)) throw new HttpError(400, 'mode is auto, always or off');
+        await writeSettings({ localCopies: input.mode });
+      }
+      if (input.paused !== undefined) copies.setPaused(Boolean(input.paused));
+      if (input.remove === true) await copies.removeAll();
+      await syncCopies();
+      return this.localCopies();
+    },
+
+    /** Copy these tracks' files first: { trackIds, priority } (3 playing, 2 coming up, 1 on screen). */
+    async prioritizeCopies(input) {
+      const ids = new Set((Array.isArray(input?.trackIds) ? input.trackIds : []).map(String));
+      const priority = Math.min(3, Math.max(1, Number(input?.priority) || 1));
+      const rows = (await db.load())?.tracks.rows ?? [];
+      // In the order given (the playing track first, then what's next…).
+      const order = [...ids];
+      const keys = rows.filter((r) => ids.has(r.id) && r.local).sort((a, b) => order.indexOf(a.id) - order.indexOf(b.id)).map((r) => r.local);
+      copies.prioritize(keys, priority);
+      return { ok: true };
     },
 
     async localMatches(id) {
@@ -2777,6 +2868,8 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, spotif
      */
     async dispose() {
       clearTimeout(fillTimer);
+      clearTimeout(copiesTimer);
+      await copies.stop();
       for (const work of [fill, quiet, job]) if (work?.status === 'running') work.cancel = true;
       await Promise.all([saveMemory(), saveReview()]);
     },

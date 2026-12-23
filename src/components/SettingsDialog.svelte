@@ -7,7 +7,8 @@
   import { ui, pickPath } from '../lib/ui.svelte.js';
   import { store } from '../lib/store.svelte.js';
   import { toast } from '../lib/toast.svelte.js';
-  import { fmtCount } from '../lib/util.js';
+  import { fmtCount, fmtLeft } from '../lib/util.js';
+  import { copies, gb } from '../lib/copies.svelte.js';
   import {
     connectSpotifyAccount,
     disconnectSpotifyAccount,
@@ -42,6 +43,7 @@
     }
     untrack(() => {
       musicDir = store.info.musicDir;
+      copies.refresh();
       sp = { clientId: '', clientSecret: '' };
       error = '';
       saving = false;
@@ -129,6 +131,7 @@
               so you can move it later.
             </p>
           {/if}
+          {#if copies.view}{@render copyInfo(copies.view)}{/if}
         </section>
 
         <section>
@@ -309,6 +312,63 @@
   {/if}
 </dialog>
 
+{#snippet copyInfo(v)}
+  <div class="copies">
+    {#if v.remote}
+      <p class="note">
+        <Icon name="wave" />It's on a <b>network share</b> ({v.fs}{v.source ? `, ${v.source}` : ''}), which is slow to read
+        from.
+        {#if v.mode !== 'off'}
+          So Playlister keeps a copy of every file your tracks use on this computer (in <code>{v.folder}/</code>) and plays
+          that: it starts instantly, seeks instantly, and plays even when the share isn't there. What you play and look at
+          is copied first.
+        {:else}
+          Copies on this computer are off, so tracks play from the share.
+        {/if}
+      </p>
+    {/if}
+    {#if v.mode !== 'off' && v.files && (v.remote || v.mode === 'always')}
+      <div class="progress"><i style:width="{Math.round((v.bytes ? v.bytesCopied / v.bytes : v.copied / v.files) * 100)}%"></i></div>
+      <p class={['note', { ok: v.status === 'done', warn: v.status === 'full' || v.error }]}>
+        {#if v.status === 'done'}
+          <Icon name="check" />All {fmtCount(v.files)} files are on this computer ({gb(v.bytes)}).
+        {:else}
+          {fmtCount(v.copied)} of {fmtCount(v.files)} files copied{v.sizesKnown ? ` (${gb(v.bytesCopied)} of ${gb(v.bytes)})` : ''}{v.status === 'copying' && v.speed
+            ? ` · ${gb(v.speed)}/s${v.eta ? ` · about ${fmtLeft(v.eta)} left` : ''}`
+            : ''}.
+          {#if v.status === 'waiting'}Copying waits while you play from the share.{/if}
+          {#if v.status === 'paused'}Paused.{/if}
+          {#if v.status === 'full'}<Icon name="alert" />Stopped: not enough room left on this computer{v.free != null ? ` (${gb(v.free)} free)` : ''}.{/if}
+          {#if v.error}<br />{v.error}{/if}
+        {/if}
+      </p>
+    {/if}
+    <div class="copy-tools">
+      <label class="mode">
+        Copies on this computer
+        <select class="input" value={v.mode} onchange={(e) => copies.set({ mode: e.currentTarget.value })}>
+          <option value="auto">For a network folder{v.remote ? ' (this one is)' : ' (this one isn’t)'}</option>
+          <option value="always">Always</option>
+          <option value="off">Off</option>
+        </select>
+      </label>
+      {#if v.mode !== 'off' && v.files && v.status !== 'done' && (v.remote || v.mode === 'always')}
+        <button type="button" class="btn ghost sm" onclick={() => copies.set({ paused: v.status !== 'paused' })}>
+          {v.status === 'paused' ? 'Resume' : 'Pause'}
+        </button>
+      {/if}
+      {#if v.copied}
+        <button
+          type="button"
+          class="btn ghost sm"
+          title="Deletes the copies (the files on the share stay); they're made again while copies are on"
+          onclick={() => copies.set({ remove: true })}>Remove copies ({gb(v.bytesCopied)})</button
+        >
+      {/if}
+    </div>
+  </div>
+{/snippet}
+
 <style>
   .settings {
     width: min(580px, calc(100vw - 24px));
@@ -395,6 +455,45 @@
   }
   .note.warn {
     color: var(--warn);
+  }
+  .copies {
+    display: grid;
+    gap: 8px;
+    margin-top: 10px;
+  }
+  .copies .note {
+    margin: 0;
+  }
+  .progress {
+    height: 4px;
+    overflow: hidden;
+    border-radius: 2px;
+    background: var(--hover-strong);
+  }
+  .progress i {
+    display: block;
+    height: 100%;
+    background: var(--accent);
+    transition: width 0.4s;
+  }
+  .copy-tools {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+  }
+  .mode {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    color: var(--text-2);
+    font-size: 12.5px;
+  }
+  .mode select {
+    width: auto;
+    height: 30px;
+    padding: 0 8px;
+    font-size: 12.5px;
   }
   .note.ok {
     color: #7fe0a6;

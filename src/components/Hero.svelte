@@ -1,4 +1,5 @@
 <script>
+  import { untrack } from 'svelte';
   import Icon from './Icon.svelte';
   import Cover from './Cover.svelte';
   import PlaylistCover from './PlaylistCover.svelte';
@@ -9,6 +10,7 @@
   import { fmtCount, fmtLong, fmtWait } from '../lib/util.js';
   import { openAddMenu, openLibraryMenu, openPlaylistMenu } from '../lib/actions.js';
   import { quiet } from '../lib/quiet.svelte.js';
+  import { copies } from '../lib/copies.svelte.js';
   import { spotifyNow } from '../lib/spotifynow.svelte.js';
 
   const view = $derived(store.view);
@@ -38,6 +40,14 @@
   // Tracks in this playlist with nothing to play get YouTube links (clear matches) in the background.
   $effect(() => {
     if (store.currentList) quiet.consider(store.currentList);
+  });
+  // Local files on a network share: copy the ones in the playlist you're looking at soon.
+  let copiesAsked = null;
+  $effect(() => {
+    const list = store.currentList;
+    if (!list || !copies.on || list.id === copiesAsked) return;
+    copiesAsked = list.id;
+    untrack(() => copies.prioritize(list.ids.map((id) => store.byId.get(id)), 1));
   });
   const q = $derived(quiet.progress?.playlistId === store.currentList?.id ? quiet.progress : null);
   let hidden = $state(null); // a finished run's note fades after a while

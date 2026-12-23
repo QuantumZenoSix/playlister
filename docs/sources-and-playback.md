@@ -102,6 +102,16 @@ platform).
 - **Network shares** work. Scanning a big folder over a share takes a while (about 40 s for 21k
   files over SMB); it runs in the background and is saved, so a restart within 10 minutes reuses
   it. Reading a file's tags over a share takes seconds, so lengths come from Spotify where possible.
+- **Copies on this computer, for a music folder on a network share.** Playlister notices when the
+  folder is on another machine (SMB/CIFS, NFS, sshfs, …), where reading is slow (a second before a
+  track starts, sometimes only a few hundred KB/s), and copies every file your tracks link to into
+  `data/local-copies/`, in the background: what's playing and coming up first, then the playlist on
+  screen, then the rest; newly linked files as soon as they're linked. Tracks then play from the
+  copy: they start and seek instantly, and play even when the share isn't there. While a track plays
+  from the share, copying waits, and that track is saved as it streams. A copy is checked against
+  the share now and then, and copied again if the file there changed. The sidebar shows the
+  progress; **Settings → Local music folder** shows the details and lets you pause, remove the copies,
+  or set copies to *Always* or *Off*.
 
 ## Giving tracks more sources
 

@@ -6,6 +6,9 @@
  *   GET    /api/tracks/:id/covers?search=1&q=  covers to choose from (its links, its album; or searched for)
  *   POST   /api/tracks/cover                 { changes: [{ id, url }] }: the cover you chose ('' = automatic)
  *   POST   /api/tracks/youtube-check         { id }: ask YouTube now whether its video may play here → { status }
+ *   GET    /api/local-copies                 copies of local files on this computer (network music folders): progress
+ *   POST   /api/local-copies                 { mode?: auto|always|off, paused?, remove? }
+ *   POST   /api/local-copies/prioritize      { trackIds, priority }: copy these first (playing, coming up, on screen)
  *   GET    /api/art/:key                     a local album folder's cover art (folder image or embedded; cached)
  *   GET    /api/go/spotify/(artist|album)/:id  redirects to the track's artist/album page on Spotify (or a search)
  *
@@ -78,6 +81,7 @@
 import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import { pipeline } from 'node:stream/promises';
+import { Transform } from 'node:stream';
 import { createLibrary } from './library.js';
 import { mediaType } from './files.js';
 import { HttpError } from './util.js';
@@ -119,6 +123,9 @@ export function createApi(options) {
     ['GET', 'tracks/:id/covers', ({ id, q }) => library.coverChoices(id, { search: q.get('search') === '1', q: q.get('q') ?? '' })],
     ['POST', 'tracks/cover', ({ json }) => json().then(library.setCover)],
     ['POST', 'tracks/youtube-check', ({ json }) => json().then(library.checkYouTube)],
+    ['GET', 'local-copies', () => library.localCopies()],
+    ['POST', 'local-copies', ({ json }) => json().then((b) => library.setLocalCopies(b))],
+    ['POST', 'local-copies/prioritize', ({ json }) => json().then(library.prioritizeCopies)],
     ['GET', 'inspect/local', ({ q }) => library.inspectLocal(q.getAll('path')).then((r) => r[0])],
     ['POST', 'inspect/local', ({ json }) => json().then((b) => library.inspectLocal(b.paths))],
     ['GET', 'inspect/link', ({ q }) => library.inspectLink(q.get('url'))],
@@ -224,7 +231,8 @@ export function createApi(options) {
   }
 
   async function streamLocal(req, res, id) {
-    const file = await library.localFile(id);
+    const local = await library.localFile(id);
+    const file = local?.file;
     if (!file) throw new HttpError(404, 'This track has no local file');
     const type = mediaType(file);
     if (!type) throw new HttpError(415, 'Unsupported media type');
@@ -255,8 +263,26 @@ export function createApi(options) {
     headers['Content-Length'] = Math.max(0, end - start + 1);
     res.writeHead(status, headers);
     if (req.method === 'HEAD' || size === 0) return res.end();
-    // Browsers abort range requests all the time while seeking — that's not an error.
-    await pipeline(fs.createReadStream(file, { start, end }), res).catch(() => {});
+    if (local.copy) {
+      // Browsers abort range requests all the time while seeking — that's not an error.
+      await pipeline(fs.createReadStream(file, { start, end }), res).catch(() => {});
+      library.verifyCopy(local.key);
+      return;
+    }
+    // From the network share (or a local folder): copying waits while it plays, and a whole-file
+    // read is saved as it goes by (localcopies.js).
+    const saving = library.streamingFromShare(local.key, stat, { whole: start === 0 && end === size - 1 });
+    const tap = new Transform({
+      transform(chunk, _enc, done) {
+        saving.write(chunk);
+        done(null, chunk);
+      },
+    });
+    let ok = false;
+    await pipeline(fs.createReadStream(file, { start, end }), tap, res)
+      .then(() => (ok = true))
+      .catch(() => {});
+    saving.end(ok);
   }
 
   async function middleware(req, res, next) {

@@ -63,6 +63,7 @@ server/             Node side (runs inside Vite)
   coversearch.js    album covers from Apple Music, Spotify and Bandcamp ("Choose cover…")
   match.js          shared matching: words in order, similar names, same length, same song, albums
   limits.js         rate limits: who asked us to wait, shared pacing, waits that outlast a restart
+  localcopies.js    copies of local files on this computer when the music folder is a network share
   files.js          the local music folder: browsing, index, tags, matching, dropped files
   art.js            local covers (folder image or embedded), cached per album folder
   util.js           small helpers (HttpError, atomic writes, paths)
@@ -78,6 +79,7 @@ src/                the page (Svelte 5)
     jobs.svelte.js      the auto-link job (progress chip, review)
     spotifycheck.js     on-screen Spotify playability checks
     spotifynow.svelte.js  what you're playing on Spotify
+    copies.svelte.js    progress of the local copies, and what to copy first
     fuzzy.js            fuzzy track search
     covers.js           cover sizes and playlist mosaics
     sources.js          source names, colors, link parsing
@@ -116,6 +118,10 @@ src/                the page (Svelte 5)
 - **Auto-link jobs** (one at a time) search Spotify or YouTube for many tracks and keep the matches
   for review (`.cache/autolink-review.json`). Every search result is remembered for 30 days
   (`.cache/autolink-memory.json`, merged on save so a restarting server never loses results).
+- **Local copies** (`localcopies.js`), for a music folder on a network share: one copier per data
+  folder (a lock file), small reads one file at a time (a slow share holds one of Node's 4 file
+  threads per read), paused while a track streams from the share, and stopped by `dispose()` when
+  the dev server reloads.
 - **Rate limits** (`limits.js`): every call to an outside service goes through `whenReady(key)`
   (wait, or fail fast, while the service asked us to wait), `noteLimit(key, ms)` on a "429", and
   `pace(key, gap)` to space requests out. Background work pauses on a limit and carries on with the

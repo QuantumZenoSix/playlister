@@ -4,6 +4,7 @@ import { api } from './api.js';
 import { bandcampTrack, sourceMeta, spotifyBlocked, spotifyReason, spotifyTrackId, youtubeBlocked, youtubeId } from './sources.js';
 import { spotifyStatusNow } from './spotifycheck.js';
 import { AudioEngine, SpotifyEngine, YouTubeEngine } from './engines.js';
+import { copies } from './copies.svelte.js';
 
 /** Sources the player can use, in order of preference (the order of the Sources column). */
 export const PLAY_ORDER = ['spotify', 'youtube', 'bandcamp', 'local'];
@@ -382,6 +383,9 @@ class Player {
     this.paused = false;
     this.#explicit = explicit;
     this.#tried = [...tried, source];
+    // A music folder on a network share: get this track's file, and the next few, onto this computer first.
+    copies.prioritize([track], 3);
+    copies.prioritize([...this.upNext.slice(0, 2).map((q) => store.byId.get(q.id)), ...this.upcoming.slice(0, 3).map((u) => u.t)], 2);
     if ('mediaSession' in navigator && 'MediaMetadata' in window) {
       navigator.mediaSession.metadata = new MediaMetadata({ title: track.title, artist: track.artist, album: track.album });
     }

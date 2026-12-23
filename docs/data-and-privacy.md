@@ -24,6 +24,7 @@ Everything lives in `data/` (or wherever `DATA_DIR` points).
 | `removed.csv` | Tracks you took out of playlists and playlists you deleted (a newer Spotify import asks before bringing them back) |
 | `settings.json` | Local music folder, how the library was set up, the Spotify API key and account sign-in (if added) |
 | `backups/` | Automatic backups (zip), made before any import, restore or start over |
+| `local-copies/` | Copies of the files your tracks use, when the music folder is on a network share (see [Sources and playback](sources-and-playback.md#local-files)); not in backups, they're made again |
 | `.cache/music-index.json` | The list of audio files in your local music folder (rebuilt in the background) |
 | `.cache/autolink-review.json` | Auto-link matches waiting for review |
 | `.cache/autolink-memory.json` | Remembered search results (30 days) |

@@ -2,6 +2,7 @@
   import Icon from './Icon.svelte';
   import { sourceMeta, sourceHref, spotifyBlocked, spotifyReason, youtubeBlocked, youtubeReason } from '../lib/sources.js';
   import { player, canPlayFrom } from '../lib/player.svelte.js';
+  import { copies } from '../lib/copies.svelte.js';
   import { chooseLocalFile, editTrack, findOnBandcamp, findOnSpotify, findOnYouTube, openSourceMenu, openSpotifyFix, openYouTubeFix } from '../lib/actions.js';
 
   let { source, track } = $props();
@@ -45,7 +46,9 @@
     </button>
   {:else}
     <button class={['src on', state]} style:--c={meta.color}
-    oncontextmenu={(e) => openSourceMenu(e, track, source)} title="{verb} the local file — {value}" onclick={() => player.toggle(track, 'local')}>
+    oncontextmenu={(e) => openSourceMenu(e, track, source)}
+    title="{verb} the local file — {value}{track.local_copy ? ' (from its copy on this computer)' : copies.on ? ' (from the network share: it’s being copied here)' : ''}"
+    onclick={() => player.toggle(track, 'local')}>
       <Icon name={meta.icon} />
     </button>
   {/if}

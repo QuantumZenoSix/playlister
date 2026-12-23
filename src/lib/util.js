@@ -45,6 +45,13 @@ export const playlistHref = (name) => `#/p/${encodeURIComponent(name)}`;
 
 export const fmtCount = (n) => n.toLocaleString();
 
+/** Time left, short: "40 s", "12 min", "1 h 20 min". */
+export function fmtLeft(s) {
+  if (s < 90) return `${Math.max(1, Math.round(s))} s`;
+  const m = Math.round(s / 60);
+  return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60} min` : ''}`;
+}
+
 /** A wait in seconds: "40 s", "12 min", or "about 23 h (until Wed 9:41 PM)". */
 export function fmtWait(s) {
   if (s < 90) return `${Math.max(1, Math.ceil(s))} s`;

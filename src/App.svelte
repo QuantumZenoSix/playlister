@@ -27,6 +27,7 @@
   import { store } from './lib/store.svelte.js';
   import { player } from './lib/player.svelte.js';
   import { jobs } from './lib/jobs.svelte.js';
+  import { copies } from './lib/copies.svelte.js';
   import { selection } from './lib/selection.svelte.js';
   import { isExternalDrag } from './lib/dnd.svelte.js';
   import { runUndo } from './lib/undo.js';
@@ -40,6 +41,7 @@
   onMount(() => {
     store.refresh();
     jobs.poll(); // pick up a YouTube lookup that's still running
+    copies.refresh(); // a network music folder: copies of its files on this computer
     finishSpotifySignIn(); // back from Spotify's sign-in page?
   });
 
