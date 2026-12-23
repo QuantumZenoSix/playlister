@@ -3,6 +3,7 @@
   import Cover from './Cover.svelte';
   import TrackArt from './TrackArt.svelte';
   import { player } from '../lib/player.svelte.js';
+  import { ui } from '../lib/ui.svelte.js';
   import { sourceMeta } from '../lib/sources.js';
   import { fmtTime } from '../lib/util.js';
 
@@ -75,6 +76,16 @@
 
     <div class="right">
       <button
+        class={['icon-btn sm queue-btn', { on: ui.queueOpen }]}
+        title="Queue"
+        aria-label="Queue"
+        aria-pressed={ui.queueOpen}
+        onclick={() => (ui.queueOpen = !ui.queueOpen)}
+      >
+        <Icon name="queue" />
+        {#if player.upNext.length}<span class="badge">{player.upNext.length}</span>{/if}
+      </button>
+      <button
         class="icon-btn sm"
         title={player.volumeControl ? (vol ? 'Mute' : 'Unmute') : 'Spotify’s player has no volume control here'}
         aria-label={vol ? 'Mute' : 'Unmute'}
@@ -104,6 +115,27 @@
 </footer>
 
 <style>
+  .queue-btn {
+    position: relative;
+  }
+  .queue-btn.on {
+    color: var(--accent-2);
+  }
+  .badge {
+    position: absolute;
+    top: -2px;
+    right: -4px;
+    min-width: 16px;
+    height: 16px;
+    padding: 0 4px;
+    border-radius: 8px;
+    background: var(--accent);
+    color: #fff;
+    font-size: 10px;
+    font-weight: 700;
+    line-height: 16px;
+    text-align: center;
+  }
   .player {
     position: fixed;
     inset: auto 0 0 0;

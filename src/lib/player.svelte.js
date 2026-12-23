@@ -41,7 +41,9 @@ function savedVolume() {
 /**
  * Plays tracks from Spotify, YouTube, Bandcamp or a local file. A new track plays from the first
  * source it has in PLAY_ORDER (unless one is asked for); resuming keeps the source it was using.
- * The queue is whatever list you started playing from.
+ *
+ * What plays next works like Spotify: tracks you queued ("Next in queue") play first, then the
+ * list you started playing from carries on ("Next from …"). Previous goes back through what played.
  */
 class Player {
   currentId = $state(null);
@@ -53,7 +55,13 @@ class Player {
   volume = $state(savedVolume());
   muted = $state(false);
   dockHidden = $state(false); // the YouTube/Spotify player window, tucked away
-  queue = $state.raw([]);
+  /** The list playing started from: ids in its order (repeats allowed), the current position, its name. */
+  context = $state.raw({ ids: [], index: -1, label: '', playlistId: null });
+  /** Tracks queued by hand, played before the context carries on: [{ key, id }]. */
+  upNext = $state.raw([]);
+  from = $state('context'); // where the current track came from: 'context' | 'queue'
+  #history = []; // [{ id, from, context, index }]: what played before, for Previous
+  #qkey = 0;
   #snapshot = $state.raw(null); // keeps the now-playing info if the track is deleted
   #engine = null;
   #engines = {};
@@ -63,7 +71,24 @@ class Player {
   #explicit = false;
 
   current = $derived(store.byId.get(this.currentId) ?? this.#snapshot);
-  hasNext = $derived(this.currentId !== null && this.queue.indexOf(this.currentId) < this.queue.length - 1);
+  /** The context's next playable tracks (up to 50): [{ index, t }]. */
+  upcoming = $derived.by(() => {
+    const { ids, index } = this.context;
+    const out = [];
+    for (let i = index + 1; i < ids.length && out.length < 50; i++) {
+      const t = store.byId.get(ids[i]);
+      if (t && isPlayable(t)) out.push({ index: i, t });
+    }
+    return out;
+  });
+  /** How many playable tracks are left in the context after the current one. */
+  upcomingCount = $derived.by(() => {
+    const { ids, index } = this.context;
+    let n = 0;
+    for (let i = index + 1; i < ids.length; i++) if (isPlayable(store.byId.get(ids[i]))) n++;
+    return n;
+  });
+  hasNext = $derived(this.currentId !== null && (this.upNext.length > 0 || this.upcoming.length > 0));
   /** Spotify's embed has no volume control. */
   volumeControl = $derived(this.source !== 'spotify');
 
@@ -116,17 +141,76 @@ class Player {
     return (this.#engines[kind] = engine);
   }
 
-  /** Starts `track` (from `source`, or its first playable one); `list` becomes the queue. */
-  play(track, list = store.visible.map((r) => r.t), { source = null } = {}) {
+  /**
+   * Starts `track` (from `source`, or its first playable one); `list` becomes what plays after it
+   * (`index` is its position there, for lists with repeats). Queued tracks stay queued.
+   */
+  play(track, list = store.visible.map((r) => r.t), { source = null, index = null, label = store.viewTitle, playlistId = store.currentList?.id ?? null } = {}) {
     const sources = playableSources(track);
     const src = source && sources.includes(source) ? source : sources[0];
     if (!src) {
       toast(`Nothing to play for “${track?.title || 'this track'}”: add a local file or a link`, 'error');
       return;
     }
-    const ids = list.filter(isPlayable).map((t) => t.id);
-    this.queue = ids.includes(track.id) ? ids : [track.id];
+    let ids = list.map((t) => t.id);
+    let at = index ?? ids.indexOf(track.id);
+    if (ids[at] !== track.id) [ids, at] = [[track.id], 0];
+    this.#remember();
+    this.context = { ids, index: at, label, playlistId };
+    this.from = 'context';
     this.#start(track, src, { explicit: Boolean(source), tried: [] });
+  }
+
+  // ── The queue ──────────────────────────────────────────────────────────
+  /** Queues playable tracks (at the end, or `next` to play right after this one). → how many. */
+  addToQueue(tracks, { next = false } = {}) {
+    const items = tracks.filter(isPlayable).map((t) => ({ key: ++this.#qkey, id: t.id }));
+    if (!items.length) return 0;
+    this.upNext = next ? [...items, ...this.upNext] : [...this.upNext, ...items];
+    if (!this.currentId) this.next(); // nothing playing: start with the queue
+    return items.length;
+  }
+
+  removeFromQueue(key) {
+    this.upNext = this.upNext.filter((q) => q.key !== key);
+  }
+
+  clearQueue() {
+    this.upNext = [];
+  }
+
+  /** Moves a queued track to position `to` (in the queue as it is before the move). */
+  moveInQueue(key, to) {
+    const from = this.upNext.findIndex((q) => q.key === key);
+    if (from < 0) return;
+    const list = [...this.upNext];
+    const [item] = list.splice(from, 1);
+    list.splice(to > from ? to - 1 : to, 0, item);
+    this.upNext = list;
+  }
+
+  /** Plays a queued track now, skipping the ones queued before it. */
+  playQueued(key) {
+    const i = this.upNext.findIndex((q) => q.key === key);
+    if (i < 0) return;
+    this.upNext = this.upNext.slice(i);
+    this.next();
+  }
+
+  /** Jumps to a later track of the context (the queue stays). */
+  playContextAt(index) {
+    const t = store.byId.get(this.context.ids[index]);
+    if (!t || !isPlayable(t)) return;
+    this.#remember();
+    this.context = { ...this.context, index };
+    this.from = 'context';
+    this.#start(t, playableSources(t)[0], { explicit: false, tried: [] });
+  }
+
+  #remember() {
+    if (!this.currentId) return;
+    this.#history.push({ id: this.currentId, from: this.from, context: this.context, index: this.context.index });
+    if (this.#history.length > 200) this.#history.shift();
   }
 
   /**
@@ -142,13 +226,48 @@ class Player {
     else this.#engine.pause();
   }
 
+  /** The next track: the first queued one, else the context's next playable one. */
   next() {
-    this.#step(1);
+    while (this.upNext.length) {
+      const [first, ...rest] = this.upNext;
+      this.upNext = rest;
+      const t = store.byId.get(first.id);
+      if (!t || !isPlayable(t)) continue; // deleted or unlinked since: skip it
+      this.#remember();
+      this.from = 'queue';
+      return this.#start(t, playableSources(t)[0], { explicit: false, tried: [] });
+    }
+    const next = this.upcoming[0];
+    if (!next) return;
+    this.playContextAt(next.index);
   }
 
+  /** Restarts the track if it's a few seconds in; otherwise goes back to what played before it. */
   prev() {
-    if (this.time > 3) this.seek(0);
-    else this.#step(-1);
+    if (this.time > 3) return this.seek(0);
+    while (this.#history.length) {
+      const h = this.#history.pop();
+      const t = store.byId.get(h.id);
+      if (!t || !isPlayable(t)) continue;
+      // Next comes back to the track you went back from: a queued one is queued again, and the
+      // list steps back so its track is next.
+      if (this.from === 'queue' && this.currentId) this.upNext = [{ key: ++this.#qkey, id: this.currentId }, ...this.upNext];
+      else if (this.from === 'context') this.context = { ...this.context, index: this.context.index - 1 };
+      if (h.from === 'context') this.context = { ...h.context, index: h.index };
+      this.from = h.from;
+      return this.#start(t, playableSources(t)[0], { explicit: false, tried: [] });
+    }
+    // Nothing played before this: the context's previous track, if there is one.
+    const { ids, index } = this.context;
+    for (let i = index - 1; i >= 0; i--) {
+      const t = store.byId.get(ids[i]);
+      if (t && isPlayable(t)) {
+        this.context = { ...this.context, index: i };
+        this.from = 'context';
+        return this.#start(t, playableSources(t)[0], { explicit: false, tried: [] });
+      }
+    }
+    this.seek(0);
   }
 
   seek(sec) {
@@ -180,7 +299,9 @@ class Player {
     this.currentId = null;
     this.source = null;
     this.#snapshot = null;
-    this.queue = [];
+    this.context = { ids: [], index: -1, label: '', playlistId: null };
+    this.upNext = [];
+    this.#history = [];
     this.time = 0;
     this.duration = 0;
     this.paused = true;
@@ -243,12 +364,6 @@ class Player {
     else this.paused = true;
   }
 
-  #step(dir) {
-    const id = this.queue[this.queue.indexOf(this.currentId) + dir];
-    const track = id && store.byId.get(id);
-    if (track && isPlayable(track)) this.#start(track, playableSources(track)[0], { explicit: false, tried: [] });
-    else if (dir < 0) this.seek(0);
-  }
 }
 
 export const player = new Player();

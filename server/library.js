@@ -50,6 +50,38 @@ const nameOf = (v) => String(v ?? '').replace(/\s+/g, ' ').trim();
 const linkColumns = (columns) =>
   columns.filter((c) => c === 'youtube' || c === 'bandcamp' || (!CORE.has(c) && (LINK_SOURCES.has(c) || /_(url|link)$/.test(c))));
 
+/**
+ * Links the user removed (or replaced) are remembered in the track's `unlinked` column as
+ * "source:key" words, so auto-link never suggests them again.
+ */
+function linkKey(source, value) {
+  const v = String(value ?? '').trim();
+  if (!v) return '';
+  const key = source === 'youtube' ? videoId(v) : source === 'spotify' ? spotifyTrackId(v) : source === 'bandcamp' ? bandcampUrl(v) : v;
+  return key ? `${source}:${encodeURIComponent(key)}` : '';
+}
+const unlinkedOf = (row) => new Set(String(row?.unlinked ?? '').split(' ').filter(Boolean));
+const isUnlinked = (row, source, value) => unlinkedOf(row).has(linkKey(source, value));
+/** The user has removed a `source` link from this track before. */
+const removedBefore = (row, source) => [...unlinkedOf(row)].some((k) => k.startsWith(`${source}:`));
+/** Records a link change made by the user: the old link is remembered, a re-added one forgiven. */
+function noteLinkChange(row, source, before, after) {
+  const set = unlinkedOf(row);
+  const oldKey = linkKey(source, before);
+  const newKey = linkKey(source, after);
+  if (oldKey && oldKey !== newKey) set.add(oldKey);
+  if (newKey) set.delete(newKey);
+  row.unlinked = [...set].join(' ');
+}
+/** A verdict without the candidates the user removed before (a clear match that's gone is no longer clear). */
+function withoutUnlinked(verdict, row, source) {
+  if (!verdict?.candidates?.length || !row?.unlinked) return verdict;
+  const candidates = verdict.candidates.filter((c) => !isUnlinked(row, source, c.id));
+  if (!candidates.length) return { kind: 'none', candidates: [] };
+  const kind = verdict.kind === 'clear' && candidates[0].id !== verdict.candidates[0].id ? 'close' : verdict.kind;
+  return { ...verdict, kind, candidates };
+}
+
 function newId(taken, bytes = 6) {
   let id;
   do id = crypto.randomBytes(bytes).toString('hex');
@@ -153,10 +185,34 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, spotif
     return data;
   }
 
+  /**
+   * Whether the music folder is there. On a network share even this can wait seconds behind a
+   * folder scan, so the answer is remembered and refreshed in the background (at most once a minute).
+   */
+  let dirCheck = null; // { dir, found, at, pending }
+  async function musicDirFound(dir) {
+    const known = dirCheck?.dir === dir;
+    if (known && Date.now() - dirCheck.at < 60_000) return dirCheck.found;
+    const check = fsp.stat(dir).then(
+      (st) => st.isDirectory(),
+      () => false,
+    );
+    if (!known) {
+      dirCheck = { dir, found: await check, at: Date.now() };
+      return dirCheck.found;
+    }
+    if (!dirCheck.pending) {
+      dirCheck.pending = true;
+      check.then((found) => {
+        if (dirCheck?.dir === dir) dirCheck = { dir, found, at: Date.now() };
+      });
+    }
+    return dirCheck.found;
+  }
+
   async function musicDirOrThrow() {
     const { musicDir } = await config();
-    const st = await fsp.stat(musicDir).catch(() => null);
-    if (!st?.isDirectory()) throw new HttpError(400, 'Choose your local music folder in Settings first');
+    if (!(await musicDirFound(musicDir))) throw new HttpError(400, 'Choose your local music folder in Settings first');
     return musicDir;
   }
 
@@ -767,7 +823,7 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, spotif
       status: quiet.status,
       error: quiet.error,
     };
-  const snapshot = (t) => ({ id: t.id, title: t.title, artist: t.artist, album: t.album, duration: t.duration, spotify: t.spotify });
+  const snapshot = (t) => ({ id: t.id, title: t.title, artist: t.artist, album: t.album, duration: t.duration, spotify: t.spotify, unlinked: t.unlinked });
 
   async function runQuiet(q) {
     let failures = 0;
@@ -836,7 +892,8 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, spotif
   async function quietLink(q, t, video) {
     const patch = await db.mutate(['tracks'], (d) => {
       const row = d.tracks.rows.find((r) => r.id === t.id);
-      if (!row || row.youtube) return null;
+      // Not if it got a link meanwhile, or the user has removed a YouTube link from it before.
+      if (!row || row.youtube || removedBefore(row, 'youtube') || isUnlinked(row, 'youtube', video.id)) return null;
       const p = { youtube: (row.youtube = watchUrl(video.id)) };
       if (video.seconds > 0 && !hasLength(row)) p.duration = row.duration = String(video.seconds);
       return p;
@@ -887,6 +944,7 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, spotif
             verdict = await searcher.find(t, creds, statuses);
             if (verdict.kind !== 'skip') remember(j.source, t, verdict);
           }
+          verdict = withoutUnlinked(verdict, t, j.source);
           if (verdict.kind === 'skip') j.fine = (j.fine ?? 0) + 1;
           else if (verdict.kind === 'none') j.none++;
           else {
@@ -940,11 +998,11 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, spotif
       const at = cursor(); // before loading: changes after this are sent again (harmless)
       const { musicDir, settings } = await config();
       const data = await db.load();
-      const musicStat = await fsp.stat(musicDir).catch(() => null);
+      const found = await musicDirFound(musicDir);
       const info = {
         initialized: Boolean(data),
         musicDir: tildify(musicDir),
-        musicDirFound: Boolean(musicStat?.isDirectory()),
+        musicDirFound: found,
         dataDir: portable(dataDir),
         dataPath: tildify(dataDir),
         cursor: at,
@@ -1215,6 +1273,7 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, spotif
         const st = await fsp.stat(dir).catch(() => null);
         if (!st?.isDirectory()) throw new HttpError(400, `Folder not found: ${tildify(dir)}`);
         await writeSettings({ musicDir: portable(dir) });
+        dirCheck = null;
         files.invalidateIndex();
         files.warmIndex(dir);
       }
@@ -1288,6 +1347,7 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, spotif
         }
         addColumns(d.tracks, Object.keys(sources));
         const before = { spotify: row.spotify, bandcamp: row.bandcamp };
+        for (const [k, v] of Object.entries(sources)) if (v !== row[k]) noteLinkChange(row, k, row[k], v);
         Object.assign(row, details, sources);
         if (row.spotify !== before.spotify) {
           row.spotify_status = ''; // a new link hasn't been checked yet
@@ -1295,6 +1355,39 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, spotif
         } else if (row.bandcamp !== before.bandcamp && !spotifyTrackId(row.spotify)) row.art = '';
         return { ok: true };
       }).finally(() => fillOne(id).catch(() => {}));
+    },
+
+    /**
+     * Sets or removes links on many tracks: { changes: [{ id, source, value }] } ('' removes).
+     * Removed and replaced links are remembered (never suggested again). An imported Spotify
+     * track's own link can't be changed. → { changed, before: changes that undo it }
+     */
+    async setLinks(input) {
+      const changes = Array.isArray(input?.changes) ? input.changes : null;
+      if (!changes?.length) throw new HttpError(400, 'No changes given');
+      const { musicDir } = await config();
+      const result = await db.mutate(['tracks'], (d) => {
+        const byId = new Map(d.tracks.rows.map((r) => [r.id, r]));
+        const before = [];
+        let changed = 0;
+        for (const c of changes) {
+          const row = byId.get(String(c?.id));
+          const source = String(c?.source ?? '');
+          if (!row || !(source === 'local' || source === 'spotify' || source === 'youtube' || source === 'bandcamp' || linkColumns(d.tracks.columns).includes(source))) continue;
+          const value = cleanSources({ [source]: c.value ?? '' }, d.tracks.columns, musicDir)[source] ?? '';
+          if (value === (row[source] ?? '')) continue;
+          if (source === 'spotify' && spotifyLinkLocked(row)) continue;
+          before.push({ id: row.id, source, value: row[source] ?? '' });
+          noteLinkChange(row, source, row[source], value);
+          row[source] = value;
+          if (source === 'spotify') [row.spotify_status, row.art] = ['', ''];
+          else if (source === 'bandcamp' && !spotifyTrackId(row.spotify)) row.art = '';
+          changed++;
+        }
+        return { changed, before };
+      });
+      if (result.changed) kickFill();
+      return result;
     },
 
     /**
@@ -1588,6 +1681,11 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, spotif
       }
       const result = await files.autoLink(musicDir, rows);
       const byId = new Map(rows.map((r) => [r.id, r]));
+      // Never suggest a file the user unlinked from that track.
+      result.links = result.links.filter((l) => !isUnlinked(byId.get(l.id), 'local', l.local));
+      result.unsure = result.unsure
+        .map((u) => ({ ...u, candidates: u.candidates.filter((c) => !isUnlinked(byId.get(u.id), 'local', c.local)) }))
+        .filter((u) => u.candidates.length);
       const withTrack = (l) => {
         const r = byId.get(l.id);
         return { ...l, title: r.title, artist: r.artist, album: r.album };
@@ -1634,7 +1732,7 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, spotif
       const needs = (t) => (source === 'spotify' ? !t.spotify || t.spotify_status !== 'ok' : !t[source]);
       const todo = data.tracks.rows
         .filter((t) => (!want || want.has(t.id)) && needs(t) && t.title)
-        .map((t) => ({ id: t.id, title: t.title, artist: t.artist, album: t.album, duration: t.duration, spotify: t.spotify, spotify_status: t.spotify_status }));
+        .map((t) => ({ id: t.id, title: t.title, artist: t.artist, album: t.album, duration: t.duration, spotify: t.spotify, spotify_status: t.spotify_status, unlinked: t.unlinked }));
       if (source === 'spotify') await checkCredentials(creds); // fail now, not one track at a time
       job = {
         id: crypto.randomUUID(),
@@ -1723,7 +1821,7 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, spotif
         (Array.isArray(ids) ? ids.map(String) : [])
           .filter((id) => inList.has(id))
           .map((id) => byId.get(id))
-          .filter((t) => t && !t.youtube && t.title);
+          .filter((t) => t && !t.youtube && t.title && !removedBefore(t, 'youtube'));
       // Searched before? Skip it, unless that search found a clear match (then just link it).
       const fresh = (t) => {
         const m = recall('youtube', t);

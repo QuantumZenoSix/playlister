@@ -12,6 +12,7 @@ export const ui = $state({
   prompt: null, // { title, message, value, placeholder, confirm, danger, resolve }
   menu: null, // { anchor: HTMLElement | { x, y }, items, search? }
   sidebarOpen: false,
+  queueOpen: false, // the queue panel
 });
 
 /** Opens the prompt dialog. Resolves to the entered text (if `value` is given), `true`, or `null` if cancelled. */

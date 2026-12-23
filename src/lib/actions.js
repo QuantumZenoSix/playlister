@@ -1,5 +1,5 @@
 import { store } from './store.svelte.js';
-import { player, isPlayable, playableSources } from './player.svelte.js';
+import { player, canPlayFrom, isPlayable, playableSources } from './player.svelte.js';
 import { jobs } from './jobs.svelte.js';
 import { selection } from './selection.svelte.js';
 import { ui, ask, openMenu, pickPath, searchLinks, searchOnYouTube } from './ui.svelte.js';
@@ -67,15 +67,7 @@ export async function chooseLocalFile(track) {
   }
 }
 
-export async function unlinkLocalFile(track) {
-  try {
-    await store.updateTrack(track.id, { local: '' });
-    if (player.currentId === track.id) player.close();
-    toast('Local file unlinked');
-  } catch (err) {
-    report(err);
-  }
-}
+export const unlinkLocalFile = (track) => removeLinks([track], 'local');
 
 /** When a file/link is already in the library, offer that track instead of a duplicate. */
 async function offerExisting(existing, playlistId) {
@@ -542,10 +534,84 @@ function linkItems(target) {
 
 export const openAutoLink = (trackIds, title) => (ui.autoLink = { trackIds, title });
 
-function playTracks(tracks) {
+function playTracks(tracks, context = {}) {
   const first = tracks.find(isPlayable);
-  if (first) player.play(first, tracks);
+  if (first) player.play(first, tracks, { index: tracks.indexOf(first), ...context });
   else toast('None of these have anything to play: add local files or links', 'error');
+}
+
+/** Adds tracks to "Next in queue" (at the end, or `next` to play right after the current one). */
+export function queueTracks(tracks, { next = false } = {}) {
+  const wasPlaying = Boolean(player.currentId);
+  const n = player.addToQueue(tracks, { next });
+  if (!n) return toast('Nothing to queue: none of these have anything to play', 'error');
+  if (!wasPlaying) return toast(n > 1 ? `Playing the queue (${plural(n, 'track')})` : `Playing ${named(tracks.find(isPlayable))}`);
+  const what = n === 1 ? named(tracks.find(isPlayable)) : plural(n, 'track');
+  toast(next ? `${what} ${n === 1 ? 'plays' : 'play'} next` : `Added ${what} to the queue`, 'info', {
+    action: { label: 'Show queue', run: () => (ui.queueOpen = true) },
+  });
+}
+
+// ── Removing links ───────────────────────────────────────────────────────
+
+/** Sources a track has that can be removed (an imported Spotify track keeps its own link). */
+export const removableSources = (t) =>
+  [...store.linkSources, 'spotify', 'local'].filter((s) => t[s] && !(s === 'spotify' && t.spotifyLocked));
+
+/**
+ * Removes the `source` link from tracks (undoable). Removed links are remembered, so auto-link
+ * never suggests them again, and quiet YouTube linking leaves a track alone once its YouTube link
+ * has been removed.
+ */
+export async function removeLinks(tracks, source) {
+  const targets = tracks.filter((t) => removableSources(t).includes(source));
+  if (!targets.length) return;
+  const label = source === 'local' ? 'local file' : `${sourceMeta(source).label} link`;
+  try {
+    const { before } = await store.setLinks(targets.map((t) => ({ id: t.id, source, value: '' })));
+    if (targets.some((t) => t.id === player.currentId) && player.source === source) {
+      if (player.hasNext) player.next();
+      else player.close();
+    }
+    const what = targets.length === 1 ? named(targets[0]) : plural(targets.length, 'track');
+    undoable(`Removed the ${label} from ${what}; it won’t be suggested again`, () => store.setLinks(before), { duration: 10_000 });
+  } catch (err) {
+    report(err);
+  }
+}
+
+/** Right-click on a source icon: play from it, open it, find/change it, or remove it. */
+export function openSourceMenu(e, track, source) {
+  const meta = sourceMeta(source);
+  const href = source === 'local' ? null : sourceHref(source, track[source]);
+  const items = [];
+  if (canPlayFrom(track, source)) items.push({ label: `Play from ${meta.label}`, icon: 'play', run: () => player.play(track, undefined, { source }) });
+  if (href) items.push({ label: `Open on ${meta.label}`, icon: 'external', run: () => window.open(href, '_blank', 'noopener') });
+  if (source === 'youtube') items.push({ label: track.youtube ? 'Change YouTube link…' : 'Find on YouTube…', icon: 'search', run: () => findOnYouTube(track) });
+  else if (source === 'bandcamp') items.push({ label: track.bandcamp ? 'Change Bandcamp link…' : 'Find on Bandcamp…', icon: 'search', run: () => findOnBandcamp(track) });
+  else if (source === 'local') items.push({ label: track.local ? 'Change local file…' : 'Choose local file…', icon: 'folder', run: () => chooseLocalFile(track) });
+  else if (source === 'spotify' && !track.spotifyLocked) {
+    items.push({ label: spotifyBlocked(track) ? 'Find a playable version…' : track.spotify ? 'Find another version…' : 'Find on Spotify…', icon: 'sparkles', run: () => findSpotifyVersion(track) });
+  }
+  if (source !== 'local' && !(source === 'spotify' && track.spotifyLocked)) items.push({ label: 'Paste a link…', icon: 'edit', run: () => editTrack(track) });
+  if (removableSources(track).includes(source)) {
+    items.push('-', { label: source === 'local' ? 'Unlink local file' : `Remove ${meta.label} link`, icon: 'unlink', danger: true, run: () => removeLinks([track], source) });
+  }
+  if (items.length) show(e, items);
+}
+
+/** "Remove link ▸" for one or more tracks: each source they have, with how many have it. */
+function removeLinkItems(tracks) {
+  const items = [...store.linkSources, 'spotify', 'local']
+    .map((s) => ({ s, n: tracks.filter((t) => removableSources(t).includes(s)).length }))
+    .filter((x) => x.n)
+    .map(({ s, n }) => ({
+      label: s === 'local' ? 'Local file' : `${sourceMeta(s).label} link`,
+      icon: sourceMeta(s).icon,
+      hint: tracks.length > 1 ? `${fmtCount(n)} of ${fmtCount(tracks.length)}` : undefined,
+      run: () => removeLinks(tracks, s),
+    }));
+  return items.length ? [{ label: 'Remove link', icon: 'unlink', items }] : [];
 }
 
 /** "Add to playlist" submenu: folders as submenus, plus search. */
@@ -565,7 +631,8 @@ export function playlistMenuItems(id) {
   const tracks = list.ids.map((t) => store.byId.get(t)).filter(Boolean);
   const running = jobs.current?.status === 'running';
   return [
-    { label: 'Play', icon: 'play', disabled: !tracks.some(isPlayable), run: () => playTracks(tracks) },
+    { label: 'Play', icon: 'play', disabled: !tracks.some(isPlayable), run: () => playTracks(tracks, { label: list.name, playlistId: id }) },
+    { label: 'Add to queue', icon: 'queue', disabled: !tracks.some(isPlayable), run: () => queueTracks(tracks) },
     { label: 'Add track', icon: 'plus', items: addMenuItems(id) },
     '-',
     { label: 'Auto-link local files…', icon: 'sparkles', run: () => openAutoLink([...new Set(list.ids)], list.name) },
@@ -758,6 +825,12 @@ export function trackMenuItems(rows) {
     items.push({ heading: `${fmtCount(rows.length)} selected` });
     if (tracks.some(isPlayable)) items.push({ label: `Play ${plural(rows.length, 'track')}`, icon: 'play', run: () => playTracks(tracks) });
   }
+  if (tracks.some(isPlayable)) {
+    items.push(
+      { label: 'Add to queue', icon: 'queue', run: () => queueTracks(tracks) },
+      { label: 'Play next', icon: 'play-next', run: () => queueTracks(tracks, { next: true }) },
+    );
+  }
 
   const inAll = here ? null : new Set(tracks.length === 1 ? tracks[0].playlists : []);
   items.push({
@@ -781,7 +854,6 @@ export function trackMenuItems(rows) {
   if (rows.length === 1) {
     const t = tracks[0];
     items.push({ label: t.local ? 'Change local file…' : 'Choose local file…', icon: 'folder', run: () => chooseLocalFile(t) });
-    if (t.local) items.push({ label: 'Unlink local file', icon: 'unlink', run: () => unlinkLocalFile(t) });
     items.push({ label: t.locked ? 'Links & local file…' : 'Edit details…', icon: 'edit', run: () => editTrack(t) });
     items.push({ label: t.youtube ? 'Change YouTube link…' : 'Find on YouTube…', icon: 'youtube', run: () => findOnYouTube(t) });
     items.push({ label: t.bandcamp ? 'Change Bandcamp link…' : 'Find on Bandcamp…', icon: 'bandcamp', run: () => findOnBandcamp(t) });
@@ -819,6 +891,7 @@ export function trackMenuItems(rows) {
       ...linkItems({ trackIds: ids }),
     );
   }
+  items.push(...removeLinkItems([...new Map(tracks.map((t) => [t.id, t])).values()]));
   items.push('-', {
     label: rows.length === 1 ? 'Delete from library' : `Delete ${plural(ids.length, 'track')} from library`,
     icon: 'trash',

@@ -2,7 +2,7 @@
   import Icon from './Icon.svelte';
   import { sourceMeta, sourceHref, spotifyBlocked, spotifyReason } from '../lib/sources.js';
   import { player, canPlayFrom } from '../lib/player.svelte.js';
-  import { chooseLocalFile, editTrack, findOnBandcamp, findOnYouTube, openSpotifyFix } from '../lib/actions.js';
+  import { chooseLocalFile, editTrack, findOnBandcamp, findOnYouTube, openSourceMenu, openSpotifyFix } from '../lib/actions.js';
 
   let { source, track } = $props();
 
@@ -27,20 +27,23 @@
 
 {#if source === 'local'}
   {#if !value}
-    <button class="src off" style:--c={meta.color} title="No local file — choose one" onclick={() => chooseLocalFile(track)}>
+    <button class="src off" style:--c={meta.color}
+    oncontextmenu={(e) => openSourceMenu(e, track, source)} title="No local file — choose one" onclick={() => chooseLocalFile(track)}>
       <Icon name={meta.icon} />
     </button>
   {:else if track.local_status !== 'ok'}
     <button
       class="src bad"
       style:--c={meta.color}
+    oncontextmenu={(e) => openSourceMenu(e, track, source)}
       title="{track.local_status === 'unsupported' ? 'Unsupported file type' : 'File not found'}: {value} — choose another"
       onclick={() => chooseLocalFile(track)}
     >
       <Icon name={meta.icon} />
     </button>
   {:else}
-    <button class={['src on', state]} style:--c={meta.color} title="{verb} the local file — {value}" onclick={() => player.toggle(track, 'local')}>
+    <button class={['src on', state]} style:--c={meta.color}
+    oncontextmenu={(e) => openSourceMenu(e, track, source)} title="{verb} the local file — {value}" onclick={() => player.toggle(track, 'local')}>
       <Icon name={meta.icon} />
     </button>
   {/if}
@@ -48,6 +51,7 @@
   <button
     class="src blocked"
     style:--c={meta.color}
+    oncontextmenu={(e) => openSourceMenu(e, track, source)}
     title="Not playable on Spotify ({spotifyReason(track)}): it plays from your other sources instead. Click to find another version"
     onclick={(e) => openSpotifyFix(e.currentTarget, track)}
   >
@@ -57,6 +61,7 @@
   <a
     class={['src on', state]}
     style:--c={meta.color}
+    oncontextmenu={(e) => openSourceMenu(e, track, source)}
     {href}
     target="_blank"
     rel="noopener noreferrer"
@@ -66,13 +71,15 @@
     <Icon name={meta.icon} />
   </a>
 {:else if source === 'spotify' && track.spotifyLocked}
-  <span class="src off" style:--c={meta.color} title="Not on Spotify">
+  <span class="src off" role="img" aria-label="Not on Spotify" style:--c={meta.color}
+    oncontextmenu={(e) => openSourceMenu(e, track, source)} title="Not on Spotify">
     <Icon name={meta.icon} />
   </span>
 {:else}
   <button
     class="src {value ? 'bad' : 'off'}"
     style:--c={meta.color}
+    oncontextmenu={(e) => openSourceMenu(e, track, source)}
     title={value
       ? `Not a valid ${meta.label} link: ${value}`
       : source === 'youtube' || source === 'bandcamp'

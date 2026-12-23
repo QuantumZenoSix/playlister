@@ -127,6 +127,12 @@ If a file or link is already in your library, you're offered that track instead 
   opens it on the platform instead. The source a track is playing from pulses in its color. The
   source pills under the title filter to *has it* → *missing it* → *all*.
 
+- **Removing a link:** right-click a source icon → *Remove … link* (or *Unlink local file*), or
+  right-click tracks → *Remove link ▸* for several at once (with Undo). Removed links are
+  remembered: auto-link never suggests them again, and once you've removed a track's YouTube link,
+  quiet linking leaves that track alone. Adding the same link back yourself forgets that. (A track
+  imported from Spotify keeps its own Spotify link unless Spotify won't play it.)
+
 ### Covers
 
 - Each track shows its album cover: Spotify's (fetched along with its length and playability),
@@ -148,6 +154,19 @@ If a file or link is already in your library, you're offered that track instead 
 - Spotify lookups are paced at about 2 a second; if Spotify still says "too many requests", they
   pause (1 minute, doubling up to 30) and the fill carries on afterwards. Lookups that found
   nothing aren't repeated (`data/.cache/fill-tried.json`).
+
+### Queue
+
+Like Spotify's: right-click tracks (or a playlist's ⋯) → **Add to queue**, or **Play next** to
+put them right after what's playing; tracks dragged onto the queue panel are queued too. Queued
+tracks play first, then the list you started from carries on.
+
+- The **queue button** in the player (with how many are queued) opens the panel: *Now playing*,
+  *Next in queue* (drag to reorder, ✕ to remove, *Clear queue*) and *Next from: <playlist>*. Click
+  any track there to play it now. Esc closes it.
+- **Previous** goes back through what actually played (a queued track you go back from is queued
+  again); after a few seconds into a track it restarts it instead.
+- Starting a new list keeps your queue; closing the player clears it.
 
 ### Playback
 
@@ -213,7 +232,7 @@ The page picks them up when you switch back to the tab.
 
 | File                       | What's in it                                                                      |
 | -------------------------- | --------------------------------------------------------------------------------- |
-| `tracks.csv`               | `id,title,artist,album,duration,origin,spotify,spotify_status,local,youtube,bandcamp,art,added_at` |
+| `tracks.csv`               | `id,title,artist,album,duration,origin,spotify,spotify_status,local,youtube,bandcamp,art,unlinked,added_at` |
 | `playlists.csv`            | `id,name,description,folder_id,position,created_at`                               |
 | `playlist_tracks.csv`      | `playlist_id,track_id,added_at`; row order is playlist order                      |
 | `folders.csv`              | `id,name,parent_id,position,created_at`                                           |
@@ -224,6 +243,8 @@ The page picks them up when you switch back to the tab.
 | `.cache/fill-tried.json`   | Length lookups that found nothing (not retried)                                    |
 | `.cache/art/`              | Local files' covers, one per album folder                                        |
 
+- `unlinked` lists links you removed (`youtube:<id> local:<path> …`), which auto-link won't suggest
+  again.
 - `spotify_status` is blank (not checked yet), `ok`, or why Spotify won't play the link here
   (`COUNTRY_RESTRICTED`, `NOT_FOUND`, …). `art` is a cover image URL from Spotify or Bandcamp.
 - `origin` is how a track got here: `spotify` (the export; details locked), `local`, `youtube`,

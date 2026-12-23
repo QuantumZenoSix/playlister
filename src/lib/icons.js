@@ -87,4 +87,6 @@ export const icons = {
   help: stroke('<circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><path d="M12 17h.01"/>'),
   undo: stroke('<path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/>'),
   'list-plus': stroke('<path d="M11 12H3M16 6H3M16 18H3M18 9v6M21 12h-6"/>'),
+  queue: stroke('<path d="M16 5H3M11 12H3M11 19H3M21 16V5"/><circle cx="18" cy="16" r="3"/>'),
+  'play-next': stroke('<path d="M16 5H3M16 12H3M9 19H3"/><path d="m15 16 6 3-6 3z" fill="currentColor"/>'),
 };

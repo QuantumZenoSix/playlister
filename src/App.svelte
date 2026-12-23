@@ -16,6 +16,7 @@
   import LinkSearch from './components/LinkSearch.svelte';
   import LinkReviewDialog from './components/LinkReviewDialog.svelte';
   import SpotifyConnectDialog from './components/SpotifyConnectDialog.svelte';
+  import QueuePanel from './components/QueuePanel.svelte';
   import PlayerDock from './components/PlayerDock.svelte';
   import Welcome from './components/Welcome.svelte';
   import JobStatus from './components/JobStatus.svelte';
@@ -196,6 +197,7 @@
 <LinkSearch />
 <LinkReviewDialog />
 <SpotifyConnectDialog />
+<QueuePanel />
 <Menu />
 <Toasts />
 

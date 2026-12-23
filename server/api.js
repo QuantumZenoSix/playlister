@@ -40,6 +40,8 @@
  *   POST   /api/autolink/discard             throw the proposals away
  *   GET    /api/bandcamp/stream?url=         the (expiring) audio stream of a Bandcamp track
  *   GET    /api/youtube/search?q=&title=&artist=   results for the in-page search window
+ *   POST   /api/tracks/links                 { changes: [{ id, source, value }] } set/remove links ('' removes; removed
+ *                                             links are never suggested again) → { changed, before }
  *   POST   /api/spotify/check                { trackIds } (≤ 50): can Spotify play their links here? → { statuses }
  *   POST   /api/autolink/quiet               { playlistId, trackIds, checkIds? }: link clear YouTube matches for
  *                                             tracks with nothing to play, no review (background) → progress | null
@@ -116,6 +118,7 @@ export function createApi(options) {
 
     ['POST', 'autolink/start', ({ json }) => json().then(library.startAutoLink)],
     ['POST', 'spotify/check', ({ json }) => json().then(library.checkSpotify)],
+    ['POST', 'tracks/links', ({ json }) => json().then(library.setLinks)],
     ['POST', 'autolink/quiet', ({ json }) => json().then(library.startQuietLink)],
     ['GET', 'autolink/quiet', () => ({ quiet: library.quietLink() })],
     ['GET', 'changes', ({ q }) => library.changes(q.get('since'))],
