@@ -339,9 +339,13 @@
 
   <!-- svelte-ignore a11y_no_static_element_interactions -->
   <nav oncontextmenu={(e) => !e.target.closest('.item') && openSidebarMenu(e)}>
+    <a class={['item', 'top', { active: view.kind === 'home' }]} href="#/">
+      <span class="ico"><Icon name="home" /></span>
+      <span class="label">Home</span>
+    </a>
     <a
       class={['item', 'top', markOf('all'), { active: view.kind === 'all' }]}
-      href="#/"
+      href="#/all"
       ondragover={onAllDragOver}
       ondragleave={() => target?.key === 'all' && (target = null)}
       ondrop={onAllDrop}

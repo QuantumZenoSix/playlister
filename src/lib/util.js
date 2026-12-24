@@ -90,3 +90,26 @@ export async function copyText(text) {
   area.remove();
   return ok;
 }
+
+/** A length of time in words: "45 s", "38 min", "4 hr 12 min", "3 days 4 hr", "142 days". */
+export function fmtSpan(sec) {
+  sec = Math.max(0, Number(sec) || 0);
+  if (sec < 60) return `${Math.round(sec)} s`;
+  const m = Math.round(sec / 60);
+  if (m < 60) return `${m} min`;
+  const h = Math.floor(m / 60);
+  if (h < 48) return `${h} hr${m % 60 ? ` ${m % 60} min` : ''}`;
+  const d = Math.floor(h / 24);
+  return `${fmtCount(d)} days${h % 24 && d < 10 ? ` ${h % 24} hr` : ''}`;
+}
+
+const rel = typeof Intl !== 'undefined' ? new Intl.RelativeTimeFormat(undefined, { numeric: 'auto' }) : null;
+/** How long ago: "just now", "5 minutes ago", "yesterday", or a date for over a month. */
+export function fmtAgo(iso) {
+  const s = (Date.now() - Date.parse(iso)) / 1000;
+  if (s < 60) return 'just now';
+  if (s < 3600) return rel.format(-Math.round(s / 60), 'minute');
+  if (s < 86400) return rel.format(-Math.round(s / 3600), 'hour');
+  if (s < 30 * 86400) return rel.format(-Math.round(s / 86400), 'day');
+  return new Date(iso).toLocaleDateString([], { month: 'short', day: 'numeric', year: 'numeric' });
+}

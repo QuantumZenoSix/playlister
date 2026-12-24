@@ -28,7 +28,9 @@ import { appleCovers, bandcampCovers, spotifyCovers } from './coversearch.js';
 import { createLocalCopies, detectShare } from './localcopies.js';
 import { clean as cleanPlay, createPlays, summarize } from './plays.js';
 import { IMPORTED, historyPlays, planHistory, readSpotifyHistory } from './spotifyhistory.js';
-import { createArtistArt } from './artistart.js';
+import { createArtistArt, mainArtist } from './artistart.js';
+import { createInboxStore, libraryIndex, suggester } from './inbox.js';
+import { createGenres } from './genres.js';
 import { bestSpotifyMatch, checkCredentials, findOnSpotify, searchSpotify } from './spotifyapi.js';
 import { judgeVideos, pickVideo, searchYouTube, videoId, watchUrl, youtubeEmbeddable, youtubeLength } from './youtube.js';
 import { judgeBandcamp, pickBandcamp, rankBandcamp, searchBandcamp } from './bandcamp.js';
@@ -226,6 +228,8 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, spotif
   const settingsPath = path.join(dataDir, 'settings.json');
   const backupsDir = path.join(dataDir, 'backups');
   const plays = createPlays(dataDir);
+  const inbox = createInboxStore(dataDir); // your Spotify playlist named "Playlister" (inbox.js)
+  const genres = createGenres(dataDir);
   const abs = (p) => path.resolve(root, expandHome(String(p).trim()));
   /** How paths are shown/saved: relative to the project if inside it, else `~/…`. */
   const portable = (p) => (isInside(root, p) && p !== root ? path.relative(root, p) : tildify(p));
@@ -455,6 +459,8 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, spotif
     if (scan) entries['music-index.json'] = new Uint8Array(scan);
     const history = await plays.raw();
     if (history) entries['plays.csv'] = new Uint8Array(history);
+    const inboxCsv = await inbox.raw();
+    if (inboxCsv) entries['inbox.csv'] = new Uint8Array(inboxCsv);
     if (isObject(prefs)) entries['ui-prefs.json'] = json(prefs);
     entries['manifest.json'] = json({
       app: 'playlister',
@@ -710,6 +716,157 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, spotif
     access = { accessToken: t.accessToken, expiresAt: t.expiresAt };
     if (t.refreshToken !== saved.refreshToken) await writeSettings({ spotifyUser: { ...saved, refreshToken: t.refreshToken } });
     return access.accessToken;
+  }
+
+  // ── The inbox: your Spotify playlist named "Playlister" (inbox.js) ──────
+  // Checked a little after start, then every half hour, and when Home asks (if it's been a few
+  // minutes). The playlist's tracks are read again only when Spotify says it changed.
+  const INBOX_NAME = 'playlister';
+  const inboxMetaFile = path.join(dataDir, '.cache', 'spotify-inbox.json');
+  let inboxMeta = null; // { userId, found, playlistId, name, public, snapshot, total, checkedAt, error }
+  let inboxCheck = null;
+  const loadInboxMeta = async () => (inboxMeta ??= await fsp.readFile(inboxMetaFile, 'utf8').then(JSON.parse, () => ({})));
+  async function saveInboxMeta(patch) {
+    inboxMeta = { ...(await loadInboxMeta()), ...patch };
+    await writeAtomic(inboxMetaFile, JSON.stringify(inboxMeta)).catch(() => {});
+  }
+
+  /** Which playlists each track is in: track id → [playlist ids]. */
+  function listsByTrack(data) {
+    const out = new Map();
+    const ids = new Set((data?.playlists.rows ?? []).map((p) => p.id));
+    for (const e of data?.entries.rows ?? []) {
+      if (!ids.has(e.playlist_id)) continue;
+      const l = out.get(e.track_id);
+      if (!l) out.set(e.track_id, [e.playlist_id]);
+      else if (!l.includes(e.playlist_id)) l.push(e.playlist_id);
+    }
+    return out;
+  }
+
+  /** Reads the inbox playlist on Spotify and notes the tracks not seen before. */
+  function checkInbox({ force = false } = {}) {
+    inboxCheck ??= (async () => {
+      await loadInboxMeta();
+      try {
+        const token = await accountToken();
+        if (!inboxMeta.userId) await saveInboxMeta({ userId: (await spotifyUser.me(token))?.id ?? '' });
+        const named = (await spotifyUser.myPlaylists(token)).filter((p) => p.name.trim().toLowerCase() === INBOX_NAME);
+        const pl = named.find((p) => p.owner === inboxMeta.userId);
+        if (!pl) return await saveInboxMeta({ found: false, followedOnly: named.length > 0, checkedAt: Date.now(), error: '', reconnect: false });
+        if (!force && pl.id === inboxMeta.playlistId && pl.snapshot && pl.snapshot === inboxMeta.snapshot) {
+          return await saveInboxMeta({ found: true, checkedAt: Date.now(), error: '', reconnect: false });
+        }
+        const items = await spotifyUser.playlistTracks(token, pl.id);
+        const fresh = await recordInbox(items);
+        await saveInboxMeta({ found: true, followedOnly: false, playlistId: pl.id, name: pl.name, public: pl.public, snapshot: pl.snapshot, total: items.length, lastNew: fresh, checkedAt: Date.now(), error: '', reconnect: false });
+      } catch (err) {
+        // (Not connected isn't an error: Home says how to set it up.)
+        const refused = err.status === 403 || err.status === 401;
+        await saveInboxMeta({
+          checkedAt: Date.now(),
+          reconnect: refused,
+          error:
+            err.status === 409
+              ? ''
+              : refused
+                ? 'Spotify didn’t let Playlister read your playlists. Connect your account again, and allow it.'
+                : err.message,
+        });
+      }
+    })().finally(() => {
+      inboxCheck = null;
+    });
+    return inboxCheck;
+  }
+  const inboxStart = setTimeout(() => checkInbox().catch(() => {}), 15_000);
+  const inboxEvery = setInterval(() => checkInbox().catch(() => {}), 30 * 60_000);
+  inboxStart.unref?.();
+  inboxEvery.unref?.();
+
+  /** Notes tracks of the inbox playlist not seen before: already in a playlist, or a task. → how many */
+  async function recordInbox(items) {
+    const data = await db.load();
+    const find = libraryIndex(data?.tracks.rows ?? []);
+    const inLists = listsByTrack(data);
+    const now = new Date().toISOString();
+    const { added } = await inbox.change((rows) => {
+      let n = 0;
+      for (const it of items) {
+        if (rows.has(it.id)) continue; // (seen before: whatever became of it stands)
+        const t = find({ spotify_id: it.id, title: it.title, artist: it.artist });
+        const pl = (t && inLists.get(t.id)) || [];
+        rows.set(it.id, {
+          spotify_id: it.id,
+          title: it.title,
+          artist: it.artist,
+          album: it.album,
+          duration: it.duration ? String(it.duration) : '',
+          art: it.art,
+          added_at: it.addedAt,
+          seen_at: now,
+          status: pl.length ? 'already' : 'pending',
+          track_id: t?.id ?? '',
+          playlist_ids: pl.join(' '),
+          handled_at: pl.length ? now : '',
+        });
+        n++;
+      }
+      return { changed: n > 0, added: n };
+    });
+    return added;
+  }
+
+  /** Tasks you've done another way (put the track into a playlist yourself) count as done. */
+  async function settleInbox() {
+    const data = await db.load();
+    if (!data) return inbox.load();
+    const byId = new Map(data.tracks.rows.map((r) => [r.id, r]));
+    const find = libraryIndex(data.tracks.rows);
+    const inLists = listsByTrack(data);
+    await inbox.change((rows) => {
+      let changed = false;
+      const now = new Date().toISOString();
+      for (const r of rows.values()) {
+        if (r.status !== 'pending') continue;
+        const t = byId.get(r.track_id) ?? find(r);
+        const pl = t ? inLists.get(t.id) : null;
+        if (pl?.length) Object.assign(r, { status: 'already', track_id: t.id, playlist_ids: pl.join(' '), handled_at: now });
+        else if ((t?.id ?? '') === r.track_id) continue;
+        else r.track_id = t?.id ?? '';
+        changed = true;
+      }
+      return { changed };
+    });
+    return inbox.load();
+  }
+
+  /** Where Home's inbox stands: set up, found, checked, and how many tracks are waiting. */
+  async function inboxSummary() {
+    const [meta, settings, rows] = await Promise.all([loadInboxMeta(), readSettings(), settleInbox()]);
+    const counts = { pending: 0, already: 0, added: 0, dismissed: 0 };
+    const waiting = [];
+    for (const r of rows.values()) {
+      counts[r.status]++;
+      if (r.status === 'pending') waiting.push(r);
+    }
+    waiting.sort((a, b) => String(b.added_at).localeCompare(String(a.added_at)));
+    return {
+      keySet: Boolean(await spotifyCreds()),
+      connected: Boolean(settings.spotifyUser?.refreshToken),
+      found: Boolean(meta.found),
+      followedOnly: Boolean(meta.followedOnly),
+      name: meta.name ?? '',
+      public: meta.public !== false,
+      playlistUrl: meta.playlistId ? `https://open.spotify.com/playlist/${meta.playlistId}` : '',
+      total: meta.total ?? 0,
+      checkedAt: meta.checkedAt ? new Date(meta.checkedAt).toISOString() : null,
+      checking: Boolean(inboxCheck),
+      error: meta.error ?? '',
+      reconnect: Boolean(meta.reconnect),
+      counts,
+      waiting: waiting.slice(0, 6).map((r) => ({ id: r.spotify_id, title: r.title, artist: r.artist, art: r.art })),
+    };
   }
 
   // ── Auto-link for YouTube / Spotify (one background job at a time) ─────
@@ -2036,6 +2193,10 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, spotif
       const history = find('plays.csv');
       if (history) await plays.merge(strFromU8(history));
 
+      // The inbox's record (which Spotify tracks were handled, and how) goes with the library.
+      const inboxCsv = find('inbox.csv');
+      if (inboxCsv) await writeAtomic(inbox.file, inboxCsv);
+
       // The music-folder scan (saves rescanning a big or network folder).
       const scan = find('music-index.json');
       if (scan) await writeAtomic(indexFile, scan);
@@ -2386,6 +2547,156 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, spotif
       const lists = new Map((data?.playlists.rows ?? []).map((r) => [r.id, r.name]));
       const [history, storage] = await Promise.all([plays.all(), storageUse()]);
       return { listening: summarize(history, { period, tz, tracks, lists }), storage, imported: importedFrom(history) };
+    },
+
+    // ── Home ───────────────────────────────────────────────────────────────
+    /**
+     * Home: this week's listening (totals, the week before, days in a row, the top artist and
+     * track), the playlists played from most recently, and the inbox.
+     */
+    async home({ tz }) {
+      const data = await db.load();
+      const tracks = new Map((data?.tracks.rows ?? []).map((r) => [r.id, r]));
+      const lists = new Map((data?.playlists.rows ?? []).map((r) => [r.id, r.name]));
+      const history = await plays.all();
+      const week = summarize(history, { period: 'week', tz, tracks, lists });
+      // The latest play from each playlist that's still here, newest first.
+      const recent = new Map();
+      for (let i = history.length - 1; i >= 0 && recent.size < 12; i--) {
+        const p = history[i];
+        if (p.playlist_id && lists.has(p.playlist_id) && !recent.has(p.playlist_id)) recent.set(p.playlist_id, p.played_at);
+      }
+      const meta = await loadInboxMeta();
+      if (!inboxCheck && Date.now() - (meta.checkedAt ?? 0) > 3 * 60_000) checkInbox().catch(() => {}); // (Home asks again when it's done)
+      return {
+        week: { totals: week.totals, previous: week.previous, streak: week.streak, artist: week.artists[0] ?? null, track: week.tracks[0] ?? null },
+        fromSpotify: importedFrom(history).plays, // (plays added from Spotify's history: Home says what its numbers count)
+        recentLists: [...recent].map(([id, at]) => ({ id, at })),
+        inbox: await inboxSummary(),
+      };
+    },
+
+    // ── The inbox (your Spotify playlist named "Playlister"; inbox.js) ──────
+    /**
+     * Its tasks, each with the playlist it could go to (suggestion) and others (options), and
+     * the ones you dismissed. Where an artist doesn't settle it, genres are learned in the
+     * background (genres: progress), and suggestions get better when that's done.
+     */
+    async inboxView() {
+      const summary = await inboxSummary();
+      const rows = await inbox.load();
+      const data = await db.load();
+      const trackRows = data?.tracks.rows ?? [];
+      const known = await genres.all();
+      const suggest = suggester({ rows: trackRows, entries: data?.entries.rows ?? [], lists: data?.playlists.rows ?? [], genres: known });
+      const asTask = (r) => ({
+        id: r.spotify_id,
+        title: r.title,
+        artist: r.artist,
+        album: r.album,
+        duration: Number(r.duration) || 0,
+        art: r.art,
+        addedAt: r.added_at,
+        trackId: r.track_id || null,
+      });
+      const byNewest = (a, b) => String(b.added_at).localeCompare(String(a.added_at));
+      const all = [...rows.values()];
+      const tasks = all
+        .filter((r) => r.status === 'pending')
+        .sort(byNewest)
+        .map((r) => ({ ...asTask(r), ...suggest(r) }));
+
+      // Genres settle what artists don't: learn the missing ones, the tasks' artists first, then
+      // the artists in your playlists, most tracks first.
+      if (tasks.some((t) => !t.suggestion)) {
+        const inList = new Set((data?.entries.rows ?? []).map((e) => e.track_id));
+        const byArtist = new Map();
+        for (const r of trackRows) {
+          if (!inList.has(r.id)) continue;
+          const name = mainArtist(r.artist);
+          const a = byArtist.get(name) ?? { name, titles: [], n: 0 };
+          a.n++;
+          if (a.titles.length < 2) a.titles.push(r.title);
+          byArtist.set(name, a);
+        }
+        const wanted = [
+          ...tasks.filter((t) => !t.suggestion).map((t) => ({ name: mainArtist(t.artist), titles: [t.title] })),
+          ...[...byArtist.values()].sort((a, b) => b.n - a.n),
+        ];
+        await genres.learn(wanted);
+      }
+      return {
+        summary,
+        tasks,
+        dismissed: all.filter((r) => r.status === 'dismissed').sort(byNewest).map(asTask),
+        genres: genres.progress(),
+      };
+    },
+
+    /** Reads the inbox playlist on Spotify now (even if Spotify says it hasn't changed). → summary */
+    async checkInboxNow() {
+      await checkInbox({ force: true });
+      return inboxSummary();
+    },
+
+    /**
+     * Puts inbox tracks into playlists: { items: [{ id (Spotify), playlistId }] }. A track that
+     * isn't in the library yet is added to it (with its Spotify link). → { added, created }
+     */
+    async inboxApply(input) {
+      const items = (Array.isArray(input?.items) ? input.items : [])
+        .map((x) => ({ id: String(x?.id ?? ''), playlistId: String(x?.playlistId ?? '') }))
+        .filter((x) => x.id && x.playlistId);
+      if (!items.length) throw new HttpError(400, 'Nothing to add');
+      const rows = await inbox.load();
+      const { musicDir } = await config();
+      const done = await db
+        .mutate(['tracks', 'entries', 'removed'], (d) => {
+          const byId = new Map(d.tracks.rows.map((r) => [r.id, r]));
+          const find = libraryIndex(d.tracks.rows);
+          const listIds = new Set(d.playlists.rows.map((p) => p.id));
+          const out = [];
+          let created = 0;
+          for (const it of items) {
+            const r = rows.get(it.id);
+            if (!r || r.status !== 'pending' || !listIds.has(it.playlistId)) continue;
+            let t = byId.get(r.track_id) ?? find(r);
+            if (!t) {
+              const [id] = insertTracks(d, [{ title: r.title, artist: r.artist, album: r.album, duration: r.duration, spotify: `https://open.spotify.com/track/${r.spotify_id}` }], musicDir);
+              t = d.tracks.rows.find((x) => x.id === id);
+              byId.set(id, t);
+              created++;
+            }
+            appendToPlaylist(d, it.playlistId, [t.id]);
+            out.push({ id: it.id, trackId: t.id, playlistId: it.playlistId });
+          }
+          return { out, created };
+        })
+        .finally(() => kickFill());
+      const now = new Date().toISOString();
+      await inbox.change((all) => {
+        for (const o of done.out) Object.assign(all.get(o.id), { status: 'added', track_id: o.trackId, playlist_ids: o.playlistId, handled_at: now });
+        return { changed: done.out.length > 0 };
+      });
+      return { added: done.out.length, created: done.created };
+    },
+
+    /** Dismisses inbox tracks ({ ids }), or brings dismissed ones back ({ ids, restore: true }). → { changed } */
+    async inboxDismiss(input) {
+      const ids = (Array.isArray(input?.ids) ? input.ids : []).map(String);
+      const back = input?.restore === true;
+      const { n } = await inbox.change((rows) => {
+        let count = 0;
+        const now = new Date().toISOString();
+        for (const id of ids) {
+          const r = rows.get(id);
+          if (!r || r.status !== (back ? 'dismissed' : 'pending')) continue;
+          Object.assign(r, back ? { status: 'pending', handled_at: '' } : { status: 'dismissed', handled_at: now });
+          count++;
+        }
+        return { changed: count > 0, n: count };
+      });
+      return { changed: n };
     },
 
     /** The plays added from Spotify's history: { plays, first, last } */
@@ -3080,6 +3391,9 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, spotif
      */
     async dispose() {
       clearTimeout(fillTimer);
+      clearTimeout(inboxStart);
+      clearInterval(inboxEvery);
+      genres.stop();
       clearTimeout(copiesTimer);
       await copies.stop();
       for (const work of [fill, quiet, job]) if (work?.status === 'running') work.cancel = true;

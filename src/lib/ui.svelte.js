@@ -39,6 +39,7 @@ export const ui = $state({
   queueOpen: false, // the queue panel
   importer: null, // { file, fileName, preview }: importing a newer Spotify export
   history: false, // adding your Spotify listening history to Stats (SpotifyHistoryDialog)
+  inbox: false, // the inbox window: tracks from your Spotify playlist named "Playlister" (InboxDialog)
   coverPicker: null, // { trackId }: choosing a track's (or its album's) cover
 });
 
@@ -117,4 +118,4 @@ export function closeMenu() {
 }
 
 export const anyDialogOpen = () =>
-  Boolean(ui.track || ui.settings || ui.startOver || ui.autoLink || ui.batch || ui.picker || ui.prompt || ui.linkSearch || ui.review || ui.spotifyConnect || ui.importer || ui.history || ui.coverPicker || ui.coverView);
+  Boolean(ui.track || ui.settings || ui.startOver || ui.autoLink || ui.batch || ui.picker || ui.prompt || ui.linkSearch || ui.review || ui.spotifyConnect || ui.importer || ui.history || ui.inbox || ui.coverPicker || ui.coverView);

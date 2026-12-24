@@ -1195,6 +1195,11 @@ export async function importSpotifyExport() {
   }
 }
 
+/** Opens the inbox window: tracks from your Spotify playlist named "Playlister" (InboxDialog). */
+export function openInbox() {
+  ui.inbox = true;
+}
+
 /** Opens the window for adding your Spotify listening history to Stats (SpotifyHistoryDialog). */
 export function openSpotifyHistory() {
   ui.history = true;

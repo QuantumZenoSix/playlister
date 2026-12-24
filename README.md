@@ -69,6 +69,9 @@ your subscription's audio quality. Playlister is where the playlists you already
   covers and lengths for everything.
 - **Play** from any source, with automatic fallback, media keys and a queue that works across
   services.
+- **Start at Home**: this week's listening, the playlists you played lately, and an inbox: add
+  tracks to a Spotify playlist named *Playlister* from anywhere, and Playlister suggests which of
+  your playlists each fits (by artist, then genre) for you to confirm.
 - **See your stats**: what you listen to most (tracks, artists, albums, playlists) over a week, a
   month, a year or all time, when and from where you listen, and what's in your library and on disk.
   Optionally add your Spotify listening history, back to when you joined.

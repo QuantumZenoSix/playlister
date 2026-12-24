@@ -73,8 +73,11 @@ your account too: right after you save the key, or *Add track → Add what you'r
 Spotify…*, or **Settings → Spotify API → Connect your Spotify account**. The key alone isn't enough:
 it can't see any account.
 
-- Spotify's own page asks you to allow it. Playlister asks **only** to see what you're playing and
-  what you played recently; it can't change anything in your account.
+- Spotify's own page asks you to allow it. Playlister asks **only** to see what you're playing,
+  what you played recently, and your playlists (it reads only the one named *Playlister*, for the
+  [inbox](user-guide.md#home-and-the-inbox)); it can't change anything in your account. (If you
+  connected before it asked for playlists, it still reads a public *Playlister* playlist; if
+  Spotify refuses, Home asks you to connect again.)
 - Spotify then sends you back to `http://127.0.0.1:<port>/`, which must be a Redirect URI in your
   Spotify app (step 2 above).
 - The sign-in is kept in `data/settings.json` (left out of backups along with the key when you

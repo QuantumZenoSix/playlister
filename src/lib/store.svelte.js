@@ -3,8 +3,10 @@ import { hue } from './util.js';
 import { playlistCovers } from './covers.js';
 import { fuzzyMatch, terms } from './fuzzy.js';
 
+/** #/ (or nothing): Home; #/all: All tracks; #/stats; #/p/<id>: a playlist. */
 export function parseRoute(hash = location.hash) {
   const h = hash.replace(/^#\/?/, '');
+  if (h === 'all') return { kind: 'all' };
   if (h === 'stats') return { kind: 'stats' };
   if (h.startsWith('p/')) {
     try {
@@ -12,7 +14,7 @@ export function parseRoute(hash = location.hash) {
       if (id) return { kind: 'playlist', id };
     } catch {}
   }
-  return { kind: 'all' };
+  return { kind: 'home' };
 }
 
 const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
@@ -102,7 +104,7 @@ class Store {
   currentList = $derived(this.view.kind === 'playlist' ? (this.listById.get(this.view.id) ?? null) : null);
 
   baseTracks = $derived.by(() => {
-    if (this.view.kind === 'stats') return []; // (no track list there)
+    if (this.view.kind === 'stats' || this.view.kind === 'home') return []; // (no track list there)
     if (this.view.kind !== 'playlist') return this.tracks;
     return (this.currentList?.ids ?? []).map((id) => this.byId.get(id)).filter(Boolean);
   });
@@ -132,7 +134,9 @@ class Store {
     return rows;
   });
 
-  viewTitle = $derived(this.view.kind === 'playlist' ? (this.currentList?.name ?? 'Playlist') : this.view.kind === 'stats' ? 'Stats' : 'All tracks');
+  viewTitle = $derived(
+    this.view.kind === 'playlist' ? (this.currentList?.name ?? 'Playlist') : ({ stats: 'Stats', home: 'Home' }[this.view.kind] ?? 'All tracks'),
+  );
   viewHue = $derived(this.view.kind === 'playlist' ? hue(this.currentList?.name ?? '') : 258);
   hasFilters = $derived(this.query.trim() !== '' || Object.keys(this.filters).length > 0);
   /** Drag-and-drop reordering only makes sense on an unsorted, unfiltered playlist. */
@@ -233,9 +237,9 @@ class Store {
 
   /** Shows All tracks searched for `q` (from wherever you are). */
   searchEverywhere(q) {
-    if (location.hash && location.hash !== '#/') {
+    if (location.hash !== '#/all') {
       this.#queryAfterRoute = q; // (set by setRoute, once the route has changed)
-      location.hash = '#/';
+      location.hash = '#/all';
     } else this.query = q;
   }
 

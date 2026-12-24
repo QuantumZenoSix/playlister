@@ -153,7 +153,8 @@
             <h2>Connect your Spotify account <small>optional</small></h2>
             <p>
               So <b>Add track</b> can offer the song you’re playing on Spotify (or played last), to add it to the playlist you’re looking at
-              in one click.
+              in one click, and so tracks you add to your Spotify playlist named <b>Playlister</b> show up on Home, to put into your
+              playlists.
             </p>
           </div>
           <button type="button" class="icon-btn" aria-label="Close" onclick={close}><Icon name="x" /></button>
@@ -162,8 +163,8 @@
         <div class="body">
           <ol class="how">
             <li>
-              <b>Connect my account</b> takes you to Spotify’s own page, which asks you to allow Playlister to see what you’re playing and
-              played recently (nothing else).
+              <b>Connect my account</b> takes you to Spotify’s own page, which asks you to allow Playlister to see what you’re playing,
+              what you played recently, and your playlists (it only reads the one named Playlister). It can’t change anything.
             </li>
             <li>Spotify then sends you back here, connected.</li>
           </ol>

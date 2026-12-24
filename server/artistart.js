@@ -17,6 +17,7 @@
 import crypto from 'node:crypto';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
+import { TryLater, findDeezerArtist } from './deezer.js';
 import { resolveLocal } from './files.js';
 import { spotifyArtistPicture, spotifyTrackId } from './links.js';
 import { norm } from './spotify.js';
@@ -32,9 +33,6 @@ const UA = 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Geck
 
 /** The first artist of a track's artist field: "A, B" and "A feat. B" → "A" ("A & B" stays: duos). */
 export const mainArtist = (s) => String(s ?? '').split(/\s*[,;]\s*|\s+(?:feat\.?|ft\.?|featuring)\s+/i)[0].trim();
-
-/** A lookup that couldn't finish now (not "there's no picture"). */
-class TryLater extends Error {}
 
 /**
  * dir: where pictures go. tracks(): the library's track rows. musicDir(): the music folder.
@@ -171,32 +169,11 @@ export function createArtistArt({ dir, tracks, musicDir, trackPage }) {
     }
   }
 
-  /** Deezer: by one of their tracks, else by an unambiguous name. */
+  /** Deezer: by one of their tracks, else by an unambiguous name (deezer.js). */
   async function fromDeezer(name, titles) {
-    const n = norm(name);
-    const clean = (s) => String(s ?? '').replace(/"/g, ' ').trim();
-    const real = (a) => (a?.picture_medium && !/\/artist\/\//.test(a.picture_medium) ? a.picture_medium : '');
-    for (const title of [...new Set(titles.map(clean).filter(Boolean))].slice(0, 3)) {
-      const d = await deezer(`/search?q=${encodeURIComponent(`artist:"${clean(name)}" track:"${title}"`)}&limit=10`);
-      const hit = (d.data ?? []).find((x) => norm(x.artist?.name) === n);
-      if (hit) return real(hit.artist) ? download(real(hit.artist), 'deezer') : null;
-    }
-    const d = await deezer(`/search/artist?q=${encodeURIComponent(clean(name))}&limit=10`);
-    const same = (d.data ?? []).filter((x) => norm(x.name) === n);
-    return same.length === 1 && real(same[0]) ? download(real(same[0]), 'deezer') : null;
-  }
-
-  async function deezer(query) {
-    let res;
-    try {
-      res = await fetch(`https://api.deezer.com${query}`, { headers: { 'User-Agent': UA }, signal: AbortSignal.timeout(15_000) });
-    } catch {
-      throw new TryLater('Couldn’t reach Deezer');
-    }
-    if (!res.ok) throw new TryLater(`Deezer returned ${res.status}`);
-    const data = await res.json().catch(() => ({}));
-    if (data.error) throw new TryLater(`Deezer: ${data.error.message ?? 'error'}`); // (e.g. "Quota limit exceeded")
-    return data;
+    const a = await findDeezerArtist(name, titles);
+    // (Deezer's stand-in for "no picture" has an empty image id: …/images/artist//…)
+    return a?.picture_medium && !/\/artist\/\//.test(a.picture_medium) ? download(a.picture_medium, 'deezer') : null;
   }
 
   async function download(url, from) {

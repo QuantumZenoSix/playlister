@@ -1,13 +1,16 @@
 /**
  * Your Spotify account (optional): once you allow it on Spotify's own sign-in page, Playlister can
- * see what you're playing (or played last), to offer adding it to a playlist. It uses your Spotify
- * app (the API key in Settings) and asks only for "currently playing" and "recently played".
+ * see what you're playing (or played last), to offer adding it to a playlist, and read your
+ * playlist named "Playlister" (the inbox, see inbox.js). It uses your Spotify app (the API key in
+ * Settings) and asks to see what's playing, what you played recently, and your playlists (which
+ * Spotify's playlist endpoints ask for); it never changes anything. Connections made before
+ * playlists were asked for still read public playlists.
  */
 import { HttpError } from './util.js';
 import { limitError, limitLeft, noteLimit, pace, retryAfter, whenReady } from './limits.js';
 import { SPOTIFY_GAP } from './spotifyapi.js';
 
-export const SCOPES = 'user-read-currently-playing user-read-recently-played';
+export const SCOPES = 'user-read-currently-playing user-read-recently-played playlist-read-private';
 const basic = ({ clientId, clientSecret }) => `Basic ${Buffer.from(`${clientId}:${clientSecret}`).toString('base64')}`;
 
 /** Spotify's sign-in page for your app. */
@@ -64,6 +67,7 @@ async function api(accessToken, path) {
   }
   if (res.status === 401) throw new HttpError(401, 'Spotify signed Playlister out: connect your account again in Settings');
   if (res.status === 403) throw new HttpError(403, 'Spotify didn’t allow this. In your Spotify app’s settings (User Management), add your account');
+  if (res.status === 404) throw new HttpError(404, 'Spotify says that doesn’t exist');
   if (!res.ok) throw new HttpError(502, `Spotify returned ${res.status}`);
   return res.json();
 }
@@ -81,6 +85,51 @@ const asTrack = (t) =>
         art: (t.album?.images ?? []).find((i) => i.width === 300)?.url ?? t.album?.images?.[0]?.url ?? '',
       }
     : null;
+
+/** Your playlists (yours and ones you follow; public ones at least): [{ id, name, owner, public, snapshot }] */
+export async function myPlaylists(accessToken) {
+  const out = [];
+  for (let offset = 0; offset < 2000; ) {
+    const page = await api(accessToken, `/me/playlists?limit=50&offset=${offset}`);
+    const items = page?.items ?? [];
+    for (const p of items) {
+      if (p?.id) out.push({ id: p.id, name: String(p.name ?? '').trim(), owner: p.owner?.id ?? '', public: p.public !== false, snapshot: p.snapshot_id ?? '' });
+    }
+    if (!page?.next || !items.length) break;
+    offset += items.length;
+  }
+  return out;
+}
+
+/**
+ * A playlist's tracks, in its order: [{ id, title, artist, album, duration, art, addedAt }] (local
+ * files and podcast episodes left out). Spotify's newer apps read playlists at /items, older ones
+ * at /tracks: /items first.
+ */
+export async function playlistTracks(accessToken, id) {
+  const out = [];
+  let route = 'items';
+  for (let offset = 0; offset < 20_000; ) {
+    let page;
+    try {
+      page = await api(accessToken, `/playlists/${encodeURIComponent(id)}/${route}?limit=100&offset=${offset}`);
+    } catch (err) {
+      if (route === 'items' && offset === 0 && err.status === 404) {
+        route = 'tracks';
+        continue;
+      }
+      throw err;
+    }
+    const items = page?.items ?? [];
+    for (const it of items) {
+      const t = asTrack(it?.item ?? it?.track);
+      if (t && !it.is_local) out.push({ ...t, addedAt: it.added_at ?? '' });
+    }
+    if (!page?.next || !items.length) break;
+    offset += items.length; // (pages can be shorter than asked for)
+  }
+  return out;
+}
 
 /** What you're playing on Spotify, else what you played last. → { track, playing, playedAt } | null */
 export async function nowPlaying(accessToken) {

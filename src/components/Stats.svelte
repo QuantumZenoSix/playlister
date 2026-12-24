@@ -18,7 +18,7 @@
   import { openSpotifyHistory } from '../lib/actions.js';
   import { copies } from '../lib/copies.svelte.js';
   import { sourceMeta, spotifyBlocked, youtubeBlocked } from '../lib/sources.js';
-  import { fmtCount, playlistHref } from '../lib/util.js';
+  import { fmtAgo, fmtCount, fmtSpan, playlistHref } from '../lib/util.js';
 
   /**
    * Stats: what you've listened to in Playlister over a period (from the play log, see
@@ -81,17 +81,7 @@
   }
 
   // ── Formatting ──────────────────────────────────────────────────────────
-  /** A length of time in words: "45 s", "38 min", "4 hr 12 min", "3 days 4 hr", "142 days". */
-  function dur(sec) {
-    sec = Math.max(0, Number(sec) || 0);
-    if (sec < 60) return `${Math.round(sec)} s`;
-    const m = Math.round(sec / 60);
-    if (m < 60) return `${m} min`;
-    const h = Math.floor(m / 60);
-    if (h < 48) return `${h} hr${m % 60 ? ` ${m % 60} min` : ''}`;
-    const d = Math.floor(h / 24);
-    return `${fmtCount(d)} days${h % 24 && d < 10 ? ` ${h % 24} hr` : ''}`;
-  }
+  const dur = fmtSpan;
   function bytes(b) {
     b = Number(b) || 0;
     if (b >= 1e12) return `${(b / 1e12).toFixed(1)} TB`;
@@ -101,15 +91,7 @@
     return `${b} B`;
   }
   const count = (n, word, many = `${word}s`) => `${fmtCount(n)} ${n === 1 ? word : many}`;
-  const rel = new Intl.RelativeTimeFormat(undefined, { numeric: 'auto' });
-  function ago(iso) {
-    const s = (Date.now() - Date.parse(iso)) / 1000;
-    if (s < 60) return 'just now';
-    if (s < 3600) return rel.format(-Math.round(s / 60), 'minute');
-    if (s < 86400) return rel.format(-Math.round(s / 3600), 'hour');
-    if (s < 30 * 86400) return rel.format(-Math.round(s / 86400), 'day');
-    return new Date(iso).toLocaleDateString([], { month: 'short', day: 'numeric', year: 'numeric' });
-  }
+  const ago = fmtAgo;
   const localDate = (key) => {
     const [y, m, d] = key.split('-').map(Number);
     return new Date(y, (m || 1) - 1, d || 1);

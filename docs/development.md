@@ -70,6 +70,9 @@ server/             Node side (runs inside Vite)
   files.js          the local music folder: browsing, index, tags, matching, dropped files
   art.js            local covers (folder image or embedded), cached per album folder
   artistart.js      artists' pictures: artist.jpg, else Spotify (artist page → oEmbed), else Deezer; downloaded once
+  inbox.js          the inbox (your Spotify playlist "Playlister"): inbox.csv, library matching, playlist suggestions
+  genres.js         artists' genres from Deezer (album genres as shares), learned in the background; genre fit
+  deezer.js         Deezer's public API: finding an artist (by a track of theirs), their album genres; paced
   util.js           small helpers (HttpError, atomic writes, paths)
 src/                the page (Svelte 5)
   App.svelte        layout, keyboard shortcuts, dialogs
@@ -171,6 +174,28 @@ src/                the page (Svelte 5)
 - **Chart colors** were checked with a palette validator for separation under color blindness on
   the dark surface. The source colors are darker steps of the source icons' colors, in a fixed
   order: Spotify, Bandcamp, YouTube, Local. Single-series charts use the accent color.
+
+### Home and the inbox
+
+- **Home** (`Home.svelte`, `GET /api/home`): this week's summary (`summarize` for a week), the
+  playlists played from lately (the latest play per playlist), and the inbox's summary.
+
+- `checkInbox` (library.js) runs 15 s after start, every 30 min, and from Home when the last
+  check is over 3 min old. It finds your own playlist named "Playlister" (`GET /me/playlists`,
+  owner = `/me`), and reads its tracks (`/playlists/{id}/items`, or `/tracks` for apps made before
+  Spotify's February 2026 changes) only when its `snapshot_id` changed.
+- Tracks not in `inbox.csv` yet are matched to the library (`libraryIndex`: Spotify id, else
+  title + first artist) and recorded once: `already` (in a playlist) or `pending`. Rows are never
+  looked at again, except `pending` ones, which become `already` when the track gets into a playlist
+  another way (`settleInbox`).
+- `suggester` (inbox.js): playlists by how many tracks by the artist they have; ties broken by
+  genre fit (cosine of the artist's genre shares and the playlist's summed shares, playlists with
+  at least 3 tracks of known genre); no artist match: the best genre fit of at least 0.6; fits
+  within 0.005 of each other are ties (no suggestion). `GET /api/inbox` starts learning genres
+  (genres.js) when a task has no suggestion: the tasks' artists first, then your playlists'
+  artists by track count.
+- `POST /api/inbox/apply` adds missing tracks (`insertTracks`, with the Spotify link) and appends
+  them (`appendToPlaylist`) in one write, then marks the rows `added`.
 
 ### Matching
 

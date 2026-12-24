@@ -4,6 +4,7 @@ Everyday use of Playlister: finding and organizing tracks, adding them, covers, 
 and keeping your library (imports, backups, moving playlists elsewhere). How tracks get their
 sources and how playback works is in [Sources and playback](sources-and-playback.md).
 
+- [Home and the inbox](#home-and-the-inbox)
 - [Finding and selecting tracks](#finding-and-selecting-tracks)
 - [Organizing](#organizing)
 - [Adding tracks](#adding-tracks)
@@ -16,6 +17,52 @@ sources and how playback works is in [Sources and playback](sources-and-playback
 - [Backups and starting over](#backups-and-starting-over)
 - [Moving playlists to another service (TuneMyMusic)](#moving-playlists-to-another-service-tunemymusic)
 - [Keyboard shortcuts](#keyboard-shortcuts)
+
+## Home and the inbox
+
+Playlister opens on **Home** (also at the top of the sidebar; *All tracks* is just below it):
+
+- **This week:** listening time (compared with the week before), plays, your most played artist,
+  and days in a row with something played. *More stats* opens [Stats](#stats).
+- **Played lately:** the playlists you played from most recently, newest first. Click one to
+  open it, or its ▶ to play it. Until you've played from a playlist, your first playlists show.
+- **From Spotify** (the inbox): tracks to put into playlists, when there are any (then this
+  comes first).
+
+### The inbox: adding tracks from anywhere with Spotify
+
+Make a playlist named **Playlister** on Spotify (yours, public) and add tracks to it from
+anywhere: the Spotify app on your phone, a friend's link, the radio. With your
+[Spotify account connected](spotify.md#your-spotify-account), Playlister reads it a little after
+it starts, every half hour, and when you open Home (*Check now* reads it right away). It reads
+the tracks again only when Spotify says the playlist changed.
+
+Each track is looked at **once**:
+
+- already in one of your playlists (the same Spotify track, or the same title and artist):
+  nothing to do;
+- otherwise it's a task on Home: *N tracks to put into playlists*.
+
+**Put them into playlists…** opens a window listing them, each with a playlist already chosen
+for it, and why:
+
+1. the playlist with the **most tracks by that artist** (✦ "39 tracks by Igorrr"). When several
+   have as many, the one whose genres fit the artist best;
+2. no playlist has that artist yet: the playlist whose **genres** fit the artist best. Genres come
+   from Deezer, per artist (Spotify no longer gives them); Playlister learns your playlists'
+   genres in the background the first time, a few minutes for a big library, and suggestions
+   fill in as it goes;
+3. still nothing clear (a tie, or an artist nobody knows): **you choose**.
+
+Change any with its playlist button (it has a search box; suggested playlists are at the top).
+Ticked tracks are added together: a track that isn't in your library yet is added to it, with its
+Spotify link; one that is (in no playlist) is just put into the playlist. **✕** leaves a track
+out: it won't come back (*Left out* at the bottom brings it back). Tasks you do yourself, by
+adding the track to a playlist some other way, count as done too.
+
+It only goes one way: what's in your Spotify playlist ends up in Playlister, and taking tracks
+out of it on Spotify changes nothing here. What became of each track is kept in
+`data/inbox.csv`, so none is handled twice. Playlister never changes anything on Spotify.
 
 ## Finding and selecting tracks
 

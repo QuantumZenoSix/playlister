@@ -14,6 +14,8 @@
   import SelectionBar from './components/SelectionBar.svelte';
   import PromptDialog from './components/PromptDialog.svelte';
   import FileBrowser from './components/FileBrowser.svelte';
+  import Home from './components/Home.svelte';
+  import InboxDialog from './components/InboxDialog.svelte';
   import LinkSearch from './components/LinkSearch.svelte';
   import LinkReviewDialog from './components/LinkReviewDialog.svelte';
   import SpotifyConnectDialog from './components/SpotifyConnectDialog.svelte';
@@ -189,7 +191,9 @@
       <button class="icon-btn" title="Settings" aria-label="Settings" onclick={openSettings}><Icon name="settings" /></button>
     </header>
 
-    {#if store.view.kind === 'stats'}
+    {#if store.view.kind === 'home'}
+      <Home />
+    {:else if store.view.kind === 'stats'}
       <Stats />
     {:else}
       <Hero />
@@ -216,6 +220,7 @@
 <SpotifyConnectDialog />
 <QueuePanel />
 <ImportDialog />
+<InboxDialog />
 <SpotifyHistoryDialog />
 <CoverDialog />
 <NowPlaying />

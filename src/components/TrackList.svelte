@@ -244,12 +244,12 @@
       {:else if store.view.kind === 'playlist' && !store.currentList}
         <div class="empty-icon"><Icon name="library" /></div>
         <h3>This playlist doesn’t exist</h3>
-        <p>It may have been deleted. Have a look in <a href="#/">All tracks</a>.</p>
+        <p>It may have been deleted. Have a look in <a href="#/all">All tracks</a>.</p>
       {:else if store.currentList}
         <div class="empty-icon"><Icon name="note" /></div>
         <h3>This playlist is empty</h3>
         <p>
-          Add tracks below, or drag tracks you already have from <a href="#/">All tracks</a> (or any playlist) onto it in the
+          Add tracks below, or drag tracks you already have from <a href="#/all">All tracks</a> (or any playlist) onto it in the
           sidebar.
         </p>
         {@render addButtons(store.currentList.id)}
