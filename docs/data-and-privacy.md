@@ -117,10 +117,24 @@ services' own privacy policies (YouTube's is loaded in its privacy-enhanced "noc
 
 ## Security
 
-- The server listens on this computer only (`127.0.0.1`) and has **no authentication**. The folder
-  picker can list any folder your user can read, so don't expose it on a network (`--host`) unless
-  you trust that network.
-- API requests need a custom header that other websites can't send.
+- **Who can use it.** Out of the box, the server listens on this computer only (`127.0.0.1`), and
+  even when it listens further (`HOST=0.0.0.0`, a container), it answers only this computer, and
+  nothing passed on by a proxy, until it has a **password**. With one, everyone signs in: on this
+  computer too. Set it in **Settings → Password**, or with `PLAYLISTER_PASSWORD` (which then can't
+  be changed in Settings). `PLAYLISTER_OPEN=1` lets every address in without a password: only for
+  a network you fully trust, since the folder picker can list any folder the server can read.
+- **The password** is kept in `settings.json` as a scrypt hash, never as itself. Signing in sets a
+  session cookie (HttpOnly, 30 days), signed with a key in `.cache/session-key`; changing or
+  removing the password signs every other device out. Wrong passwords are slowed down, and after
+  10 in 15 minutes from one address, refused for a while. Forgot it? Remove `password` from
+  `settings.json` (or change `PLAYLISTER_PASSWORD`) and restart. A backup without the Spotify key
+  leaves the password out too, and restoring a backup never changes the password.
+- **On the internet,** put it behind HTTPS (a reverse proxy such as Caddy), or keep it on a private
+  network like Tailscale: a password sent over plain HTTP can be read along the way.
+- API requests need a custom header that other websites can't send. Names other than IP
+  addresses that you open it by go in `ALLOWED_HOSTS` (Vite refuses names it doesn't know, which
+  stops other websites from reaching it through DNS tricks).
+- The dev server (`npm run dev`) never serves the data folder or `.env` files.
 - Audio streaming only serves files your tracks point to, and only audio/video types.
 - The Spotify client secret and account sign-in stay on the server: they're never sent to the page.
 
@@ -134,4 +148,10 @@ MUSIC_DIR=/mnt/media/music   # folder with your Artist/Album folders
 DATA_DIR=data                # where the library lives
 SPOTIFY_CLIENT_ID=…          # optional, for searching Spotify (or set it in Settings)
 SPOTIFY_CLIENT_SECRET=…
+PLAYLISTER_PASSWORD=…        # everyone signs in with it (or set one in Settings → Password)
+HOST=0.0.0.0                 # listen on the network too (default: this computer only)
+ALLOWED_HOSTS=nas.tail1234.ts.net   # names you'll open it by, besides IP addresses
+PLAYLISTER_OPEN=1            # no password, every address may use it (a network you trust)
 ```
+
+To run it on a server (Docker, or as a service), see [Running Playlister in Docker](docker.md).

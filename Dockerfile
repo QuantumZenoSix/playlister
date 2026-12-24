@@ -1,0 +1,39 @@
+# Playlister in a container: the built page and its server (vite preview), on port 4173.
+#
+#   docker build -t playlister .
+#   docker run -d -p 4173:4173 -e PLAYLISTER_PASSWORD='…' \
+#     -v "$PWD/data:/data" -v "$HOME/Music:/music:ro" playlister
+#
+# Or `docker compose up -d` (compose.yaml). More in README.md → "Running it on a server".
+FROM node:22-alpine
+
+# yt-dlp: what Playlister falls back on when YouTube's search page doesn't answer. Only its core
+# (searching needs no ffmpeg, which the full package brings: ~500 MB). Leave it out with
+# --build-arg YTDLP=false (it brings Python along).
+ARG YTDLP=true
+RUN if [ "$YTDLP" = "true" ]; then apk add --no-cache yt-dlp-core; fi
+
+WORKDIR /app
+COPY package.json package-lock.json ./
+RUN npm ci --no-audit --no-fund
+COPY . .
+# Vite bundles its config into node_modules/.vite-temp when it starts: writable by whichever user
+# the server runs as (node, uid 1000, unless you pick another with --user / `user:`).
+RUN npm run build \
+  && mkdir -p /data /music node_modules/.vite node_modules/.vite-temp \
+  && chown node:node /data \
+  && chmod 1777 node_modules/.vite node_modules/.vite-temp
+
+# The library lives in /data (mount it), your music in /music (mount it, read-only is fine).
+# HOST=0.0.0.0 listens beyond the container; Playlister itself still only answers other addresses
+# once it has a password (PLAYLISTER_PASSWORD, or Settings → Password), or with PLAYLISTER_OPEN=1.
+ENV DATA_DIR=/data \
+    MUSIC_DIR=/music \
+    HOST=0.0.0.0
+USER node
+EXPOSE 4173
+VOLUME ["/data"]
+HEALTHCHECK --interval=60s --timeout=5s --start-period=30s \
+  CMD wget -qO /dev/null --header 'X-Playlister: 1' http://127.0.0.1:4173/api/auth || exit 1
+# (node, not npx: npx wants a home folder, which a --user without one lacks)
+CMD ["node", "node_modules/vite/bin/vite.js", "preview", "--port", "4173", "--strictPort"]

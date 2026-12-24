@@ -35,8 +35,13 @@ async function send(path, init) {
   }
 }
 
+/** Called when the server says "sign in" (auth.svelte.js sets it; the page then shows SignIn). */
+let onSignIn = () => {};
+export const whenSignInNeeded = (fn) => (onSignIn = fn);
+
 async function fail(res) {
   const data = await res.json().catch(() => null);
+  if (res.status === 401 && data?.login) onSignIn();
   return new Error(data?.error ?? `Request failed (${res.status})`);
 }
 

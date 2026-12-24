@@ -73,6 +73,7 @@ server/             Node side (runs inside Vite)
   inbox.js          the inbox (your Spotify playlist "Playlister"): inbox.csv, library matching, playlist suggestions
   genres.js         artists' genres from Deezer (album genres as shares), learned in the background; genre fit
   deezer.js         Deezer's public API: finding an artist (by a track of theirs), their album genres; paced
+  auth.js           the optional password: scrypt hash, signed session cookies, this-computer-only without one
   util.js           small helpers (HttpError, atomic writes, paths)
 src/                the page (Svelte 5)
   App.svelte        layout, keyboard shortcuts, dialogs
@@ -95,6 +96,8 @@ src/                the page (Svelte 5)
   components/       Sidebar, Hero (playlist header), TrackList/TrackRow, SearchBox, Player,
                     PlayerDock, QueuePanel, SelectionBar, JobStatus, Stats, and the dialogs
     charts/         Stats' charts: Columns, Heatmap, Segmented (one whole in parts), Ranked, Card, Scope (what a tile counts)
+Dockerfile          the server in a container (vite preview on 4173; /data and /music mounted)
+compose.yaml        the same with Docker Compose (PLAYLISTER_PASSWORD, volumes)
 ```
 
 ## How it fits together

@@ -447,7 +447,7 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, spotif
     const data = await db.load();
     const { settings } = await config();
     const entries = Object.fromEntries(Object.entries(raw).map(([k, v]) => [k, new Uint8Array(v)]));
-    const { spotifyApi, spotifyUser: account, ...withoutSecret } = settings;
+    const { spotifyApi, spotifyUser: account, password, ...withoutSecret } = settings;
     const json = (v) => strToU8(JSON.stringify(v, null, 2) + '\n');
     entries['settings.json'] = json(includeSecrets ? settings : withoutSecret);
     if (job?.proposals?.some((p) => !p.linked)) {
@@ -1846,6 +1846,8 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, spotif
 
   return {
     config,
+    /** settings.json, for the password (auth.js). */
+    settingsStore: { read: readSettings, write: writeSettings },
 
     /**
      * Starts the background work, once the app is actually being served (`vite` or `vite
@@ -2176,6 +2178,7 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, spotif
       // API key if the backup has one); anything the backup doesn't mention is left alone.
       const saved = parse('settings.json');
       const patch = isObject(saved) ? { ...saved } : {};
+      delete patch.password; // (a restore never changes who may sign in)
       patch.library = { ...(isObject(saved?.library) ? saved.library : {}), restoredAt: new Date().toISOString() };
       await writeSettings(patch);
 

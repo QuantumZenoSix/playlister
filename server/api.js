@@ -90,10 +90,16 @@
  *   POST   /api/auto-link/preview            { trackIds? } → proposed local files
  *   POST   /api/auto-link/apply              { links: [{ id, local }] }
  *
+ *   GET    /api/auth                         { required, signedIn, fromEnv, open, local }: is a password needed (auth.js)
+ *   POST   /api/auth/login                   { password } → signs in (a session cookie)
+ *   POST   /api/auth/logout                  signs out
+ *   PUT    /api/auth/password                { current?, password }: set, change or ('') remove the password
+ *
  *   GET    /api/browse?scope=&path=&show=    folder listing for the picker
  *   GET    /api/local-files?q=               search the music folder
  *
- * Every request except audio streaming, cover art, artist pictures and the Spotify redirects must send `X-Playlister: 1`. Browsers can't add custom
+ * With a password set, every request needs a signed-in session (a cookie); without one, only this computer is
+ * answered (auth.js). Every request except audio streaming, cover art, artist pictures and the Spotify redirects must send `X-Playlister: 1`. Browsers can't add custom
  * headers to cross-site requests without a CORS preflight, so other websites can't read your
  * folders or change your library.
  */
@@ -102,11 +108,19 @@ import fsp from 'node:fs/promises';
 import { pipeline } from 'node:stream/promises';
 import { Transform } from 'node:stream';
 import { createLibrary } from './library.js';
+import { createAuth } from './auth.js';
 import { mediaType } from './files.js';
 import { HttpError } from './util.js';
 
-export function createApi(options) {
+export function createApi({ password = '', open = false, ...options }) {
   const library = createLibrary(options);
+  const auth = createAuth({
+    dataDir: options.dataDir,
+    readSettings: library.settingsStore.read,
+    writeSettings: library.settingsStore.write,
+    envPassword: password,
+    open,
+  });
 
   const routes = [
     ['GET', 'library', () => library.snapshot()],
@@ -201,6 +215,8 @@ export function createApi(options) {
     ['POST', 'auto-link/preview', ({ json }) => json().then(library.autoLinkPreview)],
     ['POST', 'auto-link/apply', ({ json }) => json().then(library.autoLinkApply)],
 
+    ['PUT', 'auth/password', ({ req, res, json }) => json().then((input) => auth.setPassword(req, res, input))],
+
     ['GET', 'browse', ({ q }) => library.browse({ scope: q.get('scope'), at: q.get('path'), show: q.get('show') })],
     ['GET', 'local-files', async ({ q }) => ({ files: await library.searchFiles(q.get('q') ?? '') })],
   ].map(([method, pattern, fn]) => ({ method, parts: pattern.split('/'), fn }));
@@ -223,6 +239,17 @@ export function createApi(options) {
       throw new HttpError(400, 'Malformed URL');
     }
     const reading = req.method === 'GET' || req.method === 'HEAD';
+
+    // Signing in and out, and whether you need to, work before you're signed in (auth.js).
+    if (parts[0] === 'auth' && parts.length <= 2 && parts[1] !== 'password') {
+      if (req.headers['x-playlister'] !== '1') throw new HttpError(403, 'Missing X-Playlister header');
+      if (parts.length === 1 && reading) return sendJson(res, 200, await auth.status(req));
+      if (parts[1] === 'login' && req.method === 'POST') return sendJson(res, 200, await auth.login(req, res, await readJson(req)));
+      if (parts[1] === 'logout' && req.method === 'POST') return sendJson(res, 200, auth.logout(req, res));
+      throw new HttpError(404, 'Not found');
+    }
+    // Everything else: only when signed in (with a password), or from this computer (without).
+    await auth.check(req);
 
     // <audio> and <img> elements can't send headers; these only serve what tracks point to.
     if (parts[0] === 'local' && parts.length === 2 && reading) return streamLocal(req, res, parts[1]);
@@ -325,7 +352,7 @@ export function createApi(options) {
       const status = err instanceof HttpError ? err.status : 500;
       if (status === 500) console.error('[playlister]', err);
       if (res.headersSent) return res.destroy();
-      sendJson(res, status, { error: status === 500 ? 'Internal server error' : err.message });
+      sendJson(res, status, { error: status === 500 ? 'Internal server error' : err.message, ...(err.login ? { login: true } : {}) });
     }
   }
 

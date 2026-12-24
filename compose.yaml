@@ -1,0 +1,25 @@
+# Playlister on a server: `docker compose up -d`, then open http://<this machine>:4173 and sign in.
+# Put PLAYLISTER_PASSWORD (and MUSIC_DIR) in a .env file next to this one, or in the environment.
+services:
+  playlister:
+    build: .
+    image: playlister
+    ports:
+      - "4173:4173"
+    environment:
+      # Everyone signs in with it. Needed to use Playlister from anywhere but the container itself.
+      PLAYLISTER_PASSWORD: ${PLAYLISTER_PASSWORD:?Set PLAYLISTER_PASSWORD in .env or the environment}
+      # Names you'll open it by, other than IP addresses (Vite refuses names it doesn't know):
+      # ALLOWED_HOSTS: nas.tail1234.ts.net,music.example.com
+      # A Spotify developer app (optional; can also be set in Settings):
+      # SPOTIFY_CLIENT_ID: ""
+      # SPOTIFY_CLIENT_SECRET: ""
+    volumes:
+      # The library: tracks, playlists, plays, settings, backups. The container runs as uid 1000:
+      # this folder must be writable by it (or set `user:` below to your own uid:gid).
+      - ./data:/data
+      # Your music (the folder holding Artist/Album folders), read-only. Using a library from
+      # another computer? Mount the music at the path it had there, or pick /music in Settings.
+      - ${MUSIC_DIR:-~/Music}:/music:ro
+    # user: "1000:1000"
+    restart: unless-stopped

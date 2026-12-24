@@ -79,7 +79,9 @@ it can't see any account.
   connected before it asked for playlists, it still reads a public *Playlister* playlist; if
   Spotify refuses, Home asks you to connect again.)
 - Spotify then sends you back to `http://127.0.0.1:<port>/`, which must be a Redirect URI in your
-  Spotify app (step 2 above).
+  Spotify app (step 2 above). Playlister on another computer (a server)? Open it there through an
+  SSH tunnel to connect, once: `ssh -L 4173:127.0.0.1:4173 <server>`, then `http://127.0.0.1:4173`
+  (see [Running Playlister in Docker → Spotify](docker.md#spotify)).
 - The sign-in is kept in `data/settings.json` (left out of backups along with the key when you
   untick that). *Disconnect* removes it.
 - While your Spotify app is in development mode, Spotify only lets accounts listed under its *User

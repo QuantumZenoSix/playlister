@@ -105,6 +105,25 @@ Then set your **local music folder** in ⚙ Settings (the folder holding your `A
 folders), if you have one. Optionally, add a free [Spotify API key](docs/spotify.md) to search
 Spotify and auto-link whole playlists.
 
+## Running it on a server
+
+Playlister isn't a static site: the page needs its server (your library, local files, the
+lookups on Spotify, YouTube and Bandcamp). It runs anywhere Node.js or Docker does: a home server,
+a NAS, a small VPS. Until it has a **password**, it only answers the machine it runs on.
+
+With Docker (`Dockerfile` and `compose.yaml` are included), from the project folder:
+
+```sh
+mkdir -p data                                           # your library (create it yourself)
+printf 'PLAYLISTER_PASSWORD=choose-a-good-one\nMUSIC_DIR=/mnt/media/music\n' >> .env
+docker compose up -d --build                            # then open http://<server>:4173
+```
+
+**[Running Playlister in Docker](docs/docker.md)** has the rest: `docker run` without Compose,
+the settings, folders and permissions, moving your library over, opening it from other devices
+(Tailscale, HTTPS with Caddy), connecting your Spotify account, updating, running it as a service
+without Docker, and troubleshooting.
+
 ## Documentation
 
 | Guide | What's in it |
@@ -112,6 +131,7 @@ Spotify and auto-link whole playlists.
 | [User guide](docs/user-guide.md) | Finding, selecting and organizing tracks; adding them; covers, lengths and the queue; importing a newer Spotify export; backups; moving playlists to another service; keyboard shortcuts |
 | [Sources and playback](docs/sources-and-playback.md) | The core idea: one track, many sources. How each service plays (and its limits), how a source is chosen, and every way of linking tracks: local files, in-page search, quiet linking, auto-link |
 | [Spotify](docs/spotify.md) | Full tracks vs previews, the optional Spotify API key and account connection, and Spotify's rate limits |
+| [Running Playlister in Docker](docs/docker.md) | Running it on a server or NAS with Docker (or as a service): the password, folders, other devices, HTTPS, updating, troubleshooting |
 | [Your data and privacy](docs/data-and-privacy.md) | Where everything is stored, the CSV format (hand edits welcome), what leaves your computer, security, configuration |
 | [FAQ](docs/faq.md) | "Do I need Premium?", "Does it remove ads?", "Should I cancel Spotify?" and more |
 | [Development](docs/development.md) | How it's built, the project layout, how the pieces work together, and how to work on it |

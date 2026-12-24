@@ -1,3 +1,5 @@
+import fs from 'node:fs';
+import fsp from 'node:fs/promises';
 import path from 'node:path';
 import { createApi } from './api.js';
 import { expandHome, tildify } from './util.js';
@@ -6,18 +8,35 @@ import { expandHome, tildify } from './util.js';
  * Vite plugin that mounts the Playlister API on both `vite` (dev) and `vite preview`,
  * so a single command runs the whole app.
  *
- * @param {{ musicDir?: string, dataDir?: string, spotifyClientId?: string, spotifyClientSecret?: string }} options
- *   defaults; the in-app settings win
+ * @param {{ musicDir?: string, dataDir?: string, spotifyClientId?: string, spotifyClientSecret?: string,
+ *   password?: string, open?: boolean }} options defaults; the in-app settings win. password: everyone
+ *   signs in with it (PLAYLISTER_PASSWORD); open: without a password, answer every address, not just
+ *   this computer (PLAYLISTER_OPEN=1). See auth.js.
  */
 export function playlister(options = {}) {
   let api;
   let dataDir;
 
   async function announce(server) {
-    const { musicDir } = await api.library.config();
+    const { musicDir, settings } = await api.library.config();
+    const who = options.password
+      ? 'everyone signs in (PLAYLISTER_PASSWORD)'
+      : settings.password
+        ? 'everyone signs in (Settings → Password)'
+        : options.open
+          ? 'anyone who can reach it, no password (PLAYLISTER_OPEN=1)'
+          : 'this computer only (set a password to use it from elsewhere)';
     server.config.logger.info(
-      ['', '  ♪ Playlister', `    Library data: ${tildify(dataDir)}`, `    Local music:  ${tildify(musicDir)}`, ''].join('\n'),
+      ['', '  ♪ Playlister', `    Library data: ${tildify(dataDir)}`, `    Local music:  ${tildify(musicDir)}`, `    Who can use it: ${who}`, ''].join('\n'),
     );
+    // (A data folder Docker made by itself belongs to root: nothing could be saved.)
+    const writable = await fsp.mkdir(dataDir, { recursive: true }).then(() => fsp.access(dataDir, fs.constants.W_OK)).then(() => true, () => false);
+    if (!writable) {
+      const uid = process.getuid?.();
+      server.config.logger.warn(
+        `  ⚠ Can't write to ${dataDir}: nothing can be saved. Make it writable by the user Playlister runs as${uid != null ? ` (uid ${uid})` : ''}.\n`,
+      );
+    }
   }
 
   /**
@@ -42,7 +61,14 @@ export function playlister(options = {}) {
         options.spotifyClientId && options.spotifyClientSecret
           ? { clientId: options.spotifyClientId, clientSecret: options.spotifyClientSecret }
           : null;
-      api = createApi({ root: config.root, dataDir, musicDir: resolve(options.musicDir || '~/Music'), spotifyApi });
+      api = createApi({
+        root: config.root,
+        dataDir,
+        musicDir: resolve(options.musicDir || '~/Music'),
+        spotifyApi,
+        password: options.password || '',
+        open: Boolean(options.open),
+      });
     },
     configureServer(server) {
       printLocalhost(server);

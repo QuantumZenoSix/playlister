@@ -1,0 +1,14 @@
+# Never in the image: your library and settings (with your Spotify key), personal exports,
+# local environment files, and what the build makes again.
+data
+*.CSV
+.env
+.env.*
+!.env.example
+node_modules
+dist
+.git
+.vscode
+.idea
+*.tmp
+.DS_Store

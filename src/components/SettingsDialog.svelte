@@ -9,6 +9,7 @@
   import { toast } from '../lib/toast.svelte.js';
   import { fmtCount, fmtLeft } from '../lib/util.js';
   import { copies, gb } from '../lib/copies.svelte.js';
+  import { auth, loadAuth, setPassword, signOut } from '../lib/auth.svelte.js';
   import {
     connectSpotifyAccount,
     disconnectSpotifyAccount,
@@ -25,6 +26,7 @@
   let error = $state('');
   let saving = $state(false);
   let withKey = $state(true); // put the Spotify API key in downloaded backups
+  let pw = $state({ current: '', next: '', busy: false, error: '' }); // the password section
 
   const info = $derived(store.info);
   const lib = $derived(info.library);
@@ -47,11 +49,28 @@
       sp = { clientId: '', clientSecret: '' };
       error = '';
       saving = false;
+      pw = { current: '', next: '', busy: false, error: '' };
+      loadAuth();
       if (!dialog.open) dialog.showModal();
     });
   });
 
   const close = () => (ui.settings = false);
+
+  /** Sets, changes or (with '') removes the password. */
+  async function savePassword(next) {
+    if (next && next.length < 8) return void (pw.error = 'Use at least 8 characters');
+    pw.busy = true;
+    pw.error = '';
+    try {
+      await setPassword(pw.current, next);
+      toast(next ? (auth.required ? 'Password saved: everyone signs in with it now' : 'Password saved') : 'Password removed: only this computer can open Playlister now');
+      pw = { current: '', next: '', busy: false, error: '' };
+    } catch (err) {
+      pw.error = err.message;
+      pw.busy = false;
+    }
+  }
 
   async function browseMusic() {
     const p = await pickPath({
@@ -293,6 +312,36 @@
           </section>
 
           <section>
+            <h3><Icon name="lock" />Password <small>{auth.required ? 'on' : 'off'}</small></h3>
+            {#if auth.fromEnv}
+              <p class="note top">Set by <code>PLAYLISTER_PASSWORD</code> where Playlister runs: change it there. Everyone signs in with it.</p>
+              <div class="buttons"><button type="button" class="btn ghost sm" onclick={signOut}>Sign out</button></div>
+            {:else if auth.required}
+              <p class="note top">Everyone signs in with it, on this computer too. Changing it signs every other device out.</p>
+              <div class="pair">
+                <input class="input" type="password" placeholder="Current password" autocomplete="current-password" bind:value={pw.current} aria-label="Current password" />
+                <input class="input" type="password" placeholder="New password (8+ characters)" autocomplete="new-password" bind:value={pw.next} aria-label="New password" />
+              </div>
+              <div class="buttons">
+                <button type="button" class="btn ghost sm" disabled={pw.busy || !pw.current || !pw.next} onclick={() => savePassword(pw.next)}>Change password</button>
+                <button type="button" class="btn ghost sm danger-text" disabled={pw.busy || !pw.current || (!auth.local && !auth.open)} title={!auth.local && !auth.open ? 'Remove it on the computer Playlister runs on' : ''} onclick={() => savePassword('')}>Remove it</button>
+                <span class="grow"></span>
+                <button type="button" class="btn ghost sm" onclick={signOut}>Sign out</button>
+              </div>
+            {:else}
+              <p class="note top">
+                Off: only this computer can open Playlister{auth.open ? ' (and, with PLAYLISTER_OPEN=1, every device on your network)' : ''}. Set one to open
+                it from your phone or another computer (Playlister on a server, or in a container): everyone then signs in with it.
+              </p>
+              <div class="line">
+                <input class="input" type="password" placeholder="New password (8+ characters)" autocomplete="new-password" bind:value={pw.next} aria-label="New password" />
+                <button type="button" class="btn ghost sm" disabled={pw.busy || !pw.next} onclick={() => savePassword(pw.next)}>Set password</button>
+              </div>
+            {/if}
+            {#if pw.error}<p class="error" role="alert"><Icon name="alert" />{pw.error}</p>{/if}
+          </section>
+
+          <section>
             <h3><Icon name="reset" />Start over</h3>
             <div class="buttons">
               <button type="button" class="btn ghost sm danger-text" onclick={startOver}>Start over…</button>
@@ -431,6 +480,9 @@
     flex: 1;
     min-width: 0;
   }
+  .pair + .buttons {
+    margin-top: 10px;
+  }
   .side {
     flex: none;
     width: 92px;
@@ -442,6 +494,9 @@
   .mono {
     font-family: ui-monospace, 'JetBrains Mono', 'SF Mono', Menlo, monospace;
     font-size: 12.5px;
+  }
+  .note.top {
+    margin: 0 0 10px;
   }
   .note {
     margin: 10px 0 0;

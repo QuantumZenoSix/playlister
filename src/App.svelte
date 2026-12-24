@@ -15,6 +15,8 @@
   import PromptDialog from './components/PromptDialog.svelte';
   import FileBrowser from './components/FileBrowser.svelte';
   import Home from './components/Home.svelte';
+  import SignIn from './components/SignIn.svelte';
+  import { auth, loadAuth } from './lib/auth.svelte.js';
   import ShortcutsDialog from './components/ShortcutsDialog.svelte';
   import InboxDialog from './components/InboxDialog.svelte';
   import LinkSearch from './components/LinkSearch.svelte';
@@ -46,7 +48,9 @@
   let main = $state();
   let scrolled = $state(false);
 
-  onMount(() => {
+  onMount(async () => {
+    await loadAuth(); // (with a password and no session, only the sign-in shows)
+    if (auth.needed) return;
     store.refresh();
     jobs.poll(); // pick up a YouTube lookup that's still running
     copies.refresh(); // a network music folder: copies of its files on this computer
@@ -156,7 +160,9 @@
 
 <svelte:window {onhashchange} {onfocus} {onkeydown} onresize={closeMenu} />
 
-{#if store.loaded && !store.info.initialized}
+{#if auth.needed}
+  <SignIn />
+{:else if store.loaded && !store.info.initialized}
   <Welcome />
 {:else}
 <div
