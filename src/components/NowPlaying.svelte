@@ -48,11 +48,7 @@
 
   function moreByArtist() {
     close();
-    const show = () => (store.query = mainArtist);
-    if (location.hash && location.hash !== '#/') {
-      location.hash = '#/';
-      setTimeout(show, 0); // (after the route change, which clears the search)
-    } else show();
+    store.searchEverywhere(mainArtist);
   }
 
   function showCover() {

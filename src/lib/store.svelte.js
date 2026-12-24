@@ -220,10 +220,23 @@ class Store {
     );
   }
 
+  #queryAfterRoute = null;
+
+  /** Another view: its own sort, filters and search (empty, unless searchEverywhere asked for one). */
   setRoute() {
     this.view = parseRoute();
     this.sort = null;
     this.filters = {};
+    this.query = this.#queryAfterRoute ?? '';
+    this.#queryAfterRoute = null;
+  }
+
+  /** Shows All tracks searched for `q` (from wherever you are). */
+  searchEverywhere(q) {
+    if (location.hash && location.hash !== '#/') {
+      this.#queryAfterRoute = q; // (set by setRoute, once the route has changed)
+      location.hash = '#/';
+    } else this.query = q;
   }
 
   cycleSort(key) {

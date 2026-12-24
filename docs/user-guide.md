@@ -28,6 +28,8 @@ sources and how playback works is in [Sources and playback](sources-and-playback
 
   Case and accents don't count. The best matches come first (unless a column is sorted), the
   matched letters are highlighted, and the box says how many match of the tracks here ("5/123").
+  The search belongs to the list you're looking at: opening another playlist (or *All tracks*, or
+  going back) starts with an empty box.
   Esc clears it.
 - **Select tracks** like in a file manager: click, Shift-click for a range, Ctrl/⌘-click to add or
   remove, Ctrl/⌘+A for everything shown. A bar appears with how many are selected of those shown
@@ -139,6 +141,12 @@ link, a Spotify search for them).
 - **The cover** shows it large. Esc or a click closes it.
 - **The small player button** (only for Spotify and YouTube) shows or hides that service's own
   player, bottom right; it keeps playing either way.
+- **Share** (right side) copies the track's public link, to paste anywhere. With several sources
+  (Spotify, YouTube, Bandcamp…) it asks which, the one playing first, or copies them all, one per
+  line under the track's name. A local file has no public link, so a track with only a file has
+  nothing to share. If the browser won't let Playlister copy (when you open it by its network
+  address), the link is shown for you to copy. On a phone, the mute button makes room for it:
+  phones have their own volume buttons.
 
 ## The queue
 

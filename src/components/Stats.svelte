@@ -182,13 +182,7 @@
       : [],
   );
 
-  function searchLibrary(q) {
-    const show = () => (store.query = q);
-    if (location.hash && location.hash !== '#/') {
-      location.hash = '#/';
-      setTimeout(show, 0); // (after the route change, which clears the search)
-    } else show();
-  }
+  const searchLibrary = (q) => store.searchEverywhere(q);
   function playTop(t) {
     const list = (L?.tracks ?? []).map((x) => x.id && store.byId.get(x.id)).filter((x) => x && isPlayable(x));
     player.play(t, list.includes(t) ? list : [t], { label: 'Your top tracks', playlistId: null });

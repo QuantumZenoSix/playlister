@@ -67,3 +67,26 @@ export const dirname = (p) => {
 };
 
 export const basename = (p) => String(p).slice(String(p).lastIndexOf('/') + 1);
+
+/**
+ * Copies text to the clipboard. → whether it worked. (The Clipboard API needs a secure page, which
+ * a Playlister opened by its network address isn't; the older copy command still works there.)
+ */
+export async function copyText(text) {
+  try {
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch {}
+  const area = document.createElement('textarea');
+  area.value = text;
+  area.setAttribute('readonly', '');
+  area.style.cssText = 'position:fixed;top:0;left:0;opacity:0';
+  document.body.append(area);
+  area.select();
+  let ok = false;
+  try {
+    ok = document.execCommand('copy');
+  } catch {}
+  area.remove();
+  return ok;
+}

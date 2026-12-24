@@ -8,7 +8,7 @@ import { undoable } from './undo.js';
 import { api, download } from './api.js';
 import { sourceHref, sourceMeta, spotifyBlocked, spotifyReason, spotifyTrackId, youtubeBlocked, youtubeReason } from './sources.js';
 import { spotifyNow } from './spotifynow.svelte.js';
-import { dirname, fmtCount, fmtWait, playlistHref } from './util.js';
+import { copyText, dirname, fmtCount, fmtWait, playlistHref } from './util.js';
 
 const report = (err) => toast(err.message, 'error');
 const named = (t) => `“${t.title || 'Untitled'}”`;
@@ -1134,6 +1134,49 @@ export function openAddToPlaylistMenu(anchor, rows) {
   openMenu(anchor, playlistTargets((target) => (target ? addTracks(target, ids) : promptNewPlaylist({ trackIds: ids })), { exclude: here }), {
     search: true,
   });
+}
+
+// ── Sharing ──────────────────────────────────────────────────────────────
+
+/** A track's public links (every source but its local file), the one it's playing from first: [{ source, label, icon, href }] */
+export function trackLinks(t, playing = null) {
+  if (!t) return [];
+  const links = store.sources
+    .filter((s) => s !== 'local')
+    .map((s) => ({ source: s, href: sourceHref(s, t[s]) }))
+    .filter((x) => x.href)
+    .map((x) => ({ ...x, label: sourceMeta(x.source).label, icon: sourceMeta(x.source).icon }));
+  return links.sort((a, b) => (b.source === playing) - (a.source === playing));
+}
+
+/** Copies text, or shows it to copy by hand when the browser won't let the page do it. */
+async function copyOrShow(text, done, what = 'link') {
+  if (await copyText(text)) return toast(done);
+  await ask({
+    title: `Copy the ${what}`,
+    message: 'Your browser didn’t let Playlister copy it. Select it and copy it yourself:',
+    value: text,
+    confirm: 'Done',
+  });
+}
+
+/**
+ * Share the track playing: copies its link (Spotify, YouTube, Bandcamp…; never the local file).
+ * With several, a menu at `anchor` lets you pick one, or copy them all.
+ */
+export function shareTrack(anchor, t, playing = null) {
+  const links = trackLinks(t, playing);
+  const name = t?.title ? `“${t.title}”` : 'this track';
+  if (!links.length) return toast('Nothing to share: this track only has a local file', 'error');
+  const copy = (l) => copyOrShow(l.href, `Copied the ${l.label} link to ${name}`);
+  if (links.length === 1) return copy(links[0]);
+  const all = [[t.title, t.artist].filter(Boolean).join(' · '), ...links.map((l) => `${l.label}: ${l.href}`)].filter(Boolean).join('\n');
+  openMenu(anchor, [
+    { heading: 'Copy a link to share' },
+    ...links.map((l) => ({ label: `${l.label} link`, icon: l.icon, hint: l.source === playing ? 'playing from here' : undefined, run: () => copy(l) })),
+    '-',
+    { label: `All ${links.length} links`, icon: 'copy', run: () => copyOrShow(all, `Copied ${links.length} links to ${name}`, 'links') },
+  ]);
 }
 
 // ── Setup, backups ───────────────────────────────────────────────────────

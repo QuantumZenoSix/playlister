@@ -5,6 +5,7 @@
   import { player } from '../lib/player.svelte.js';
   import { ui } from '../lib/ui.svelte.js';
   import { sourceMeta } from '../lib/sources.js';
+  import { shareTrack, trackLinks } from '../lib/actions.js';
   import { bigCover } from '../lib/covers.js';
   import { fmtTime, playlistHref } from '../lib/util.js';
 
@@ -17,6 +18,10 @@
   const via = $derived(player.source ? sourceMeta(player.source) : null);
   const docked = $derived(player.source === 'youtube' || player.source === 'spotify');
   const from = $derived(player.context.playlistId);
+  const links = $derived(trackLinks(track, player.source));
+  const shareTitle = $derived(
+    !links.length ? 'Nothing to share: this track only has a local file' : links.length === 1 ? `Copy the ${links[0].label} link` : 'Copy a link to share',
+  );
 
   function showCover() {
     if (!track?.cover) return;
@@ -113,6 +118,16 @@
 
     <div class="right">
       <button
+        class="icon-btn sm share-btn"
+        title={shareTitle}
+        aria-label="Share: {shareTitle}"
+        aria-haspopup={links.length > 1 ? 'menu' : undefined}
+        disabled={!links.length}
+        onclick={(e) => shareTrack(e.currentTarget, track, player.source)}
+      >
+        <Icon name="share" />
+      </button>
+      <button
         class={['icon-btn sm queue-btn', { on: ui.queueOpen }]}
         title="Queue"
         aria-label="Queue"
@@ -123,7 +138,7 @@
         {#if player.upNext.length}<span class="badge">{player.upNext.length}</span>{/if}
       </button>
       <button
-        class="icon-btn sm"
+        class="icon-btn sm mute-btn"
         title={player.volumeControl ? (vol ? 'Mute' : 'Unmute') : 'Spotify’s player has no volume control here'}
         aria-label={vol ? 'Mute' : 'Unmute'}
         disabled={!player.volumeControl}
@@ -403,9 +418,11 @@
       inset: -2px 0 auto 0;
       max-width: none;
     }
+    /* (Phones have their own volume buttons.) */
     .time,
     .vol,
-    .right .icon-btn:first-child {
+    .mute-btn,
+    .queue-btn {
       display: none;
     }
     .controls {
