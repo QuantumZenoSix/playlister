@@ -39,8 +39,9 @@ Everything lives in `data/` (or wherever `DATA_DIR` points).
 | `.cache/spotify-pages.json` | Spotify artist/album pages looked up for the clickable names |
 
 A few things live in the browser instead (per browser, not in backups unless noted): the sidebar's
-width and whether it's hidden, open folders, volume, which embedded players are shown, and whether
-Spotify gives full tracks or previews there.
+width and whether it's hidden, open folders, volume, which embedded players are shown, whether
+Spotify gives full tracks or previews there, and what was playing (the track, how far in, the list
+it played from and the queue), so a reload brings the player back.
 
 ## The CSV files
 

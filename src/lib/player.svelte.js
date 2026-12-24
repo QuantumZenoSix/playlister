@@ -1,3 +1,4 @@
+import { untrack } from 'svelte';
 import { store } from './store.svelte.js';
 import { toast } from './toast.svelte.js';
 import { api } from './api.js';
@@ -98,6 +99,29 @@ export const isPlayable = (t) => playableSources(t).length > 0;
 const VOLUME_KEY = 'playlister:volume';
 const DOCK_KEY = 'playlister:dock';
 
+// ── Where you left off ───────────────────────────────────────────────────
+// What's playing (the track, its source, the list it plays from and the queue) and how far in,
+// kept in this browser, so a reload (or opening Playlister again) brings the player back, paused
+// there: Play carries on from that point. Two keys: the position changes every few seconds, the
+// rest only when the track or the list does.
+const RESUME_KEY = 'playlister:now-playing';
+const RESUME_AT_KEY = 'playlister:now-playing-at';
+const KEEP_BEHIND = 500; // (of a very long list, the tracks kept around the current one)
+const KEEP_AHEAD = 5000;
+function readKey(key) {
+  try {
+    return JSON.parse(localStorage.getItem(key) ?? 'null');
+  } catch {
+    return null;
+  }
+}
+function writeKey(key, value) {
+  try {
+    if (value == null) localStorage.removeItem(key);
+    else localStorage.setItem(key, JSON.stringify(value));
+  } catch {}
+}
+
 /** Whether each embedded player (bottom right) shows: Spotify's is tucked away unless you open it. */
 function savedDock() {
   const fallback = { spotify: false, youtube: true };
@@ -142,6 +166,8 @@ class Player {
   /** Tracks queued by hand, played before the context carries on: [{ key, id }]. */
   upNext = $state.raw([]);
   from = $state('context'); // where the current track came from: 'context' | 'queue'
+  /** The track is back from last time (see RESUME_KEY), paused where you left off, and not loaded yet: Play loads it there. */
+  parked = $state(false);
   #history = []; // [{ id, from, context, index }]: what played before, for Previous
   #qkey = 0;
   #snapshot = $state.raw(null); // keeps the now-playing info if the track is deleted
@@ -152,6 +178,10 @@ class Player {
   #tried = [];
   #explicit = false;
   #lengthChecked = -1; // the start (#seq) whose Spotify length was looked at
+  #startAt = 0; // where the current start began (seconds): another source it moves on to starts there too
+  #startedAt = 0; // (performance.now() of that start)
+  #restored = false; // restore() has run: from then on, what plays is kept (#keep)
+  #keptAt = 0;
 
   current = $derived(store.byId.get(this.currentId) ?? this.#snapshot);
   /** The context's next playable tracks (up to 50): [{ index, t }]. */
@@ -188,6 +218,96 @@ class Player {
       on('nexttrack', () => this.next());
       on('seekto', (d) => this.seek(d.seekTime));
     }
+    // Keep what's playing (for the next visit) whenever it changes, and the position when the
+    // page goes away.
+    $effect.root(() => {
+      $effect(() => {
+        void [this.currentId, this.source, this.context, this.upNext, this.from];
+        untrack(() => this.#keep());
+      });
+    });
+    if (typeof window !== 'undefined') {
+      window.addEventListener('pagehide', () => this.#keepPosition());
+      document.addEventListener('visibilitychange', () => document.hidden && this.#keepPosition());
+    }
+  }
+
+  /** Keeps what's playing (see RESUME_KEY); nothing playing forgets it. */
+  #keep() {
+    if (!this.#restored) return; // (not before last time's has been brought back)
+    if (!this.currentId) {
+      writeKey(RESUME_KEY, null);
+      writeKey(RESUME_AT_KEY, null);
+      return;
+    }
+    const { ids, index, label, playlistId } = this.context;
+    const first = Math.max(0, index - KEEP_BEHIND);
+    writeKey(RESUME_KEY, {
+      id: this.currentId,
+      source: this.source,
+      from: this.from,
+      context: { ids: ids.slice(first, Math.max(index, 0) + KEEP_AHEAD), index: index - first, label, playlistId },
+      upNext: this.upNext.map((q) => q.id),
+    });
+    this.#keepPosition();
+  }
+
+  #keepPosition() {
+    if (!this.#restored || !this.currentId) return;
+    this.#keptAt = Date.now();
+    writeKey(RESUME_AT_KEY, { id: this.currentId, time: Math.round(this.time * 10) / 10, duration: Math.round(this.duration * 10) / 10 });
+  }
+
+  /**
+   * Brings back what was playing last time (in this browser), paused where it was: once, when
+   * the library has loaded. A track no longer in the library (or with nothing to play it from)
+   * isn't brought back.
+   */
+  restore() {
+    if (this.#restored) return;
+    this.#restored = true;
+    if (this.currentId) return void this.#keep(); // (something's playing already)
+    const saved = readKey(RESUME_KEY);
+    const t = store.byId.get(saved?.id);
+    const sources = t ? playableSources(t) : [];
+    if (!sources.length) return void this.#keep(); // (forgets it)
+    const known = (id) => typeof id === 'string' && store.byId.has(id);
+    let ids = Array.isArray(saved.context?.ids) ? saved.context.ids.filter((id) => typeof id === 'string') : [];
+    let index = Number.isInteger(saved.context?.index) ? saved.context.index : -1;
+    const from = saved.from === 'queue' ? 'queue' : 'context';
+    if (from === 'context' && ids[index] !== t.id) index = ids.indexOf(t.id);
+    if (from === 'context' && index < 0) [ids, index] = [[t.id], 0];
+    index = Math.min(Math.max(index, -1), ids.length - 1);
+    const playlistId = typeof saved.context?.playlistId === 'string' && store.listById.has(saved.context.playlistId) ? saved.context.playlistId : null;
+    this.context = { ids, index, label: playlistId ? store.listById.get(playlistId).name : String(saved.context?.label ?? ''), playlistId };
+    this.from = from;
+    this.upNext = (Array.isArray(saved.upNext) ? saved.upNext : []).filter(known).map((id) => ({ key: ++this.#qkey, id }));
+    const at = readKey(RESUME_AT_KEY);
+    const duration = (at?.id === t.id && Number(at.duration)) || Number(t.duration) || 0;
+    let time = at?.id === t.id ? Math.max(0, Number(at.time) || 0) : 0;
+    if (duration && time > duration - 5) time = 0; // (it had finished: from the start)
+    this.currentId = t.id;
+    this.source = sources.includes(saved.source) ? saved.source : sources[0];
+    this.#snapshot = { id: t.id, title: t.title, artist: t.artist, album: t.album, playlists: [...(t.playlists ?? [])] };
+    this.time = time;
+    this.duration = duration;
+    this.paused = true;
+    this.loading = false;
+    this.parked = true;
+    if ('mediaSession' in navigator && 'MediaMetadata' in window) {
+      navigator.mediaSession.metadata = new MediaMetadata({ title: t.title, artist: t.artist, album: t.album });
+    }
+  }
+
+  /** Play on a track brought back from last time: loads it, from where you left off. */
+  #unpark() {
+    const t = store.byId.get(this.currentId);
+    const sources = t ? playableSources(t) : [];
+    if (!sources.length) {
+      toast(`Nothing to play for “${this.current?.title || 'this track'}” any more`, 'error');
+      return this.close();
+    }
+    this.#start(t, sources.includes(this.source) ? this.source : sources[0], { explicit: false, tried: [], at: this.time });
   }
 
   /** Where the YouTube and Spotify players live (the dock). */
@@ -203,15 +323,19 @@ class Player {
     const on = {
       state(paused) {
         if (self.#engine !== engine) return;
+        if (paused && !self.paused) self.#keepPosition();
         self.paused = paused;
         if (!paused) self.loading = false;
         if (!paused && kind === 'youtube') self.#youtubeStarted();
       },
       time(t, d) {
         if (self.#engine !== engine) return;
+        // (Starting partway in: the engine may say 0 for a few moments before it gets there.)
+        if (t < self.#startAt - 1 && performance.now() - self.#startedAt < 8000) return;
         self.time = t;
         listening.tick(t, !self.paused);
         if (d) self.duration = d;
+        if (Date.now() - self.#keptAt > 5000) self.#keepPosition();
         if (d && kind === 'spotify') self.#spotifyLength(d);
       },
       ended() {
@@ -310,6 +434,7 @@ class Player {
     if (track && (track.id !== this.currentId || (source && source !== this.source))) {
       return this.play(track, undefined, { source });
     }
+    if (this.parked) return this.#unpark();
     if (!this.currentId || !this.#engine) return;
     if (this.paused) this.#engine.play();
     else this.#engine.pause();
@@ -360,10 +485,16 @@ class Player {
   }
 
   seek(sec) {
-    if (!this.#engine) return;
     const s = Math.max(0, Math.min(sec, this.duration || sec));
+    if (this.parked) {
+      // (Not loaded yet: Play starts there.)
+      this.time = s;
+      return this.#keepPosition();
+    }
+    if (!this.#engine) return;
     this.#engine.seek(s);
     this.time = s;
+    this.#keepPosition();
   }
 
   /** Shows or hides the current source's player window (remembered for that source). */
@@ -405,17 +536,24 @@ class Player {
     this.duration = 0;
     this.paused = true;
     this.loading = false;
+    this.parked = false;
   }
 
-  async #start(track, source, { explicit, tried }) {
+  /** Starts `track` from `source` (at `at` seconds). */
+  async #start(track, source, { explicit, tried, at = 0 }) {
+    // (A Spotify preview is its own half-minute clip: where you were in the track means nothing there.)
+    if (source === 'spotify' && spotifyPlayback.previews) at = 0;
     const seq = ++this.#seq;
+    this.parked = false;
+    this.#startAt = at;
+    this.#startedAt = performance.now();
     const engine = this.#engineFor(source);
     if (this.#engine && this.#engine !== engine) this.#engine.stop();
     this.#engine = engine;
     this.currentId = track.id;
     this.source = source;
     this.#snapshot = { id: track.id, title: track.title, artist: track.artist, album: track.album, playlists: [...(track.playlists ?? [])] };
-    this.time = 0;
+    this.time = at;
     this.duration = Number(track.duration) || 0;
     this.loading = true;
     this.paused = false;
@@ -443,7 +581,7 @@ class Player {
       }
       if (source === 'bandcamp') what = (await api(`/bandcamp/stream?url=${encodeURIComponent(what)}`)).stream;
       if (seq !== this.#seq) return;
-      await engine.load(what);
+      await engine.load(what, { at });
       if (seq !== this.#seq) return;
       engine.setVolume(this.volume);
       engine.setMuted(this.muted);
@@ -477,7 +615,7 @@ class Player {
     }
     if (preview && !this.#explicit) {
       const other = playableSources(track).find((s) => s !== 'spotify');
-      if (other) this.#start(track, other, { explicit: false, tried: this.#tried });
+      if (other) this.#start(track, other, { explicit: false, tried: this.#tried, at: this.#startAt });
     }
   }
 
@@ -527,7 +665,7 @@ class Player {
     const next = !this.#explicit && track ? playableSources(track).find((s) => !this.#tried.includes(s)) : null;
     if (next) {
       toast(`Couldn’t play from ${label}: ${message}. Trying ${sourceMeta(next).label}…`, 'error');
-      this.#start(track, next, { explicit: false, tried: this.#tried });
+      this.#start(track, next, { explicit: false, tried: this.#tried, at: this.#startAt });
     } else {
       // (Nothing else to play it from: a YouTube video can be swapped for another right here.)
       // (A video that didn't start can usually be watched on YouTube itself, after signing in there.)

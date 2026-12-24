@@ -183,8 +183,9 @@ compose.yaml        the same with Docker Compose (PLAYLISTER_PASSWORD, volumes)
 - **Home** (`Home.svelte`, `GET /api/home`): this week's summary (`summarize` for a week), the
   playlists played from lately (the latest play per playlist), and the inbox's summary.
 
-- `checkInbox` (library.js) runs 15 s after start, every 30 min, and from Home when the last
-  check is over 3 min old. It finds your own playlist named "Playlister" (`GET /me/playlists`,
+- `checkInbox` (library.js) runs 15 s after start, every 30 min, and each time Home opens
+  (`GET /api/home?check=1`; not within 10 s of the last check). Home's other reloads (a play
+  saved, the inbox closed) check only when the last check is over 3 min old. It finds your own playlist named "Playlister" (`GET /me/playlists`,
   owner = `/me`), and reads its tracks (`/playlists/{id}/items`, or `/tracks` for apps made before
   Spotify's February 2026 changes) only when its `snapshot_id` changed.
 - Tracks not in `inbox.csv` yet are matched to the library (`libraryIndex`: Spotify id, else
@@ -220,6 +221,16 @@ to the next one when a source fails, and drives one engine per kind from `engine
 element (local files and Bandcamp), YouTube's IFrame API and Spotify's iFrame API (both in the dock,
 bottom right). Spotify's player doesn't report whether it plays a preview or when a track ends, so
 both are inferred from its position and duration updates.
+
+What's playing is kept in `localStorage` (`playlister:now-playing`: the track, source, context
+and queue, written when they change; `playlister:now-playing-at`: the position, every 5 s, on pause
+and seek, and when the page is hidden). `player.restore()` (called once the library has loaded)
+brings it back as `parked`: shown, paused, nothing loaded. Play then calls `#start` with `at`,
+and each engine's `load(target, { at })` starts there (`currentTime` once the audio's metadata is
+in; YouTube's `start` / `startSeconds`; Spotify's `loadUri(uri, false, startAt)`, applied on
+`play()`. A seek right after `play()` doesn't work there: the embed reports "playing at 0" before
+the track loads, and with full tracks it then starts from 0:00. If it still begins well before
+`at`, one seek once its position moves).
 
 ### The API
 

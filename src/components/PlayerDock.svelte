@@ -10,7 +10,8 @@
   onMount(() => player.attachHosts({ youtube: yt, spotify: sp }));
 
   /** YouTube and Spotify play in their own (embedded) players, shown here. */
-  const which = $derived(player.currentId && (player.source === 'youtube' || player.source === 'spotify') ? player.source : null);
+  // (Not for a track back from last time until it plays: there's nothing in the player yet.)
+  const which = $derived(player.currentId && !player.parked && (player.source === 'youtube' || player.source === 'spotify') ? player.source : null);
   const meta = $derived(which ? sourceMeta(which) : null);
   const href = $derived(which && player.current ? sourceHref(which, player.current[which]) : null);
 </script>

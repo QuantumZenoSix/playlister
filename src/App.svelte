@@ -1,5 +1,5 @@
 <script>
-  import { onMount, tick } from 'svelte';
+  import { onMount, tick, untrack } from 'svelte';
   import Icon from './components/Icon.svelte';
   import Sidebar from './components/Sidebar.svelte';
   import Hero from './components/Hero.svelte';
@@ -60,6 +60,11 @@
 
   $effect(() => {
     document.title = `${store.viewTitle} · Playlister`;
+  });
+
+  // What was playing last time comes back (paused where it was) once the library is here.
+  $effect(() => {
+    if (store.loaded && !store.error) untrack(() => player.restore());
   });
 
   let viewEl = $state();

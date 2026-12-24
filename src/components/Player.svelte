@@ -16,7 +16,7 @@
   const pct = $derived(player.duration ? (shown / player.duration) * 100 : 0);
   const vol = $derived(player.muted ? 0 : player.volume);
   const via = $derived(player.source ? sourceMeta(player.source) : null);
-  const docked = $derived(player.source === 'youtube' || player.source === 'spotify');
+  const docked = $derived(!player.parked && (player.source === 'youtube' || player.source === 'spotify'));
   const from = $derived(player.context.playlistId);
   const links = $derived(trackLinks(track, player.source));
   const shareTitle = $derived(
@@ -60,7 +60,7 @@
         {#if via}
           <button class={['via', 'link', { loading: player.loading }]} style:--c={via.color} title="About this track" onclick={toggleInfo}>
             <Icon name={via.icon} />
-            <span>{player.loading ? `Loading from ${via.label}…` : `via ${via.label}`}</span>
+            <span>{player.loading ? `Loading from ${via.label}…` : player.parked ? `Where you left off · ${via.label}` : `via ${via.label}`}</span>
           </button>
         {/if}
       </div>
@@ -85,7 +85,7 @@
         </button>
         <button
           class="ctrl-play"
-          title={player.paused ? 'Play' : 'Pause'}
+          title={player.parked && player.time >= 1 ? `Play from ${fmtTime(player.time)}, where you left off` : player.paused ? 'Play' : 'Pause'}
           aria-label={player.paused ? 'Play' : 'Pause'}
           onclick={() => player.toggle()}
         >

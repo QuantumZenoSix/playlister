@@ -15,12 +15,15 @@ device.
 - [Spotify](#spotify)
 - [Updating, logs and backups](#updating-logs-and-backups)
 - [Without Docker](#without-docker)
+- [Publishing an image (optional)](#publishing-an-image-optional)
 - [Troubleshooting](#troubleshooting)
 
 ## Before you start
 
 - **Docker** with Compose (`docker compose version` should answer) on the machine that will run it.
-- **A copy of this project** on that machine (`git clone`, or copy the folder).
+- **A copy of this project** on that machine: `git clone` it (from a Git host, or straight from
+  your computer over SSH: `git clone you@your-pc:path/to/playlister`), or copy the folder over,
+  leaving out `node_modules` (`rsync -a --exclude node_modules --exclude data playlister/ you@server:playlister/`).
 - **Your music** on that machine, or mounted there (a network share works).
 - **A password.** Without one, Playlister only answers the machine it runs on; in a container, that
   means nobody. Everyone signs in with it.
@@ -119,7 +122,13 @@ Either:
 - **The data folder**: stop the old Playlister, copy its `data/` folder to the new machine's
   `data/`, and make it writable by uid 1000 (see above). Its *Local music folder* setting still
   points at the old path: either change it to `/music` in Settings, or mount your music at that
-  same path (`- /mnt/data/Music:/mnt/data/Music:ro`) so nothing needs changing.
+  same path so nothing needs changing (if it was `/home/you/Music`:
+  `- /home/you/Music:/home/you/Music:ro`).
+- **On the same computer** you've been using Playlister on, nothing needs copying: `compose.yaml`
+  mounts the project's own `data/` folder, so the container opens your library as it is. Stop
+  `npm run dev` / `npm start` first (two Playlisters saving to one folder at once can lose
+  changes), and mount your music at the path your *Local music folder* setting already has (as
+  above), so it keeps working without Docker too.
 
 Tracks' local files are stored relative to the music folder, so they're found again either way.
 
@@ -162,7 +171,7 @@ Signing in lasts 30 days per browser. [Security details](data-and-privacy.md#sec
 ## Updating, logs and backups
 
 ```sh
-git pull
+git pull                          # (or copy the folder over again, as in "Before you start")
 docker compose up -d --build      # rebuilds and restarts; data/ is untouched
 docker compose logs -f            # what it's doing
 docker compose up -d              # after changing .env (a restart alone keeps the old settings)
@@ -200,6 +209,31 @@ WantedBy=multi-user.target
 ```
 
 `sudo systemctl enable --now playlister`. Playlister reads `.env` from its folder by itself.
+
+## Publishing an image (optional)
+
+Not needed to run Playlister yourself: every machine above builds its own image from the project
+folder in a couple of minutes. A published image (on Docker Hub, or GitHub's registry, ghcr.io)
+is worth it if other people will run Playlister, or to install it where there's no copy of the
+code (a NAS's container app pulling an image by name). If you ever do:
+
+- **The image holds all of the code** (in `/app`): publishing it publishes the code. Nothing of
+  yours is in it (see [Before you start](#before-you-start)). Add a license first (MIT, say), or
+  others can't legally use it.
+- **Build it for both kinds of processor**, or it only runs on machines like the one it was built
+  on (most NASes and every Raspberry Pi are ARM):
+
+  ```sh
+  docker login
+  docker buildx build --platform linux/amd64,linux/arm64 \
+    -t <account>/playlister:1.0.0 -t <account>/playlister:latest --push .
+  ```
+
+- **Rebuild it now and then**: for security fixes in its Node base, and for `yt-dlp`, which
+  YouTube's changes break every few months. A GitHub Actions workflow
+  (`docker/build-push-action`) can do it on every tagged release, so it never goes stale.
+- **In `compose.yaml`**, people then use `image: <account>/playlister:latest` instead of `build: .`,
+  and update with `docker compose pull && docker compose up -d`.
 
 ## Troubleshooting
 

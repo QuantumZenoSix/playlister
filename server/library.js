@@ -719,8 +719,8 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, spotif
   }
 
   // ── The inbox: your Spotify playlist named "Playlister" (inbox.js) ──────
-  // Checked a little after start, then every half hour, and when Home asks (if it's been a few
-  // minutes). The playlist's tracks are read again only when Spotify says it changed.
+  // Checked a little after start, then every half hour, and each time you open Home. The
+  // playlist's tracks are read again only when Spotify says it changed.
   const INBOX_NAME = 'playlister';
   const inboxMetaFile = path.join(dataDir, '.cache', 'spotify-inbox.json');
   let inboxMeta = null; // { userId, found, playlistId, name, public, snapshot, total, checkedAt, error }
@@ -2557,7 +2557,7 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, spotif
      * Home: this week's listening (totals, the week before, days in a row, the top artist and
      * track), the playlists played from most recently, and the inbox.
      */
-    async home({ tz }) {
+    async home({ tz, check = false }) {
       const data = await db.load();
       const tracks = new Map((data?.tracks.rows ?? []).map((r) => [r.id, r]));
       const lists = new Map((data?.playlists.rows ?? []).map((r) => [r.id, r.name]));
@@ -2570,7 +2570,11 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, spotif
         if (p.playlist_id && lists.has(p.playlist_id) && !recent.has(p.playlist_id)) recent.set(p.playlist_id, p.played_at);
       }
       const meta = await loadInboxMeta();
-      if (!inboxCheck && Date.now() - (meta.checkedAt ?? 0) > 3 * 60_000) checkInbox().catch(() => {}); // (Home asks again when it's done)
+      // Opening Home checks the inbox (check: one request to Spotify unless the playlist changed;
+      // not again within a few seconds); Home's other reloads, if it's been a few minutes. (Home
+      // asks again when it's done.)
+      const since = Date.now() - (meta.checkedAt ?? 0);
+      if (!inboxCheck && since > (check ? 10_000 : 3 * 60_000)) checkInbox().catch(() => {});
       return {
         week: { totals: week.totals, previous: week.previous, streak: week.streak, artist: week.artists[0] ?? null, track: week.tracks[0] ?? null },
         fromSpotify: importedFrom(history).plays, // (plays added from Spotify's history: Home says what its numbers count)

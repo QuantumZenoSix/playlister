@@ -1,6 +1,6 @@
 /**
  * Playback engines behind the player. Each one has:
- *   load(target) → Promise   start playing `target` (resolves once it's loading/playing)
+ *   load(target, { at }) → Promise   start playing `target`, `at` seconds in (resolves once it's loading/playing)
  *   play(), pause(), seek(seconds), setVolume(0–1), setMuted(bool), stop()
  * and reports through the `on` callbacks it's given:
  *   on.state(paused), on.time(seconds, duration), on.ended(), on.error(message)
@@ -36,9 +36,17 @@ export class AudioEngine {
       if (a.getAttribute('src')) on.error('the browser couldn’t play it (unsupported format or unreachable)');
     });
   }
-  async load(url) {
-    this.a.src = url;
-    await this.a.play().catch(() => {}); // a real failure arrives as an 'error' event
+  async load(url, { at = 0 } = {}) {
+    const a = this.a;
+    const n = (this.loads = (this.loads ?? 0) + 1);
+    a.src = url;
+    if (at > 0) {
+      // (Once the browser knows the file's length; skipped if another one was loaded since.)
+      const go = () => n === this.loads && (a.currentTime = at);
+      if (a.readyState >= 1) go();
+      else a.addEventListener('loadedmetadata', go, { once: true });
+    }
+    await a.play().catch(() => {}); // a real failure arrives as an 'error' event
   }
   play() {
     this.a.play().catch(() => {});
@@ -102,12 +110,14 @@ export class YouTubeEngine {
     this.p = null;
     this.timer = 0;
     this.started = false; // the current video has played
+    this.startAt = 0; // where it was asked to start (seconds)
     this.waited = 0; // ms it has been waiting to start (while the page is visible)
     this.held = false; // you paused it before it started: don't count that as failing
   }
-  async load(id) {
+  async load(id, { at = 0 } = {}) {
     const YT = await loadYouTubeApi();
     this.started = false;
+    this.startAt = at;
     this.waited = 0;
     this.held = false;
     if (!this.p) {
@@ -120,7 +130,7 @@ export class YouTubeEngine {
           host: 'https://www.youtube-nocookie.com',
           width: '100%',
           height: '100%',
-          playerVars: { autoplay: 1, rel: 0, playsinline: 1 },
+          playerVars: { autoplay: 1, rel: 0, playsinline: 1, ...(at > 0 ? { start: Math.floor(at) } : {}) },
           events: {
             onReady: () => {
               clearTimeout(t);
@@ -143,13 +153,13 @@ export class YouTubeEngine {
         });
       });
     } else {
-      this.p.loadVideoById(id);
+      this.p.loadVideoById({ videoId: id, startSeconds: at });
     }
     clearInterval(this.timer);
     this.timer = setInterval(() => {
       const t = this.p?.getCurrentTime?.() || 0;
       if (this.p?.getCurrentTime) this.on.time(t, this.p.getDuration() || 0);
-      if (t > 0) this.started = true;
+      if (t > this.startAt + 0.5) this.started = true;
       // Not started yet: give it a while, then call it failed (see YT_START_WITHIN).
       if (!this.started && !this.held && !document.hidden) {
         this.waited += 400;
@@ -205,12 +215,22 @@ export class SpotifyEngine {
     this.endedFor = null;
     this.uri = null;
     this.endTimer = 0;
+    this.startAt = 0;
+    this.startChecked = true;
   }
-  async load(uri) {
+  /**
+   * Starting partway in (`at`): the embed's own way, loadUri's startAt (whole seconds), which it
+   * applies when play() is called. A seek right after play() doesn't do: the embed says it's
+   * playing before the track has loaded, and with full tracks the track then starts from 0:00
+   * anyway. In case startAt doesn't take either, #update checks once it really plays.
+   */
+  async load(uri, { at = 0 } = {}) {
     const api = await loadSpotifyApi();
     clearTimeout(this.endTimer);
     this.uri = uri;
     this.endedFor = null;
+    this.startAt = at >= 1 ? Math.floor(at) : 0;
+    this.startChecked = !this.startAt;
     if (!this.c) {
       const el = document.createElement('div');
       this.host.replaceChildren(el);
@@ -225,12 +245,22 @@ export class SpotifyEngine {
           c.addListener('playback_update', (e) => this.#update(e.data ?? {}));
         });
       });
+      // (Made with the track loaded at its start: loaded again, from `at`.)
+      if (this.startAt) this.c.loadUri(uri, false, this.startAt);
+    } else if (this.startAt) {
+      this.c.loadUri(uri, false, this.startAt);
     } else {
       this.c.loadUri(uri);
     }
     this.c.play();
   }
-  #update({ isPaused, position = 0, duration = 0 }) {
+  #update({ isPaused, isBuffering, position = 0, duration = 0 }) {
+    // Started partway in: once it really plays (its position moving), if it began well before
+    // that point anyway, one seek there (unless that's past the end: a preview is shorter).
+    if (!this.startChecked && !isPaused && !isBuffering && position > 0 && duration > 0) {
+      this.startChecked = true;
+      if (position < (this.startAt - 3) * 1000 && this.startAt < duration / 1000 - 3) this.c.seek(this.startAt);
+    }
     this.on.time(position / 1000, duration / 1000);
     this.on.state(Boolean(isPaused));
     // The embed doesn't announce the end: a stop at (or a jump back to 0 from) the end counts, and

@@ -13,7 +13,7 @@
  *   POST   /api/artists/art                  { artists: [{ name, title? }] } → { art: { [name]: url | null } }: artists'
  *                                             pictures (artist.jpg, Spotify, Deezer; downloaded once, see artistart.js)
  *   GET    /api/artist-art/:key              one of those pictures
- *   GET    /api/home?tz=                     Home: this week's listening, playlists played lately, the inbox
+ *   GET    /api/home?tz=&check=1             Home: this week's listening, playlists played lately, the inbox (check=1: read the inbox playlist now)
  *   GET    /api/inbox                        the inbox (your Spotify playlist named "Playlister", see inbox.js):
  *                                             { summary, tasks: [{ …, suggestion, options }], dismissed, genres }
  *   POST   /api/inbox/check                  read that playlist on Spotify now → summary
@@ -159,7 +159,7 @@ export function createApi({ password = '', open = false, ...options }) {
     ['GET', 'local-copies', () => library.localCopies()],
     ['POST', 'plays', ({ json }) => json().then(library.recordPlays)],
     ['POST', 'artists/art', ({ json }) => json().then(library.artistPictures)],
-    ['GET', 'home', ({ q }) => library.home({ tz: q.get('tz') ?? '' })],
+    ['GET', 'home', ({ q }) => library.home({ tz: q.get('tz') ?? '', check: q.get('check') === '1' })],
     ['GET', 'inbox', () => library.inboxView()],
     ['POST', 'inbox/check', () => library.checkInboxNow()],
     ['POST', 'inbox/apply', ({ json }) => json().then(library.inboxApply)],

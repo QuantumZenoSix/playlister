@@ -22,24 +22,28 @@
   let failed = $state('');
   let checking = $state(false);
 
-  // (Again when a play is saved, and when the inbox window closes.)
+  // (Again when a play is saved, and when the inbox window closes. Opening Home also checks your
+  // Spotify playlist "Playlister" for new tracks.)
+  let opening = true;
   $effect(() => {
     void plays.saved;
     if (ui.inbox) return;
-    untrack(load);
+    const check = opening;
+    opening = false;
+    untrack(() => load({ check }));
   });
 
   let seq = 0;
   let pollTimer;
-  async function load() {
+  async function load({ check = false } = {}) {
     const mine = ++seq;
     clearTimeout(pollTimer);
     try {
-      const d = await api(`/home?tz=${encodeURIComponent(tz)}`, { background: true });
+      const d = await api(`/home?tz=${encodeURIComponent(tz)}${check ? '&check=1' : ''}`, { background: true });
       if (mine !== seq) return;
       data = d;
       failed = '';
-      if (d.inbox.checking) pollTimer = setTimeout(load, 2500); // (the inbox is being read: show it when it's done)
+      if (d.inbox.checking) pollTimer = setTimeout(() => load(), 2500); // (the inbox is being read: show it when it's done)
     } catch (err) {
       if (mine === seq) failed = err.message;
     }

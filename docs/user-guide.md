@@ -34,8 +34,9 @@ Playlister opens on **Home** (also at the top of the sidebar; *All tracks* is ju
 Make a playlist named **Playlister** on Spotify (yours, public) and add tracks to it from
 anywhere: the Spotify app on your phone, a friend's link, the radio. With your
 [Spotify account connected](spotify.md#your-spotify-account), Playlister reads it a little after
-it starts, every half hour, and when you open Home (*Check now* reads it right away). It reads
-the tracks again only when Spotify says the playlist changed.
+it starts, every half hour, and each time you open Home (or reload it): a track you just added
+on your phone shows up a moment later. It reads the tracks again only when Spotify says the
+playlist changed (*Check now* reads them anyway).
 
 Each track is looked at **once**:
 
@@ -194,6 +195,10 @@ link, a Spotify search for them).
 - **The cover** shows it large. Esc or a click closes it.
 - **The small player button** (only for Spotify and YouTube) shows or hides that service's own
   player, bottom right; it keeps playing either way.
+- **After a reload**, or the next time you open Playlister in the same browser, the player comes
+  back paused where you left off: the track ("Where you left off"), the list it was playing from,
+  and your queue. Play carries on from that point (drag the bar first to start elsewhere). ✕ closes
+  the player and forgets it. Each browser remembers its own.
 - **Share** (right side) copies the track's public link, to paste anywhere. With several sources
   (Spotify, YouTube, Bandcamp…) it asks which, the one playing first, or copies them all, one per
   line under the track's name. A local file has no public link, so a track with only a file has
