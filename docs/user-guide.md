@@ -54,6 +54,12 @@ for it, and why:
    fill in as it goes;
 3. still nothing clear (a tie, or an artist nobody knows): **you choose**.
 
+**Never suggested:** a playlist that holds a bit of everything (a catch-all like *Listening now*)
+would win the artist count too often. Keep it out of suggestions with the **✕** beside it among the
+suggested playlists, or *Never suggested → Choose playlists…* at the top of the window; ✕ on its
+chip there brings it back. It's still a playlist: tracks in it count as being in one, and you can
+still pick it yourself.
+
 Change any with its playlist button (it has a search box; suggested playlists are at the top).
 Ticked tracks are added together: a track that isn't in your library yet is added to it, with its
 Spotify link; one that is (in no playlist) is just put into the playlist. **✕** leaves a track

@@ -19,6 +19,7 @@
  *   POST   /api/inbox/check                  read that playlist on Spotify now → summary
  *   POST   /api/inbox/apply                  { items: [{ id, playlistId }] } → { added, created }
  *   POST   /api/inbox/dismiss                { ids, restore? } → { changed }
+ *   PUT    /api/inbox/skip                   { playlistIds }: the playlists never suggested (catch-alls) → { skip }
  *   POST   /api/plays                        { plays: [{ id, played_at, seconds, source, track_id, title, artist, album,
  *                                             playlist_id, playlist }] }: what you listened to (for Stats) → { saved }
  *   GET    /api/stats?period=&tz=            listening over week|month|year|all (in time zone tz), storage use, and the
@@ -149,6 +150,7 @@ export function createApi(options) {
     ['POST', 'inbox/check', () => library.checkInboxNow()],
     ['POST', 'inbox/apply', ({ json }) => json().then(library.inboxApply)],
     ['POST', 'inbox/dismiss', ({ json }) => json().then(library.inboxDismiss)],
+    ['PUT', 'inbox/skip', ({ json }) => json().then(library.setInboxSkip)],
     ['GET', 'stats', ({ q }) => library.stats({ period: q.get('period') ?? 'month', tz: q.get('tz') ?? '' })],
     ['GET', 'plays/spotify', () => library.spotifyHistory()],
     ['POST', 'plays/spotify/preview', ({ json }) => json().then(library.previewSpotifyHistory)],

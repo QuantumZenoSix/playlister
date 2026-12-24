@@ -14,6 +14,8 @@
    * your playlists yet. Each comes with a suggested playlist (the one with the most tracks by
    * its artist, else the one whose genres fit best; see server/inbox.js), which you can change;
    * ticked ones are added together. "Leave out" keeps a track from coming back (and can be undone).
+   * Playlists can be kept out of suggestions ("Never suggested": catch-alls that hold a bit of
+   * everything), here or with the ✕ beside a suggested playlist in the picker.
    */
   let dialog = $state();
   let view = $state.raw(null); // { summary, tasks, dismissed, genres }
@@ -51,12 +53,12 @@
       const v = await api('/inbox', { background: true });
       if (!ui.inbox) return;
       view = v;
-      // Suggestions fill in what you haven't chosen yourself.
+      // Suggestions fill in what you haven't chosen yourself (and change with them).
       const c = { ...choice };
       const t = { ...ticked };
       for (const task of v.tasks) {
         if (touched.has(task.id)) continue;
-        c[task.id] = task.suggestion?.playlistId ?? c[task.id] ?? '';
+        c[task.id] = task.suggestion?.playlistId ?? '';
         t[task.id] = Boolean(c[task.id]);
       }
       choice = c;
@@ -69,6 +71,7 @@
 
   const close = () => (ui.inbox = false);
   const tasks = $derived(view?.tasks ?? []);
+  const skip = $derived((view?.skip ?? []).filter((id) => store.listById.has(id)));
   const ready = $derived(tasks.filter((t) => ticked[t.id] && choice[t.id] && store.listById.has(choice[t.id])));
   const nameOf = (id) => store.listById.get(id)?.name ?? '';
   const plural = (n, w) => `${fmtCount(n)} ${n === 1 ? w : `${w}s`}`;
@@ -93,19 +96,49 @@
     const suggested = [task.suggestion, ...task.options].filter((o) => o && store.listById.has(o.playlistId) && !listed.has(o.playlistId) && listed.add(o.playlistId));
     if (suggested.length) {
       items.push({ heading: 'Suggested' });
-      for (const o of suggested) items.push({ label: nameOf(o.playlistId), cover: o.playlistId, hint: o.note, checked: choice[task.id] === o.playlistId, run: () => choose(task.id, o.playlistId) });
+      for (const o of suggested) {
+        items.push({
+          label: nameOf(o.playlistId),
+          cover: o.playlistId,
+          hint: o.note,
+          checked: choice[task.id] === o.playlistId,
+          run: () => choose(task.id, o.playlistId),
+          remove: { label: `Never suggest “${nameOf(o.playlistId)}”`, run: () => setSkip([...skip, o.playlistId]) },
+        });
+      }
       items.push('-');
     }
     items.push({ heading: 'All playlists' });
     for (const l of store.lists) items.push({ label: l.name, cover: l.id, checked: choice[task.id] === l.id, run: () => choose(task.id, l.id) });
     return items;
   }
+  /** Adding to "Never suggested": any playlist not on it yet. */
+  function openSkipPicker(e) {
+    const r = e.currentTarget.getBoundingClientRect();
+    const items = [{ heading: 'Never suggest' }];
+    for (const l of store.lists) if (!skip.includes(l.id)) items.push({ label: l.name, cover: l.id, run: () => setSkip([...skip, l.id]) });
+    picker = picker?.id === 'skip' ? null : { id: 'skip', at: { anchor: r }, items };
+  }
+  /** Saves the playlists never suggested; suggestions you haven't changed follow. */
+  async function setSkip(ids) {
+    busy = true;
+    error = '';
+    try {
+      await api('/inbox/skip', { method: 'PUT', body: { playlistIds: ids }, background: true });
+      await load();
+    } catch (err) {
+      error = err.message;
+    } finally {
+      busy = false;
+    }
+  }
+
   function onPick(item) {
     picker = null;
     item.run?.();
   }
   function onwindowdown(e) {
-    if (picker && !e.target.closest?.('.menu') && !e.target.closest?.('.target')) picker = null;
+    if (picker && !e.target.closest?.('.menu') && !e.target.closest?.('.target, .skip-add')) picker = null;
   }
   function oncancel(e) {
     if (picker) {
@@ -178,6 +211,18 @@
         {#if !view}
           <div class="state"><span class="spinner" aria-hidden="true"></span>Looking…</div>
         {:else}
+          <div class="skip">
+            <span class="skip-label" title="Playlists that hold a bit of everything (like a catch-all) would win too often: they're never suggested. Tracks in them still count as being in a playlist.">Never suggested:</span>
+            {#each skip as id (id)}
+              <span class="chip">
+                <PlaylistCover {id} name={nameOf(id)} size="tiny" /><span class="chip-name" title={nameOf(id)}>{nameOf(id)}</span>
+                <button class="chip-x" title="Suggest “{nameOf(id)}” again" aria-label="Suggest {nameOf(id)} again" disabled={busy} onclick={() => setSkip(skip.filter((x) => x !== id))}><Icon name="x" /></button>
+              </span>
+            {:else}
+              <span class="none">none</span>
+            {/each}
+            <button class="skip-add" disabled={busy} onclick={openSkipPicker}><Icon name="plus" />{skip.length ? 'Another' : 'Choose playlists'}…</button>
+          </div>
           {#if view.genres?.learning}
             <p class="note"><span class="spinner sm" aria-hidden="true"></span>Learning your playlists’ genres ({fmtCount(view.genres.done)} of {fmtCount(view.genres.total)} artists): suggestions fill in as it goes.</p>
           {/if}
@@ -308,6 +353,65 @@
   .body {
     overflow-y: auto;
     padding: 4px 24px 8px;
+  }
+  .skip {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    margin: 2px 0 10px;
+    color: var(--text-3);
+    font-size: 12.5px;
+  }
+  .skip-label {
+    cursor: help;
+  }
+  .chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    max-width: 260px;
+    padding: 2px 2px 2px 6px;
+    border-radius: 999px;
+    background: var(--panel-2);
+    box-shadow: inset 0 0 0 1px var(--border);
+    color: var(--text-2);
+    white-space: nowrap;
+  }
+  .chip :global(.mosaic),
+  .chip :global(.cover) {
+    flex: none;
+  }
+  .chip-name {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .chip-x {
+    display: grid;
+    place-items: center;
+    width: 20px;
+    height: 20px;
+    border-radius: 50%;
+    color: var(--text-3);
+    font-size: 11px;
+  }
+  .chip-x:hover:not(:disabled) {
+    background: var(--hover-strong);
+    color: var(--text);
+  }
+  .none {
+    font-style: italic;
+  }
+  .skip-add {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    color: var(--accent-2);
+    font-size: 12.5px;
+    font-weight: 600;
+  }
+  .skip-add:hover:not(:disabled) {
+    color: var(--text);
   }
   .note {
     display: flex;

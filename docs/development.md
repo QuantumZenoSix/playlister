@@ -188,7 +188,8 @@ src/                the page (Svelte 5)
   title + first artist) and recorded once: `already` (in a playlist) or `pending`. Rows are never
   looked at again, except `pending` ones, which become `already` when the track gets into a playlist
   another way (`settleInbox`).
-- `suggester` (inbox.js): playlists by how many tracks by the artist they have; ties broken by
+- `suggester` (inbox.js) leaves out the playlists in `settings.inboxSkip` (`PUT /api/inbox/skip`),
+  then ranks playlists by how many tracks by the artist they have; ties broken by
   genre fit (cosine of the artist's genre shares and the playlist's summed shares, playlists with
   at least 3 tracks of known genre); no artist match: the best genre fit of at least 0.6; fits
   within 0.005 of each other are ties (no suggestion). `GET /api/inbox` starts learning genres

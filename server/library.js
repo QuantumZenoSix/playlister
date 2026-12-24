@@ -2588,7 +2588,9 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, spotif
       const data = await db.load();
       const trackRows = data?.tracks.rows ?? [];
       const known = await genres.all();
-      const suggest = suggester({ rows: trackRows, entries: data?.entries.rows ?? [], lists: data?.playlists.rows ?? [], genres: known });
+      const listIds = new Set((data?.playlists.rows ?? []).map((p) => p.id));
+      const skip = (await readSettings()).inboxSkip?.filter?.((id) => listIds.has(id)) ?? [];
+      const suggest = suggester({ rows: trackRows, entries: data?.entries.rows ?? [], lists: data?.playlists.rows ?? [], genres: known, skip: new Set(skip) });
       const asTask = (r) => ({
         id: r.spotify_id,
         title: r.title,
@@ -2630,7 +2632,18 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, spotif
         tasks,
         dismissed: all.filter((r) => r.status === 'dismissed').sort(byNewest).map(asTask),
         genres: genres.progress(),
+        skip, // playlists never suggested
       };
+    },
+
+    /** The playlists the inbox never suggests (catch-alls): { playlistIds } (the whole list). → { skip } */
+    async setInboxSkip(input) {
+      if (!Array.isArray(input?.playlistIds)) throw new HttpError(400, 'Expected { playlistIds: [...] }');
+      const data = await db.load();
+      const listIds = new Set((data?.playlists.rows ?? []).map((p) => p.id));
+      const skip = [...new Set(input.playlistIds.map(String))].filter((id) => listIds.has(id));
+      await writeSettings({ inboxSkip: skip });
+      return { skip };
     },
 
     /** Reads the inbox playlist on Spotify now (even if Spotify says it hasn't changed). → summary */

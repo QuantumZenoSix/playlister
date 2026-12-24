@@ -77,7 +77,8 @@ export function libraryIndex(rows) {
 }
 
 /**
- * Which playlist an inbox track should go to, from the library:
+ * Which playlist an inbox track should go to, from the library (leaving out the playlists in
+ * `skip`, never suggested: catch-alls that hold a bit of everything):
  *   1. the playlist with the most tracks by its artist; when several have as many, the one whose
  *      genres fit the artist best (if that settles it);
  *   2. no playlist has that artist: the playlist whose genres fit the artist's best (genres.js);
@@ -85,12 +86,12 @@ export function libraryIndex(rows) {
  * → (task) => { suggestion: { playlistId, why: 'artist' | 'genre', note } | null, options: [...] }
  * (options: other likely playlists, up to 4, for the picker).
  */
-export function suggester({ rows, entries, lists, genres }) {
+export function suggester({ rows, entries, lists, genres, skip = new Set() }) {
   const artistOf = new Map(rows.map((r) => [r.id, norm(mainArtist(r.artist))]));
   const names = new Map(lists.map((l) => [l.id, l.name]));
   const per = new Map(); // playlist id → { artists: Map(artist → count), mix, known }
   for (const e of entries) {
-    if (!names.has(e.playlist_id)) continue;
+    if (!names.has(e.playlist_id) || skip.has(e.playlist_id)) continue;
     let p = per.get(e.playlist_id);
     if (!p) per.set(e.playlist_id, (p = { artists: new Map(), mix: {}, known: 0 }));
     const a = artistOf.get(e.track_id);
