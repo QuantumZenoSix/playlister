@@ -88,12 +88,13 @@ Or build once and serve the optimized version: `npm start` (http://localhost:417
 
 The first time, you choose how to begin:
 
-- **Import from Spotify:** pick `Playlist1.json` from your Spotify data download. Get it at
+- **Import from Spotify:** pick your Spotify data download. Get it at
   [spotify.com → Account → Privacy settings](https://www.spotify.com/account/privacy/) → *Download
   your data* → tick **Account data** → *Request data*. Spotify emails a link (usually within a few
-  days); unzip `my_spotify_data.zip` and open the **Spotify Account Data** folder. It's read once;
-  after that your playlists live in Playlister. If the export was split into `Playlist2.json`, …
-  they're read too.
+  days). Pick the download, `my_spotify_data.zip`, as it is: no need to unzip it. Or, if you've
+  unzipped it, pick `Playlist1.json` from its **Spotify Account Data** folder. It's read once; after
+  that your playlists live in Playlister. If the export was split into `Playlist2.json`, … they're
+  read too (from the zip, or from the same folder).
 - **Start from scratch:** an empty library you fill yourself.
 - **Restore a backup** made by Playlister.
 

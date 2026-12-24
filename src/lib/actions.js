@@ -1157,14 +1157,14 @@ export function openSpotifyHistory() {
   ui.history = true;
 }
 
-/** Picks a Playlist1.json and returns { file, summary } (or null). */
+/** Picks the Spotify export (my_spotify_data.zip, or a Playlist1.json) and returns { file, summary } (or null). */
 export async function chooseSpotifyExport() {
   const file = await pickPath({
     mode: 'file',
     scope: 'fs',
-    show: 'json',
+    show: 'export',
     title: 'Choose your Spotify export',
-    subtitle: 'Playlist1.json, inside the “Spotify Account Data” folder of my_spotify_data.zip.',
+    subtitle: 'my_spotify_data.zip as it is, or Playlist1.json from its “Spotify Account Data” folder.',
     start: store.info.dataPath || null,
   });
   if (!file) return null;

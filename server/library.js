@@ -592,7 +592,7 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, spotif
    * title/artist/album.
    */
   async function planImport(file) {
-    if (!oneLine(file)) throw new HttpError(400, 'Choose your Playlist1.json file');
+    if (!oneLine(file)) throw new HttpError(400, 'Choose my_spotify_data.zip or Playlist1.json');
     const exp = await readExport(file);
     const data = await requireDb();
     const byId = new Map(data.tracks.rows.map((r) => [r.id, r]));
@@ -1862,7 +1862,7 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, spotif
 
     // ── Setup, start over, backups ───────────────────────────────────────
     async inspectSpotify(file) {
-      if (!oneLine(file)) throw new HttpError(400, 'Choose your Playlist1.json file');
+      if (!oneLine(file)) throw new HttpError(400, 'Choose my_spotify_data.zip or Playlist1.json');
       return exportSummary(await readExport(file));
     },
 

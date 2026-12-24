@@ -56,8 +56,8 @@
         <div class="ico spotify"><Icon name="spotify" /></div>
         <h2>Import from Spotify</h2>
         <p>
-          Use <code>Playlist1.json</code> from the “Spotify Account Data” folder of your Spotify data download. It’s read once;
-          from then on your playlists live here.
+          Pick your Spotify data download, <code>my_spotify_data.zip</code>, as it is, or <code>Playlist1.json</code> from its “Spotify
+          Account Data” folder if you’ve unzipped it. It’s read once; from then on your playlists live here.
         </p>
         <ExportHelp />
         {#if picked}
@@ -75,8 +75,8 @@
             <button class="btn ghost" disabled={Boolean(busy)} onclick={choose}>Change…</button>
           </div>
         {:else}
-          <button class="btn primary" onclick={choose} title="Playlist1.json, inside “Spotify Account Data” in my_spotify_data.zip">
-            <Icon name="file" />Choose Playlist1.json…
+          <button class="btn primary" onclick={choose} title="my_spotify_data.zip, or Playlist1.json from its “Spotify Account Data” folder">
+            <Icon name="file" />Choose your Spotify export…
           </button>
         {/if}
       </section>

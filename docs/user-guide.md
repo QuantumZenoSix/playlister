@@ -216,8 +216,8 @@ tracks in your library, and what's left out. Then **Add** them.
 ## Importing a newer Spotify export
 
 Kept adding to your playlists on Spotify? **Settings → Library → Import a newer Spotify export…**
-(or the *All tracks* ⋯) reads a fresh `Playlist1.json` and only **adds**; nothing in Playlister is
-removed or changed:
+(or the *All tracks* ⋯) reads a fresh export (the `my_spotify_data.zip` download as it is, or the
+`Playlist1.json` in it) and only **adds**; nothing in Playlister is removed or changed:
 
 - playlists that aren't in Playlister yet are added, with their tracks;
 - playlists you have get the tracks they're missing, at the end. Playlists match by the name they

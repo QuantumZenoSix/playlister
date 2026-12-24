@@ -129,7 +129,7 @@
                   ({fmtCount(picked.summary.localTracks)} local files)
                 </small>
               {:else}
-                <small>Playlist1.json from your Spotify account data</small>
+                <small>my_spotify_data.zip, or Playlist1.json from it</small>
               {/if}
             </span>
             <button type="button" class="btn ghost sm" onclick={choose}>{picked ? 'Change…' : 'Choose…'}</button>

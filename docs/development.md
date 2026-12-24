@@ -55,7 +55,7 @@ server/             Node side (runs inside Vite)
   csv.js            CSV parsing and writing
   library.js        everything the API does: setup/import, tracks, playlists, folders, links, backups,
                     covers, the changes feed, and the background work (fill, quiet linking, auto-link)
-  spotify.js        reads Playlist1.json (the Spotify export); name normalizing
+  spotify.js        reads the Spotify export's playlists (my_spotify_data.zip, or Playlist1.json…); name normalizing
   links.js          details from Spotify/Bandcamp/YouTube links, Spotify playability, Bandcamp streams
   spotifyapi.js     Spotify Web API search (tracks and albums) and match scoring
   spotifyuser.js    your Spotify account: sign-in, what you're playing / played last

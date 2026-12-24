@@ -1,16 +1,18 @@
 /**
- * Reads the playlists from a Spotify account data export ("Spotify Account Data/Playlist1.json").
+ * Reads the playlists from a Spotify account data export: the download itself (my_spotify_data.zip,
+ * read as it is) or "Spotify Account Data/Playlist1.json" from it.
  *
  *   { "playlists": [ { "name", "description", "items": [
  *       { "track": { "trackName", "artistName", "albumName", "trackUri" }, "addedDate" },
  *       { "localTrack": { "uri": "spotify:local:Artist:Album:Title:Seconds" }, "addedDate" } ] } ] }
  *
- * Big libraries are split into Playlist1.json, Playlist2.json, …; pick any one of them and the
- * siblings in the same folder are read too. Podcast episodes and audiobooks are skipped.
+ * Big libraries are split into Playlist1.json, Playlist2.json, …: a zip's are all read, and so are
+ * the siblings in the same folder as a picked one. Podcast episodes and audiobooks are skipped.
  */
 import crypto from 'node:crypto';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
+import { strFromU8, unzipSync } from 'fflate';
 
 export class ExportError extends Error {}
 
@@ -65,13 +67,54 @@ export function parseLocalUri(uri) {
   };
 }
 
-/** The export files to read: the chosen one plus its PlaylistN.json siblings. */
+const PLAYLIST_FILE = /^Playlist\d+\.json$/i;
+const byNumber = (a, b) => Number(/(\d+)\.json$/i.exec(a)?.[1] ?? 0) - Number(/(\d+)\.json$/i.exec(b)?.[1] ?? 0);
+const PICK = 'Pick my_spotify_data.zip (the “Account data” download), or Playlist1.json from its “Spotify Account Data” folder.';
+
+/**
+ * The export files to read, [{ name, read() → text }]: every PlaylistN.json in a zip, or the
+ * chosen file plus its PlaylistN.json siblings.
+ */
 async function exportFiles(file) {
-  if (!/^Playlist\d+\.json$/i.test(path.basename(file))) return [file];
+  if (/\.zip$/i.test(file)) {
+    let buf;
+    try {
+      buf = new Uint8Array(await fsp.readFile(file));
+    } catch (err) {
+      if (err.code === 'ENOENT') throw new ExportError(`File not found: ${path.basename(file)}`);
+      throw err;
+    }
+    // Only the names first (nothing unpacked), then just the playlist files.
+    const names = new Map(); // file name → path in the zip (the first, if a zip has it twice)
+    try {
+      unzipSync(buf, {
+        filter: (f) => {
+          const base = f.name.split('/').pop();
+          if (PLAYLIST_FILE.test(base) && !names.has(base)) names.set(base, f.name);
+          return false;
+        },
+      });
+    } catch (err) {
+      throw new ExportError(`${path.basename(file)} isn’t a zip Playlister can open (${err.message}).`);
+    }
+    if (!names.size) {
+      throw new ExportError(
+        `${path.basename(file)} has no playlists in it. They’re in the “Account data” download (Spotify Account Data/Playlist1.json); the “Extended streaming history” one doesn’t have them.`,
+      );
+    }
+    return [...names]
+      .sort(([a], [b]) => byNumber(a, b))
+      .map(([base, inZip]) => ({
+        name: `${path.basename(file)} › ${base}`,
+        read: () => strFromU8(unzipSync(buf, { filter: (f) => f.name === inZip })[inZip]),
+      }));
+  }
+  const one = (f) => ({ name: path.basename(f), read: () => fsp.readFile(f, 'utf8') });
+  if (!PLAYLIST_FILE.test(path.basename(file))) return [one(file)];
   const dir = path.dirname(file);
-  const names = (await fsp.readdir(dir)).filter((n) => /^Playlist\d+\.json$/i.test(n));
-  names.sort((a, b) => Number(a.match(/\d+/)[0]) - Number(b.match(/\d+/)[0]));
-  return names.map((n) => path.join(dir, n));
+  const names = (await fsp.readdir(dir).catch(() => [])).filter((n) => PLAYLIST_FILE.test(n));
+  if (!names.includes(path.basename(file))) names.push(path.basename(file)); // (so a missing file says so)
+  return names.sort(byNumber).map((n) => one(path.join(dir, n)));
 }
 
 export async function readSpotifyExport(file) {
@@ -80,19 +123,22 @@ export async function readSpotifyExport(file) {
   for (const f of files) {
     let data;
     try {
-      data = JSON.parse(await fsp.readFile(f, 'utf8'));
+      data = JSON.parse(await f.read());
     } catch (err) {
-      if (err.code === 'ENOENT') throw new ExportError(`File not found: ${path.basename(f)}`);
-      throw new ExportError(`${path.basename(f)} isn’t valid JSON.`);
+      if (err.code === 'ENOENT') throw new ExportError(`File not found: ${f.name}`);
+      throw new ExportError(`${f.name} isn’t valid JSON.`);
     }
     if (!Array.isArray(data?.playlists)) {
+      const history = Array.isArray(data) && data.some((x) => x && typeof x === 'object' && ('endTime' in x || 'ts' in x));
       throw new ExportError(
-        `${path.basename(f)} doesn’t look like a Spotify playlist export. Pick Playlist1.json from your “Spotify Account Data” folder.`,
+        history
+          ? `${f.name} is your listening history (for Stats → Add your Spotify history), not your playlists. ${PICK}`
+          : `${f.name} doesn’t look like a Spotify playlist export. ${PICK}`,
       );
     }
     lists.push(...data.playlists);
   }
-  return { files: files.map((f) => path.basename(f)), ...parsePlaylists(lists) };
+  return { files: files.map((f) => f.name), ...parsePlaylists(lists) };
 }
 
 export function parsePlaylists(lists) {

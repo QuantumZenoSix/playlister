@@ -14,9 +14,11 @@
     <li>Under <b>Download your data</b>, tick <b>Account data</b> and press <b>Request data</b>. Confirm the email Spotify sends you.</li>
     <li>When it’s ready (usually within a few days) Spotify emails you a download link.</li>
     <li>
-      Unzip the download, usually <code>my_spotify_data.zip</code>. Open the <b>Spotify Account Data</b> folder and pick
-      <code>Playlist1.json</code>. Big libraries also have <code>Playlist2.json</code>, <code>Playlist3.json</code>, …
-      Those are read automatically when they sit in the same folder.
+      Download it, usually <code>my_spotify_data.zip</code>, and pick that zip. There’s no need to unzip it.
+    </li>
+    <li>
+      Already unzipped it? Pick <code>Playlist1.json</code> from its <b>Spotify Account Data</b> folder instead. Big libraries also have
+      <code>Playlist2.json</code>, <code>Playlist3.json</code>, …: those are read automatically, from the zip or from the same folder.
     </li>
   </ol>
   <p>
