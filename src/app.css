@@ -20,8 +20,14 @@
   --sidebar-w: 264px;
   --topbar-h: 68px;
   --player-h: 84px;
+  /* The height windows (dialogs) have: the screen, less the player while it shows (they keep
+     clear of it, so what's playing stays in view). */
+  --room: 100dvh;
 
   color-scheme: dark;
+}
+:root.player-on {
+  --room: calc(100dvh - var(--player-h));
 }
 
 *,
@@ -416,7 +422,7 @@ button.src.blocked:hover {
 /* ── Dialogs ──────────────────────────────────────────── */
 dialog {
   padding: 0;
-  max-height: calc(100dvh - 32px);
+  max-height: calc(var(--room) - 32px);
   overflow: hidden;
   border: 1px solid var(--border-2);
   border-radius: 20px;
@@ -432,6 +438,14 @@ dialog[open] {
 dialog::backdrop {
   background: rgb(5 5 8 / 0.62);
   backdrop-filter: blur(6px);
+}
+/* With the player showing, a window and its backdrop stop above it: the player stays in view,
+   undimmed, and usable (it moves into the open window: lib/toplayer.js). */
+:root.player-on dialog:modal {
+  bottom: var(--player-h);
+}
+:root.player-on dialog::backdrop {
+  bottom: var(--player-h);
 }
 @keyframes dialog-in {
   from {

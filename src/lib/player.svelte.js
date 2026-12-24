@@ -8,8 +8,11 @@ import { AudioEngine, SpotifyEngine, YouTubeEngine } from './engines.js';
 import { copies } from './copies.svelte.js';
 import { listening } from './listening.svelte.js';
 
-/** Sources the player can use, in order of preference (the order of the Sources column). */
-export const PLAY_ORDER = ['spotify', 'youtube', 'bandcamp', 'local'];
+/** Sources the player can use, in the usual order of preference (also the Sources column's). */
+export const DEFAULT_PLAY_ORDER = ['spotify', 'youtube', 'bandcamp', 'local'];
+const isOrder = (o) => Array.isArray(o) && o.length === DEFAULT_PLAY_ORDER.length && DEFAULT_PLAY_ORDER.every((s) => o.includes(s));
+/** The order you chose (Settings → Playback; kept with the library, so the same everywhere), or the usual one. */
+export const chosenPlayOrder = () => (isOrder(store.info?.playOrder) ? store.info.playOrder : DEFAULT_PLAY_ORDER);
 
 // ── Spotify previews ─────────────────────────────────────────────────────
 // Spotify's embedded player plays full tracks only when you're logged in to Spotify (with Premium)
@@ -66,10 +69,16 @@ function markPlayed(id) {
 export const youtubeTrouble = $state({ stalled: 0, on: false });
 const stalledVideos = new Set();
 
-/** The order sources are tried in: Spotify last when it only plays previews here; YouTube last while it won't start videos. */
+/**
+ * The order sources are tried in: the one you chose, except that, in this browser, Spotify goes
+ * last when it only plays previews here, and YouTube while it won't start videos.
+ */
 export function playOrder() {
-  const order = spotifyPlayback.previews ? ['youtube', 'bandcamp', 'local', 'spotify'] : PLAY_ORDER;
-  return youtubeTrouble.on ? [...order.filter((s) => s !== 'youtube'), 'youtube'] : order;
+  const last = (order, s) => [...order.filter((x) => x !== s), s];
+  let order = chosenPlayOrder();
+  if (spotifyPlayback.previews) order = last(order, 'spotify');
+  if (youtubeTrouble.on) order = last(order, 'youtube');
+  return order;
 }
 
 /** What to hand the engine for `source` (null if the track can't play from it). */
@@ -144,7 +153,7 @@ function savedVolume() {
 
 /**
  * Plays tracks from Spotify, YouTube, Bandcamp or a local file. A new track plays from the first
- * source it has in PLAY_ORDER (unless one is asked for); resuming keeps the source it was using.
+ * source it has in playOrder() (unless one is asked for); resuming keeps the source it was using.
  *
  * What plays next works like Spotify: tracks you queued ("Next in queue") play first, then the
  * list you started playing from carries on ("Next from …"). Previous goes back through what played.
@@ -606,7 +615,7 @@ class Player {
     const full = Math.abs(d - known) <= Math.max(5, known * 0.05);
     if (preview && setSpotifyPreviews(true)) {
       toast(
-        'Spotify only plays short previews in this browser (for full tracks, log in to Spotify here with Premium). Playlister now plays the YouTube, Bandcamp or local version first, and looks for YouTube versions of tracks that only have Spotify. (Settings → Spotify playback)',
+        'Spotify only plays short previews in this browser (for full tracks, log in to Spotify here with Premium). Playlister now plays the YouTube, Bandcamp or local version first, and looks for YouTube versions of tracks that only have Spotify. (Settings → Playback)',
         'wait',
         { duration: 16_000 },
       );

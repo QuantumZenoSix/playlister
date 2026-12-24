@@ -39,6 +39,12 @@ import * as spotifyUser from './spotifyuser.js';
 import { LONG_WAIT, currentLimits, fmtWait, keepLimitsIn, labelOf } from './limits.js';
 import { HttpError, expandHome, isInside, isObject, sleep, tildify, writeAtomic } from './util.js';
 
+/** The sources a track can play from, in the usual order (also the Sources column's). */
+const PLAY_SOURCES = ['spotify', 'youtube', 'bandcamp', 'local'];
+const isPlayOrder = (o) => Array.isArray(o) && o.length === PLAY_SOURCES.length && PLAY_SOURCES.every((s) => o.includes(s));
+/** The order tracks play from their sources (Settings → Playback), or the usual one. */
+const playOrderOf = (settings) => (isPlayOrder(settings?.playOrder) ? [...settings.playOrder] : [...PLAY_SOURCES]);
+
 const LINK_SOURCES = new Set(['youtube', 'bandcamp', 'youtube_music', 'soundcloud', 'apple_music', 'tidal', 'deezer']);
 const CORE = new Set(TABLES.tracks.columns);
 const DETAILS = ['title', 'artist', 'album', 'duration'];
@@ -1884,6 +1890,7 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, spotif
           return c ? { configured: true, from: c.from, clientId: `${c.clientId.slice(0, 6)}…` } : { configured: false };
         })(),
         spotifyUser: settings.spotifyUser?.refreshToken ? { connected: true, name: settings.spotifyUser.name ?? '' } : { connected: false },
+        playOrder: playOrderOf(settings),
       };
       if (!data) return { tracks: [], playlists: [], folders: [], sources: ['spotify', 'youtube', 'bandcamp', 'local'], info };
 
@@ -2234,6 +2241,12 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, spotif
         files.invalidateIndex();
         files.warmIndex(dir);
       }
+      // The order tracks play from their sources: each of them once (null: back to the usual one).
+      if (input.playOrder !== undefined) {
+        const order = input.playOrder === null ? PLAY_SOURCES : Array.isArray(input.playOrder) ? input.playOrder.map(String) : [];
+        if (!isPlayOrder(order)) throw new HttpError(400, `playOrder lists each of ${PLAY_SOURCES.join(', ')} once`);
+        await writeSettings({ playOrder: order.join() === PLAY_SOURCES.join() ? undefined : order });
+      }
       if (input.spotifyApi !== undefined) {
         if (input.spotifyApi === null) {
           await writeSettings({ spotifyApi: undefined, spotifyUser: undefined }); // the account sign-in belongs to that app
@@ -2292,6 +2305,7 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, spotif
     async updateTrack(id, input) {
       if (!isObject(input)) throw new HttpError(400, 'Expected a JSON object');
       const { musicDir } = await config();
+      if (input.local) copies.holdFor(); // (its length is read from the file next)
       return db.mutate(['tracks'], (d) => {
         const row = d.tracks.rows.find((t) => t.id === id);
         if (!row) throw new HttpError(404, 'Track not found');
@@ -2776,6 +2790,7 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, spotif
       const { musicDir } = await config();
       const track = (await requireDb()).tracks.rows.find((t) => t.id === id);
       if (!track) throw new HttpError(404, 'Track not found');
+      copies.holdFor(); // (choosing a file: the share answers you first, while copying steps aside)
       const [start, matches] = await Promise.all([files.guessFolder(musicDir, track), files.suggestFiles(musicDir, track)]);
       return { start, files: matches };
     },
@@ -2785,6 +2800,7 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, spotif
       const list = (Array.isArray(paths) ? paths : [paths]).map(String).filter(Boolean);
       if (!list.length) throw new HttpError(400, 'No files given');
       const { musicDir } = await config();
+      copies.holdFor();
       const rows = (await db.load())?.tracks.rows ?? [];
       const out = new Array(list.length);
       let next = 0;
@@ -3427,10 +3443,14 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, spotif
 
     // ── Music folder ─────────────────────────────────────────────────────
     async browse(opts) {
-      return files.browse((await config()).musicDir, opts);
+      const { musicDir } = await config();
+      // (Browsing the music folder: the share answers you first, while copying steps aside.)
+      if (opts.scope !== 'fs' || (musicDir && isInside(musicDir, path.resolve(expandHome(String(opts.at ?? '').trim()) || '/')))) copies.holdFor();
+      return files.browse(musicDir, opts);
     },
 
     async searchFiles(q) {
+      copies.holdFor();
       return files.searchFiles((await config()).musicDir, q);
     },
   };

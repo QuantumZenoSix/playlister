@@ -45,6 +45,7 @@
   import { confirmDeleteTracks, finishSpotifySignIn, handleExternalDrop, openSettings, removeAt } from './lib/actions.js';
   import { isPlayable } from './lib/player.svelte.js';
   import { recoverPlays } from './lib/listening.svelte.js';
+  import { followWindows } from './lib/toplayer.js';
 
   let main = $state();
   let scrolled = $state(false);
@@ -61,6 +62,11 @@
 
   $effect(() => {
     document.title = `${store.viewTitle} · Playlister`;
+  });
+
+  // (Windows keep clear of the player while it shows: --room in app.css.)
+  $effect(() => {
+    document.documentElement.classList.toggle('player-on', Boolean(player.currentId));
   });
 
   // What was playing last time comes back (paused where it was) once the library is here.
@@ -233,7 +239,8 @@
     </div>
   </main>
 
-  <Player />
+  <!-- (These stay usable while a window is open: they move into it. See toplayer.js.) -->
+  <div class="layer" {@attach followWindows}><Player /></div>
 </div>
 <PlayerDock />
 <SelectionBar />
@@ -250,19 +257,22 @@
 <LinkSearch />
 <LinkReviewDialog />
 <SpotifyConnectDialog />
-<QueuePanel />
+<div class="layer" {@attach followWindows}><QueuePanel /></div>
 <ImportDialog />
 <InboxDialog />
 <ShortcutsDialog />
 <CopiesDialog />
 <SpotifyHistoryDialog />
 <CoverDialog />
-<NowPlaying />
-<CoverView />
-<Menu />
+<div class="layer" {@attach followWindows}><NowPlaying /></div>
+<div class="layer" {@attach followWindows}><CoverView /></div>
+<div class="layer" {@attach followWindows}><Menu /></div>
 <Toasts />
 
 <style>
+  .layer {
+    display: contents;
+  }
   .shell {
     display: grid;
     grid-template-columns: var(--sidebar-w) minmax(0, 1fr);

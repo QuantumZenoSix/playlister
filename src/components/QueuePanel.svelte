@@ -9,6 +9,7 @@
   import { sourceMeta } from '../lib/sources.js';
   import { fmtCount, fmtTime, playlistHref } from '../lib/util.js';
   import { queueTracks } from '../lib/actions.js';
+  import { inWindow } from '../lib/toplayer.js';
 
   /**
    * The queue, like Spotify's: what's playing, "Next in queue" (tracks you queued: drag to reorder,
@@ -26,8 +27,13 @@
 
   const len = (t) => (Number(t.duration) > 0 ? fmtTime(Number(t.duration)) : '');
 
+  let panel = $state();
   function onkeydown(e) {
-    if (e.key === 'Escape' && ui.queueOpen && !anyDialogOpen() && !ui.menu) ui.queueOpen = false;
+    // (Opened over a window: Esc closes this first, not the window.)
+    if (e.key === 'Escape' && ui.queueOpen && !ui.menu && (!anyDialogOpen() || inWindow(panel))) {
+      e.preventDefault();
+      ui.queueOpen = false;
+    }
   }
 
   function rowDragStart(e, key) {
@@ -77,6 +83,7 @@
 {#if ui.queueOpen}
   <!-- svelte-ignore a11y_no_static_element_interactions -->
   <aside
+    bind:this={panel}
     class={['queue', { over }]}
     style:bottom={player.currentId ? 'var(--player-h)' : '0'}
     aria-label="Queue"

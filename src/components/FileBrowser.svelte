@@ -336,7 +336,7 @@
 <style>
   .picker {
     width: min(660px, calc(100vw - 24px));
-    height: min(680px, calc(100dvh - 32px));
+    height: min(680px, calc(var(--room) - 32px));
   }
   .wrap {
     display: flex;

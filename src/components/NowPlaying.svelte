@@ -60,7 +60,10 @@
     if (ui.nowPlaying && panel && !panel.contains(e.target) && !e.target.closest?.('.menu')) close();
   }
   function onkeydown(e) {
-    if (e.key === 'Escape' && ui.nowPlaying && !ui.coverView) close();
+    if (e.key === 'Escape' && ui.nowPlaying && !ui.coverView && !ui.menu) {
+      e.preventDefault(); // (opened over a window: Esc closes this, not the window too)
+      close();
+    }
   }
 </script>
 

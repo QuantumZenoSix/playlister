@@ -1,13 +1,52 @@
 <script>
+  import { onMount, untrack } from 'svelte';
   import { fly } from 'svelte/transition';
   import { flip } from 'svelte/animate';
   import Icon from './Icon.svelte';
   import { toasts, dismissToast } from '../lib/toast.svelte.js';
   import { player } from '../lib/player.svelte.js';
   import { selection } from '../lib/selection.svelte.js';
+
+  // Toasts live in the top layer (a popover), so they show over an open window too: "Still
+  // working on it…" while you wait in one. Each new toast, and each window that opens, brings them
+  // back on top. (Over a window they can be read, not clicked: everything outside it is inert.)
+  let el = $state();
+  function raise() {
+    if (!el?.showPopover) return;
+    try {
+      if (el.matches(':popover-open')) el.hidePopover();
+      el.showPopover();
+    } catch {}
+  }
+  let shown = 0;
+  let hideTimer = 0;
+  // (Over a window, at the top of the screen: at the bottom they'd cover its buttons.)
+  let overWindow = $state(false);
+  const windowOpen = () => Boolean(document.querySelector('dialog:modal'));
+  $effect(() => {
+    const n = toasts.length;
+    clearTimeout(hideTimer);
+    if (n > shown) {
+      overWindow = untrack(windowOpen);
+      untrack(raise);
+    }
+    else if (!n) hideTimer = setTimeout(() => el?.matches(':popover-open') && el.hidePopover(), 400); // (once the last one has faded)
+    shown = n;
+  });
+  onMount(() => {
+    const watch = new MutationObserver(() => {
+      overWindow = windowOpen();
+      if (toasts.length) raise();
+    });
+    watch.observe(document.body, { subtree: true, attributes: true, attributeFilter: ['open'] });
+    return () => {
+      watch.disconnect();
+      clearTimeout(hideTimer);
+    };
+  });
 </script>
 
-<div class={['toasts', { raised: player.currentId, 'above-bar': selection.size > 0 }]} aria-live="polite">
+<div bind:this={el} popover="manual" class={['toasts', { raised: player.currentId, 'above-bar': selection.size > 0, 'over-window': overWindow }]} aria-live="polite">
   {#each toasts as t (t.id)}
     <div
       class={['toast', { error: t.kind === 'error', wait: t.kind === 'wait' }]}
@@ -33,6 +72,14 @@
 <style>
   .toasts {
     position: fixed;
+    /* (A popover: none of its default box.) */
+    inset: auto;
+    margin: 0;
+    padding: 0;
+    overflow: visible;
+    border: 0;
+    background: transparent;
+    color: inherit;
     bottom: 24px;
     left: 50%;
     z-index: 60;
@@ -52,6 +99,10 @@
   }
   .toasts.raised.above-bar {
     bottom: calc(var(--player-h) + 84px);
+  }
+  .toasts.over-window {
+    top: 14px;
+    bottom: auto !important; /* (whatever raised it above the player or a bar) */
   }
   .action {
     margin-left: 6px;

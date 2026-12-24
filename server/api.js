@@ -43,7 +43,7 @@
  *   POST   /api/backup                       same, with { prefs?: {…page preferences}, includeSecrets?: bool }
  *   POST   /api/export/tunemymusic           { playlistIds?, folderIds? } | { all: true } → a CSV for TuneMyMusic
  *   POST   /api/backup/restore               upload a zip (replaces the library; a backup is saved first)
- *   PUT    /api/settings                     { musicDir?, spotifyApi?: { clientId, clientSecret } | null }
+ *   PUT    /api/settings                     { musicDir?, spotifyApi?: { clientId, clientSecret } | null, playOrder?: [sources] | null }
  *
  *   POST   /api/tracks                       create { title, artist, album, duration, local, youtube, …, playlistId? }
  *   POST   /api/tracks/batch                 { items: [track | { existingId }], playlistId? }

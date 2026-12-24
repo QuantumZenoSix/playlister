@@ -43,9 +43,12 @@ platform).
 
 ## How a source is chosen
 
-- A track plays from the first source it has, in the order of the Sources column: **Spotify,
-  YouTube, Bandcamp, local file**. Pressing play again on a paused track resumes from the source it
-  was using.
+- A track plays from the first source it has, in the order set in **Settings → Playback**: at first
+  **Spotify, YouTube, Bandcamp, local file** (the order of the Sources column). Drag them into
+  any order there (on a phone, by the grip at the left), or use the arrows, for every track at
+  once, say local files first; it's kept with your library, so
+  it's the same on every device, and *Back to the usual order* undoes it. Pressing play again on a
+  paused track resumes from the source it was using.
 - **Fallback:** if a source fails (a pulled Spotify track, a removed video, a missing file), the
   next one is tried, with a note saying why. A link that's known not to play here (struck through)
   is skipped altogether, so the next source *is* the track's source until you fix the link.
@@ -53,10 +56,11 @@ platform).
 - **Spotify only gives previews here?** (No Premium, or not logged in to Spotify in this browser.)
   Spotify's player doesn't say, but the length it reports does: half a minute or less for a track
   that's minutes long. Playlister notices, the track carries on from its YouTube, Bandcamp or local
-  version, and from then on those come **before** Spotify; opening a playlist also looks for YouTube
-  versions of tracks that only have Spotify. A track only Spotify has still plays its preview, then
-  the next track starts. A Spotify track that plays in full switches this back. It's remembered per
-  browser, shown in **Settings → Spotify playback**, and can be set there by hand.
+  version, and from then on Spotify goes **last** in that browser, whatever the order in Settings;
+  opening a playlist also looks for YouTube versions of tracks that only have Spotify. A track only
+  Spotify has still plays its preview, then the next track starts. A Spotify track that plays in
+  full switches this back. It's remembered per browser, shown in **Settings → Playback**, and can be
+  set there by hand. (Likewise YouTube goes last for a while when it won't start videos.)
 - Playback carries on through the list you started from, and the [queue](user-guide.md#the-queue),
   whatever service each track plays from. Media keys work.
 
@@ -113,7 +117,9 @@ platform).
   `data/local-copies/`, in the background: what's playing and coming up first, then the playlist on
   screen, then the rest; newly linked files as soon as they're linked. Tracks then play from the
   copy: they start and seek instantly, and play even when the share isn't there. While a track plays
-  from the share, copying waits, and that track is saved as it streams. A copy is checked against
+  from the share, copying waits, and that track is saved as it streams. While you browse the music
+  folder or choose a file in it (and for 20 seconds after), copying steps aside too, keeping what it
+  has of the file under way, so the share answers you first. A copy is checked against
   the share now and then, and copied again if the file there changed. The sidebar shows the
   progress; **click it** to see the file being copied now (with its progress) and the ones up next,
   in the order they'll be copied, each with why it's early (*Playing*, *Coming up*, *Playlist you

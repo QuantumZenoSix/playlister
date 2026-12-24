@@ -103,7 +103,7 @@
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
     gap: 6px 28px;
-    max-height: calc(100dvh - 120px);
+    max-height: calc(var(--room) - 120px);
     overflow-y: auto;
     padding: 4px 24px 22px;
   }

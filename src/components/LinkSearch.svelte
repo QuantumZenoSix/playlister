@@ -252,7 +252,7 @@
 <style>
   .yt {
     width: min(1000px, calc(100vw - 24px));
-    height: min(720px, calc(100dvh - 32px));
+    height: min(720px, calc(var(--room) - 32px));
   }
   .wrap {
     display: flex;

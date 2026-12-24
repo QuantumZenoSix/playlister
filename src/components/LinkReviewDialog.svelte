@@ -365,7 +365,7 @@
 <style>
   .review {
     width: min(1180px, calc(100vw - 24px));
-    height: min(820px, calc(100dvh - 32px));
+    height: min(820px, calc(var(--room) - 32px));
   }
   .wrap {
     display: flex;

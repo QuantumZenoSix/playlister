@@ -1,9 +1,10 @@
 <script>
   import { untrack } from 'svelte';
+  import { flip } from 'svelte/animate';
   import Icon from './Icon.svelte';
   import SpotifySteps from './SpotifySteps.svelte';
-  import { spotifyBlocked } from '../lib/sources.js';
-  import { spotifyPlayback, setSpotifyPreviews } from '../lib/player.svelte.js';
+  import { sourceMeta, spotifyBlocked } from '../lib/sources.js';
+  import { DEFAULT_PLAY_ORDER, chosenPlayOrder, spotifyPlayback, setSpotifyPreviews, youtubeTrouble } from '../lib/player.svelte.js';
   import { ui, pickPath } from '../lib/ui.svelte.js';
   import { store } from '../lib/store.svelte.js';
   import { toast } from '../lib/toast.svelte.js';
@@ -27,6 +28,8 @@
   let saving = $state(false);
   let withKey = $state(true); // put the Spotify API key in downloaded backups
   let pw = $state({ current: '', next: '', busy: false, error: '' }); // the password section
+  let order = $state([...DEFAULT_PLAY_ORDER]); // Playback: the order sources are tried in (saved as it changes)
+  let orderError = $state('');
 
   const info = $derived(store.info);
   const lib = $derived(info.library);
@@ -50,12 +53,106 @@
       error = '';
       saving = false;
       pw = { current: '', next: '', busy: false, error: '' };
+      order = [...chosenPlayOrder()];
+      orderError = '';
       loadAuth();
       if (!dialog.open) dialog.showModal();
     });
   });
 
   const close = () => (ui.settings = false);
+
+  // ── Playback: the order sources are tried in ────────────────────────────
+  const ORDER_HINT = {
+    spotify: 'full tracks when you’re logged in to Spotify (Premium) in this browser, previews otherwise',
+    youtube: 'the video, in the player window bottom right',
+    bandcamp: 'streamed from Bandcamp',
+    local: 'the file in your music folder (or its copy on this computer)',
+  };
+  /** Why a source goes last in this browser whatever the order (see playOrder in player.svelte.js). */
+  const lastHere = (src) =>
+    src === 'spotify' && spotifyPlayback.previews
+      ? 'Spotify only plays previews in this browser (see below)'
+      : src === 'youtube' && youtubeTrouble.on
+        ? 'YouTube isn’t starting videos here right now (often a “confirm you’re not a bot” check on a VPN)'
+        : '';
+  const usual = $derived(order.join() === DEFAULT_PLAY_ORDER.join());
+
+  // Each change is saved at once; quick ones in a row are saved in turn (the newest last).
+  let pendingOrder = null;
+  let savingOrder = false;
+  function setOrder(next) {
+    order = next;
+    orderError = '';
+    pendingOrder = next;
+    if (!savingOrder) flushOrder();
+  }
+  async function flushOrder() {
+    savingOrder = true;
+    try {
+      while (pendingOrder) {
+        const next = pendingOrder;
+        pendingOrder = null;
+        await store.saveSettings({ playOrder: next });
+      }
+    } catch (err) {
+      pendingOrder = null;
+      order = [...chosenPlayOrder()];
+      orderError = err.message;
+    } finally {
+      savingOrder = false;
+    }
+  }
+  function moveSource(i, by) {
+    const next = [...order];
+    [next[i], next[i + by]] = [next[i + by], next[i]];
+    setOrder(next);
+  }
+
+  // Or drag them: with a mouse, by the whole row (not its buttons); by touch, by the grip, so
+  // the rest of the list still scrolls. The others make room as it goes; dropping saves.
+  let listEl = $state();
+  let drag = $state(null); // { src, id, startY, grab, active, preview, ty }
+  const shownOrder = $derived(drag?.preview ?? order);
+  const dragging = (src) => Boolean(drag?.active && drag.src === src);
+
+  function dragStart(e, src) {
+    if (e.button !== 0 || e.target.closest('button')) return;
+    if (e.pointerType !== 'mouse' && !e.target.closest('.grip')) return;
+    const li = e.currentTarget;
+    drag = { src, id: e.pointerId, startY: e.clientY, grab: e.clientY - li.getBoundingClientRect().top, active: false, preview: [...order], ty: 0 };
+    li.setPointerCapture(e.pointerId);
+  }
+  function dragMove(e) {
+    if (!drag || e.pointerId !== drag.id) return;
+    if (!drag.active) {
+      if (Math.abs(e.clientY - drag.startY) < 4) return; // (a click, so far)
+      drag.active = true;
+    }
+    e.preventDefault();
+    // Where its top would be in the list, and the slot that puts it among the others (their
+    // middles above its middle come before it).
+    const heights = new Map([...listEl.children].map((el) => [el.dataset.src, el.offsetHeight]));
+    const gap = parseFloat(getComputedStyle(listEl).rowGap) || 0;
+    const y = e.clientY - listEl.getBoundingClientRect().top - drag.grab;
+    const middle = y + heights.get(drag.src) / 2;
+    const others = drag.preview.filter((s) => s !== drag.src);
+    let at = 0;
+    let top = 0;
+    while (at < others.length && top + heights.get(others[at]) / 2 < middle) top += heights.get(others[at++]) + gap;
+    const preview = [...others.slice(0, at), drag.src, ...others.slice(at)];
+    if (preview.join() !== drag.preview.join()) drag.preview = preview;
+    drag.ty = y - top; // (follows the pointer, from its slot)
+  }
+  function dragEnd(e) {
+    if (!drag || e.pointerId !== drag.id) return;
+    const { active, preview } = drag;
+    drag = null;
+    if (active && preview.join() !== order.join()) setOrder(preview);
+  }
+  function dragCancel(e) {
+    if (drag && e.pointerId === drag.id) drag = null;
+  }
 
   /** Sets, changes or (with '') removes the password. */
   async function savePassword(next) {
@@ -210,17 +307,68 @@
         </section>
 
         <section>
-          <h3><Icon name="wave" />Spotify playback <small>in this browser</small></h3>
+          <h3><Icon name="wave" />Playback</h3>
+          <p class="note top">
+            When a track has more than one source, it plays from the first of these it has (a link that won’t play here is
+            skipped). If that one fails, the next is tried. <b>Play from</b> (right-click a track) picks one for a single play.
+          </p>
+          <ol class="order" aria-label="Sources, in the order they’re tried (drag them, or use the arrows)" bind:this={listEl}>
+            {#each shownOrder as src, i (src)}
+              {const m = $derived(sourceMeta(src))}
+              {const why = $derived(lastHere(src))}
+              <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
+              <li
+                data-src={src}
+                class={{ lifted: dragging(src) }}
+                style:transform={dragging(src) ? `translateY(${drag.ty}px)` : null}
+                animate:flip={{ duration: dragging(src) ? 0 : 160 }}
+                onpointerdown={(e) => dragStart(e, src)}
+                onpointermove={dragMove}
+                onpointerup={dragEnd}
+                onpointercancel={dragCancel}
+              >
+                <span class="grip" title="Drag to reorder" aria-hidden="true"><Icon name="grip" /></span>
+                <span class="pos">{i + 1}</span>
+                <span class="src" style:--c={m.color}><Icon name={m.icon} /></span>
+                <span class="what">
+                  <span class="name"><b>{m.label}</b>{#if why}<span class="last-here" title={why}>Last in this browser</span>{/if}</span>
+                  <small>{ORDER_HINT[src]}</small>
+                </span>
+                <button type="button" class="icon-btn xs" aria-label="Move {m.label} up" title="Earlier" disabled={i === 0} onclick={() => moveSource(i, -1)}>
+                  <Icon name="up" />
+                </button>
+                <button
+                  type="button"
+                  class="icon-btn xs"
+                  aria-label="Move {m.label} down"
+                  title="Later"
+                  disabled={i === shownOrder.length - 1}
+                  onclick={() => moveSource(i, 1)}
+                >
+                  <Icon name="down" />
+                </button>
+              </li>
+            {/each}
+          </ol>
+          <p class="note order-foot">
+            The same on every device you use Playlister on.
+            {#if !usual}<button type="button" class="reset-order" onclick={() => setOrder([...DEFAULT_PLAY_ORDER])}>Back to the usual order</button>{/if}
+          </p>
+          {#if orderError}<p class="note warn"><Icon name="alert" />{orderError}</p>{/if}
+
+          <h4>Spotify in this browser</h4>
           <p class={['note', { ok: spotifyPlayback.at && !spotifyPlayback.previews }]}>
             {#if !spotifyPlayback.at}
               Not known yet: Spotify's player plays full tracks only if you're logged in to Spotify (with Premium) in this browser,
               short previews (30 seconds or less) otherwise. Playlister notices which when a Spotify track plays.
             {:else if spotifyPlayback.previews}
-              <Icon name="alert" />Spotify only plays short previews here{spotifyPlayback.manual ? ' (set by hand)' : ''}, so YouTube,
-              Bandcamp and local versions play first, and tracks that only have Spotify get YouTube links when you open their playlist.
+              <Icon name="alert" />Spotify only plays short previews here{spotifyPlayback.manual ? ' (set by hand)' : ''}, so in this
+              browser it goes last, whatever the order above, and tracks that only have Spotify get YouTube links when you open their
+              playlist.
               For full tracks, log in to Spotify in this browser with a Premium account, then play a track from Spotify (⋯ → Play from).
             {:else}
-              <Icon name="check" />Spotify plays full tracks here{spotifyPlayback.manual ? ' (set by hand)' : ''}, so it comes first.
+              <Icon name="check" />Spotify plays full tracks here{spotifyPlayback.manual ? ' (set by hand)' : ''}, so it keeps its place in
+              the order above.
             {/if}
           </p>
           <label class="check">
@@ -437,7 +585,7 @@
   form {
     display: flex;
     flex-direction: column;
-    max-height: calc(100dvh - 34px);
+    max-height: calc(var(--room) - 34px);
   }
   header {
     display: flex;
@@ -684,6 +832,123 @@
   }
   .grow {
     flex: 1;
+  }
+  /* Playback: the order sources are tried in */
+  .order {
+    display: grid;
+    gap: 6px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .order li {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+    padding: 8px 8px 8px 6px;
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    background: var(--panel-2);
+    cursor: grab;
+    user-select: none;
+    transition:
+      transform 0.16s ease,
+      box-shadow 0.16s,
+      border-color 0.16s;
+  }
+  /* The one being dragged: lifted, following the pointer. */
+  .order li.lifted {
+    z-index: 1;
+    border-color: var(--accent);
+    box-shadow: 0 14px 30px -10px rgb(0 0 0 / 0.7);
+    cursor: grabbing;
+    transition: none;
+  }
+  .grip {
+    flex: none;
+    display: grid;
+    place-items: center;
+    width: 18px;
+    height: 28px;
+    margin-right: -4px;
+    color: var(--text-3);
+    font-size: 15px;
+    touch-action: none; /* (touch: dragging here moves the row, not the list) */
+  }
+  .order li:hover .grip {
+    color: var(--text-2);
+  }
+  .pos {
+    flex: none;
+    width: 14px;
+    color: var(--text-3);
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+    text-align: center;
+  }
+  .src {
+    flex: none;
+    display: grid;
+    place-items: center;
+    width: 28px;
+    height: 28px;
+    border-radius: 8px;
+    background: color-mix(in srgb, var(--c) 16%, transparent);
+    color: var(--c);
+    font-size: 15px;
+  }
+  .order .what {
+    display: grid;
+    flex: 1;
+    min-width: 0;
+  }
+  .order .name {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 2px 8px;
+  }
+  .order .what b {
+    font-size: 13.5px;
+    font-weight: 600;
+  }
+  .order .what small {
+    color: var(--text-3);
+    font-size: 12px;
+    line-height: 1.4;
+  }
+  .reset-order {
+    color: var(--accent-2);
+    font-size: 12.5px;
+  }
+  .reset-order:hover {
+    text-decoration: underline;
+    text-underline-offset: 2px;
+  }
+  .last-here {
+    flex: none;
+    padding: 2px 8px;
+    border-radius: 99px;
+    background: color-mix(in srgb, var(--warn) 16%, transparent);
+    color: var(--warn);
+    font-size: 11px;
+    font-weight: 600;
+    white-space: nowrap;
+    cursor: help;
+  }
+  .order-foot {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 4px 12px;
+  }
+  h4 {
+    margin: 18px 0 0;
+    color: var(--text-2);
+    font-size: 12.5px;
+    font-weight: 600;
   }
   .keys {
     display: inline-flex;

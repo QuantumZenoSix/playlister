@@ -139,6 +139,8 @@ export function createLocalCopies({ dir, onCopied = () => {}, busy = () => false
     full: false, // not enough room left on this computer
     streaming: 0, // tracks playing from the share right now
     fromShare: new Map(), // key → how many plays of it from the share are under way (for the page)
+    holdUntil: 0, // copying steps aside until then (see holdFor)
+    dropped: null, // the key of the file under way when the copies were removed: its copy stops
     working: false,
     stopped: false, // this copier was shut down (the server reloaded): it does nothing more
     other: false, // another copier (another Playlister, or one not yet shut down) is at work
@@ -188,6 +190,16 @@ export function createLocalCopies({ dir, onCopied = () => {}, busy = () => false
   }
 
   const sortQueue = () => state.queue.sort((a, b) => b.priority - a.priority);
+
+  /**
+   * The music folder is being browsed or read for you (the file picker, reading a file's details):
+   * copying steps aside (keeping what it has of the file under way) until `ms` after the last of it,
+   * so the share answers that first.
+   */
+  function holdFor(ms = 20_000) {
+    state.holdUntil = Math.max(state.holdUntil, Date.now() + ms);
+  }
+  const held = () => Date.now() < state.holdUntil;
 
   /**
    * Copy these first (3: playing, 2: coming up, 1: the open playlist). `why`, for the page:
@@ -264,8 +276,8 @@ export function createLocalCopies({ dir, onCopied = () => {}, busy = () => false
           continue;
         }
         state.other = false;
-        if (state.streaming || busy()) {
-          await sleep(1500); // playback from the share (or a folder scan) comes first
+        if (state.streaming || busy() || held()) {
+          await sleep(1500); // playback from the share, browsing it, or a folder scan comes first
           continue;
         }
         const { key, priority, why } = state.queue.shift();
@@ -286,9 +298,11 @@ export function createLocalCopies({ dir, onCopied = () => {}, busy = () => false
           state.error = '';
         } catch (err) {
           state.error = `Couldn’t copy ${path.basename(file)}: ${err.message}`;
+          state.current = null;
           await sleep(5000);
         } finally {
           state.current = null;
+          if (state.dropped === key) state.dropped = null;
         }
       }
     } finally {
@@ -305,35 +319,82 @@ export function createLocalCopies({ dir, onCopied = () => {}, busy = () => false
     let done = 0;
     let stopped = false;
     let locked = Date.now(); // (the lock is renewed every 10 s while copying)
+    let stepped = 0; // ms spent stepping aside (not counted in the speed)
     try {
       await new Promise((resolve, reject) => {
         const from = fs.createReadStream(file, { highWaterMark: 64 * 1024 });
         const out = fs.createWriteStream(part);
-        from.on('data', (chunk) => {
-          done += chunk.length;
-          state.current.done = done;
-          const secs = (Date.now() - started) / 1000;
-          if (secs > 2) state.speed = done / secs;
+        let behind = false; // writing is behind: wait for it
+        let aside = 0; // a timer while copying steps aside (see holdFor)
+        let asideFrom = 0;
+        const renew = () => {
           if (Date.now() - locked > 10_000) {
             locked = Date.now();
             lock().catch(() => {});
           }
-          // Something started playing from the share (or copying was paused): stop, carry on later.
-          if (state.streaming || busy() || !state.on || state.paused || state.stopped) {
-            stopped = true;
-            from.destroy();
-            out.destroy();
-            resolve();
+        };
+        // Something started playing from the share (or copying was paused, or the copies removed):
+        // stop, carry on later.
+        const mustStop = () => state.streaming || busy() || !state.on || state.paused || state.stopped || state.dropped === key;
+        const halt = () => {
+          stopped = true;
+          clearInterval(aside);
+          from.destroy();
+          out.destroy();
+          resolve();
+        };
+        from.on('data', (chunk) => {
+          done += chunk.length;
+          state.current.done = done;
+          const secs = (Date.now() - started - stepped) / 1000;
+          if (secs > 2) state.speed = done / secs;
+          renew();
+          if (mustStop()) return halt();
+          if (!out.write(chunk)) {
+            behind = true;
+            from.pause();
+          }
+          // The music folder is being browsed (choosing a file): step aside, keeping what's copied,
+          // and carry on when that's done.
+          if (held() && !aside) {
+            from.pause();
+            asideFrom = Date.now();
+            aside = setInterval(() => {
+              renew();
+              if (mustStop()) return halt();
+              if (held()) return;
+              clearInterval(aside);
+              aside = 0;
+              stepped += Date.now() - asideFrom;
+              if (!behind) from.resume();
+            }, 500);
           }
         });
-        from.on('error', reject);
-        out.on('error', reject);
-        out.on('finish', resolve);
-        from.pipe(out);
+        out.on('drain', () => {
+          behind = false;
+          if (!aside) from.resume();
+        });
+        from.on('end', () => out.end());
+        const fail = (err) => {
+          clearInterval(aside);
+          reject(err);
+        };
+        from.on('error', fail);
+        out.on('error', fail);
+        out.on('finish', () => {
+          clearInterval(aside);
+          resolve();
+        });
       });
     } catch (err) {
       await fsp.rm(part, { force: true }).catch(() => {});
       throw err;
+    }
+    // (Its copies removed meanwhile: this one goes too, and the file is copied again.)
+    const dropped = state.dropped === key;
+    if (dropped) {
+      state.dropped = null;
+      stopped = true;
     }
     if (stopped || done !== st.size) {
       await fsp.rm(part, { force: true }).catch(() => {});
@@ -452,12 +513,14 @@ export function createLocalCopies({ dir, onCopied = () => {}, busy = () => false
 
   /** Removes every copy (they're made again while copying is on). */
   async function removeAll() {
+    // (The file under way stops, and goes back in the queue itself.)
+    if (state.current) state.dropped = state.current.key;
     const keys = Object.keys(index);
     index = {};
     await fsp.rm(path.join(dir, 'files'), { recursive: true, force: true }).catch(() => {});
     await writeAtomic(indexFile, JSON.stringify({ files: {} })).catch(() => {});
     for (const key of keys) onCopied(key);
-    for (const key of state.wanted.keys()) if (!state.queue.some((q) => q.key === key)) state.queue.push({ key, priority: 0 });
+    for (const key of state.wanted.keys()) if (key !== state.current?.key && !state.queue.some((q) => q.key === key)) state.queue.push({ key, priority: 0 });
   }
 
   /**
@@ -489,7 +552,7 @@ export function createLocalCopies({ dir, onCopied = () => {}, busy = () => false
           ? 'paused'
           : state.full
             ? 'full'
-            : state.streaming || state.other
+            : state.streaming || state.other || held()
               ? 'waiting'
               : state.current
                 ? 'copying'
@@ -516,8 +579,9 @@ export function createLocalCopies({ dir, onCopied = () => {}, busy = () => false
       fromShare: [...state.fromShare.keys()],
       other: state.other, // another Playlister is copying into this data folder
       scanning: busy(), // the music folder is being scanned: copying waits
+      browsing: held(), // …or browsed, or a file in it read for you
     };
   }
 
-  return { ready, sync, prioritize, playable, has, streaming, verify, setPaused, removeAll, keepAsSpares, removeSpares, stop, view, copyPath };
+  return { ready, sync, prioritize, holdFor, playable, has, streaming, verify, setPaused, removeAll, keepAsSpares, removeSpares, stop, view, copyPath };
 }

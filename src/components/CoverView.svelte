@@ -16,7 +16,8 @@
   };
 </script>
 
-<svelte:window onkeydown={(e) => e.key === 'Escape' && v && (e.stopPropagation(), close())} />
+<!-- (preventDefault: opened over a window, Esc closes this, not the window too) -->
+<svelte:window onkeydown={(e) => e.key === 'Escape' && v && (e.stopPropagation(), e.preventDefault(), close())} />
 
 {#if v}
   <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->

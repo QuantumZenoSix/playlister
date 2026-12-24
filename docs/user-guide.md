@@ -185,6 +185,9 @@ link, a Spotify search for them).
 
 ## The player
 
+- **Which source plays:** a track with several (Spotify, YouTube, Bandcamp, a local file) plays from
+  the first it has in **Settings → Playback**, where you can drag them into any order (or use the
+  arrows), say local files first. [More](sources-and-playback.md#how-a-source-is-chosen).
 - **The title** takes you to the playlist the track is playing from.
 - **The artist, album or "via …"** opens a panel about the track: its details; every source it has
   (the one playing, the others with *Play from here*, and any that won't play here, with the
@@ -195,6 +198,11 @@ link, a Spotify search for them).
 - **The cover** shows it large. Esc or a click closes it.
 - **The small player button** (only for Spotify and YouTube) shows or hides that service's own
   player, bottom right; it keeps playing either way.
+- **Windows** (Settings, choosing a file, and the rest) keep clear of the player, and it stays
+  usable while one is open: play, pause, skip, seek, volume, the queue and the panel about the
+  track. Esc closes a panel opened from the player before the window. (The YouTube or Spotify
+  player window, bottom right, waits until the window closes.) Notes like *Still working on it…*
+  show above an open window, at the top of the screen.
 - **After a reload**, or the next time you open Playlister in the same browser, the player comes
   back paused where you left off: the track ("Where you left off"), the list it was playing from,
   and your queue. Play carries on from that point (drag the bar first to start elsewhere). ✕ closes

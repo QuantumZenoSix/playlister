@@ -138,7 +138,10 @@ compose.yaml        the same with Docker Compose (PLAYLISTER_PASSWORD, volumes)
   threads per read), paused while a track streams from the share, and stopped by `dispose()` when
   the dev server reloads. The queue is sorted by priority (3 playing, 2 coming up, 1 the open
   playlist), and each item keeps a `why` for the copying window (`CopiesDialog.svelte`), which asks
-  `GET /api/local-copies?next=60` every 1.5 s while it's open (`copies.watch()`).
+  `GET /api/local-copies?next=60` every 1.5 s while it's open (`copies.watch()`). Browsing the
+  music folder and reading a file in it for you (`browse`, `localMatches`, `searchFiles`,
+  `inspectLocal`, linking a file) call `copies.holdFor()`: the file under way pauses its reads
+  (keeping what it has) until 20 s after the last of them.
 - **Rate limits** (`limits.js`): every call to an outside service goes through `whenReady(key)`
   (wait, or fail fast, while the service asked us to wait), `noteLimit(key, ms)` on a "429", and
   `pace(key, gap)` to space requests out. Background work pauses on a limit and carries on with the
@@ -265,7 +268,14 @@ To measure, profile in a browser against a scratch copy of a real library (see
 - **Be gentle with outside services.** Go through `limits.js`, remember results instead of asking
   again, and do slow work in the background with visible progress.
 - **Say what's happening.** If something is slow, paused or skipped, the page says why, in plain
-  words.
+  words. Toasts live in the top layer (a `popover`, raised again whenever a window opens), so
+  they show over open windows too.
+- **Windows keep clear of the player.** Size a dialog from `var(--room)` (the screen height, less
+  the player while it shows), not `100dvh`. The player and what it opens (queue, track panel,
+  cover view, menus) sit in `display: contents` wrappers with `{@attach followWindows}`
+  (`toplayer.js`): a modal dialog makes everything outside it inert, so they move into the
+  topmost open one, and back when it closes. A panel that closes on Esc should `preventDefault()`
+  when it's inside a window, so the window stays open.
 - **Svelte 5 style:** runes, snippets and attachments; no `{@const}`.
 - Comments explain *why*; user-facing text is plain and specific.
 

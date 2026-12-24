@@ -87,6 +87,8 @@
         <p class="state"><Icon name="clock" />Another Playlister is copying into this data folder: this one waits until it’s done.</p>
       {:else if playing.length}
         <p class="state"><Icon name="wave" />Copying waits while <b>{playing.join(', ')}</b> plays from the share (playback comes first).</p>
+      {:else if v.browsing}
+        <p class="state"><Icon name="folder" />Copying steps aside while you browse your music folder or choose a file in it, so the share answers you first. It carries on a few seconds after.</p>
       {:else if v.scanning}
         <p class="state"><Icon name="clock" />Copying waits while the music folder is being scanned.</p>
       {/if}
@@ -187,7 +189,7 @@
     line-height: 1.5;
   }
   .body {
-    max-height: calc(100dvh - 210px);
+    max-height: calc(var(--room) - 210px);
     overflow-y: auto;
     padding: 8px 24px 8px;
   }

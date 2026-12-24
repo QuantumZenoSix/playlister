@@ -196,7 +196,7 @@
   .form {
     display: flex;
     flex-direction: column;
-    max-height: calc(100dvh - 34px);
+    max-height: calc(var(--room) - 34px);
   }
   header {
     display: flex;
