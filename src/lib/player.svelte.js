@@ -212,6 +212,15 @@ class Player {
     return n;
   });
   hasNext = $derived(this.currentId !== null && (this.upNext.length > 0 || this.upcoming.length > 0));
+  /** What Next would play: the first playable queued track, else the context's next (or null). */
+  peekNext = $derived.by(() => {
+    if (this.currentId === null) return null;
+    for (const q of this.upNext) {
+      const t = store.byId.get(q.id);
+      if (t && isPlayable(t)) return t;
+    }
+    return this.upcoming[0]?.t ?? null;
+  });
   /** Spotify's embed has no volume control. */
   volumeControl = $derived(this.source !== 'spotify');
 
@@ -467,9 +476,26 @@ class Player {
     this.playContextAt(next.index);
   }
 
-  /** Restarts the track if it's a few seconds in; otherwise goes back to what played before it. */
-  prev() {
-    if (this.time > 3) return this.seek(0);
+  /** What prev({ restart: false }) would go back to (or null). */
+  peekPrev() {
+    for (let i = this.#history.length - 1; i >= 0; i--) {
+      const t = store.byId.get(this.#history[i].id);
+      if (t && isPlayable(t)) return t;
+    }
+    const { ids, index } = this.context;
+    for (let i = index - 1; i >= 0; i--) {
+      const t = store.byId.get(ids[i]);
+      if (t && isPlayable(t)) return t;
+    }
+    return null;
+  }
+
+  /**
+   * Restarts the track if it's a few seconds in; otherwise goes back to what played before it.
+   * `restart: false` always goes back (a swipe to the previous track); with nothing before, it stays.
+   */
+  prev({ restart = true } = {}) {
+    if (restart && this.time > 3) return this.seek(0);
     while (this.#history.length) {
       const h = this.#history.pop();
       const t = store.byId.get(h.id);
@@ -492,7 +518,7 @@ class Player {
         return this.#start(t, playableSources(t)[0], { explicit: false, tried: [] });
       }
     }
-    this.seek(0);
+    if (restart) this.seek(0);
   }
 
   seek(sec) {

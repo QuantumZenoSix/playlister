@@ -11,11 +11,13 @@
   import { sourceMeta } from '../lib/sources.js';
   import { addTracks, editTrack, playlistTargets, promptNewPlaylist, shareTrack, trackLinks } from '../lib/actions.js';
   import { fmtTime, hue, playlistHref } from '../lib/util.js';
+  import { swallowNextClick } from '../lib/input.js';
 
   /**
    * The full-screen player (phones; the mini player opens it, like Spotify's): big artwork (or the
    * YouTube video, when it shows), seek, the controls, and what's playing from where. Swipe down,
-   * the ⌄ button, Esc or the phone's Back button close it.
+   * the ⌄ button, Esc or the phone's Back button close it. Swiping the artwork (or the title)
+   * sideways goes to the next or the previous track.
    */
   const track = $derived(player.current);
   const open = $derived(ui.fullPlayer && Boolean(track));
@@ -97,23 +99,75 @@
     close();
   }
 
-  // ── Swipe down (on the artwork or the top bar) to close ──────────────────
+  // ── Swipes: down (the top bar, the artwork) closes it; sideways (the artwork, the title) goes
+  //    to the next track (to the left) or the previous one (to the right), like Spotify's. The
+  //    first few pixels decide which way a press goes; until then it's still a tap. ──────────
+  const GAP = 24; // px between the artwork and its neighbours while swiping (.side, below)
+  const SLIDE = 220; // ms (.strip.settling, below)
   let dy = $state(0);
-  let swipe = null; // { id, y, t }
-  function onswipestart(e) {
-    if (e.button > 0 || e.target.closest('button, a, input')) return;
-    swipe = { id: e.pointerId, y: e.clientY, t: performance.now() };
-    e.currentTarget.setPointerCapture(e.pointerId);
+  let dx = $state(0);
+  let settling = $state(false); // (sliding into place: back, or on to a neighbour)
+  let peek = $state.raw(null); // { prev, next }: the tracks beside this one, shown while swiping
+  let press = null; // { id, x, y, t, el, axis, sideways, down, lastX, lastT, v }
+
+  function onpress(e, { sideways = false, down = false } = {}) {
+    if (e.button > 0 || press || settling || e.target.closest('button:not(.names), a, input')) return;
+    const now = performance.now();
+    press = { id: e.pointerId, x: e.clientX, y: e.clientY, t: now, el: e.currentTarget, axis: null, sideways, down, lastX: e.clientX, lastT: now, v: 0 };
   }
-  function onswipemove(e) {
-    if (swipe && e.pointerId === swipe.id) dy = Math.max(0, e.clientY - swipe.y);
+  function onmove(e) {
+    const p = press;
+    if (!p || e.pointerId !== p.id) return;
+    const mx = e.clientX - p.x;
+    const my = e.clientY - p.y;
+    if (!p.axis) {
+      if (Math.hypot(mx, my) < 8) return;
+      p.axis = p.sideways && Math.abs(mx) > Math.abs(my) ? 'x' : p.down ? 'y' : 'none';
+      if (p.axis === 'none') return;
+      p.el.setPointerCapture?.(e.pointerId);
+      if (p.axis === 'x') peek = { prev: player.peekPrev(), next: player.peekNext };
+    }
+    if (p.axis === 'y') dy = Math.max(0, my);
+    else if (p.axis === 'x') {
+      // (Toward nothing, no track that way: it only gives a little.)
+      dx = (mx < 0 ? peek.next : peek.prev) ? mx : mx * 0.25;
+      const now = performance.now();
+      p.v = 0.6 * ((e.clientX - p.lastX) / Math.max(1, now - p.lastT)) + 0.4 * p.v; // px/ms, smoothed
+      p.lastX = e.clientX;
+      p.lastT = now;
+    }
   }
-  function onswipeend(e) {
-    if (!swipe || e.pointerId !== swipe.id) return;
-    const fast = dy / Math.max(1, performance.now() - swipe.t) > 0.6; // (a flick)
-    swipe = null;
-    if (dy > 120 || (fast && dy > 40)) close();
-    dy = 0;
+  function onlift(e) {
+    const p = press;
+    if (!p || e.pointerId !== p.id) return;
+    press = null;
+    const cancelled = e.type === 'pointercancel';
+    if (p.axis === 'x' || p.axis === 'y') swallowNextClick(); // (a swipe that began on the title isn't a tap on it)
+    if (p.axis === 'y') {
+      const fast = dy / Math.max(1, performance.now() - p.t) > 0.6; // (a flick)
+      if (!cancelled && (dy > 120 || (fast && dy > 40))) close();
+      dy = 0;
+    } else if (p.axis === 'x') {
+      const held = performance.now() - p.lastT > 120; // (stopped before letting go: no flick)
+      settle(cancelled || held ? 0 : p.v, cancelled);
+    }
+  }
+  /** Lets go of a sideways swipe: far enough (or flicked), on to that track; else back. */
+  function settle(v, cancelled) {
+    const toNext = dx < 0;
+    const to = toNext ? peek?.next : peek?.prev;
+    const width = art?.clientWidth || innerWidth;
+    const flicked = Math.abs(v) > 0.4 && Math.abs(dx) > 30 && Math.sign(v) === Math.sign(dx);
+    const go = !cancelled && Boolean(to) && (Math.abs(dx) > width * 0.3 || flicked);
+    settling = true;
+    dx = go ? (toNext ? -1 : 1) * (width + GAP) : 0;
+    setTimeout(() => {
+      // (The neighbour now sits where the artwork was: it becomes the track, and nothing moves.)
+      if (go) toNext ? player.next() : player.prev({ restart: false });
+      settling = false;
+      dx = 0;
+      peek = null;
+    }, SLIDE);
   }
 
   // ── The YouTube / Spotify player, shown over the artwork ─────────────────
@@ -164,7 +218,7 @@
     onintroend={place}
   >
     <!-- svelte-ignore a11y_no_static_element_interactions -->
-    <header onpointerdown={onswipestart} onpointermove={onswipemove} onpointerup={onswipeend} onpointercancel={onswipeend}>
+    <header onpointerdown={(e) => onpress(e, { down: true })} onpointermove={onmove} onpointerup={onlift} onpointercancel={onlift}>
       <button class="icon-btn" aria-label="Close the player view" title="Close" onclick={close}><Icon name="chevron-down" /></button>
       <div class="from">
         {#if player.context.label}
@@ -180,11 +234,23 @@
     </header>
 
     <!-- svelte-ignore a11y_no_static_element_interactions -->
-    <div class="art-area" bind:this={art} onpointerdown={onswipestart} onpointermove={onswipemove} onpointerup={onswipeend} onpointercancel={onswipeend}>
-      <TrackArt {track} size={480} />
+    <div
+      class="art-area"
+      bind:this={art}
+      onpointerdown={(e) => onpress(e, { sideways: true, down: true })}
+      onpointermove={onmove}
+      onpointerup={onlift}
+      onpointercancel={onlift}
+    >
+      <div class={['strip', { settling }]} style:transform={dx ? `translateX(${dx}px)` : null}>
+        {#if peek?.prev}<div class="side before" aria-hidden="true"><TrackArt track={peek.prev} size={480} /></div>{/if}
+        <TrackArt {track} size={480} />
+        {#if peek?.next}<div class="side after" aria-hidden="true"><TrackArt track={peek.next} size={480} /></div>{/if}
+      </div>
     </div>
 
-    <div class="meta">
+    <!-- svelte-ignore a11y_no_static_element_interactions -->
+    <div class="meta" onpointerdown={(e) => onpress(e, { sideways: true })} onpointermove={onmove} onpointerup={onlift} onpointercancel={onlift}>
       <button class="names" title="About this track" onclick={() => (ui.nowPlaying = true)}>
         <b>{track.title || 'Untitled'}</b>
         <span>{[track.artist || 'Unknown artist', track.album].filter(Boolean).join(' · ')}</span>
@@ -265,6 +331,7 @@
     display: flex;
     flex-direction: column;
     gap: 14px;
+    overflow-x: hidden; /* (the neighbours beside the artwork, while swiping) */
     overflow-y: auto;
     overscroll-behavior: contain;
     padding: max(10px, env(safe-area-inset-top)) 22px max(18px, env(safe-area-inset-bottom));
@@ -317,7 +384,27 @@
     width: min(100%, calc(100dvh - 400px), 520px);
     aspect-ratio: 1;
     margin: auto; /* (in the middle of the room left) */
-    touch-action: none; /* (a swipe down here closes it) */
+    touch-action: none; /* (swipes: down closes it, sideways changes track) */
+  }
+  .strip {
+    position: relative;
+    width: 100%;
+    height: 100%;
+  }
+  .strip.settling {
+    transition: transform 0.22s cubic-bezier(0.2, 0.7, 0.3, 1); /* (SLIDE) */
+  }
+  .side {
+    position: absolute;
+    top: 0;
+    width: 100%;
+    height: 100%;
+  }
+  .side.before {
+    right: calc(100% + 24px); /* (GAP) */
+  }
+  .side.after {
+    left: calc(100% + 24px);
   }
   .art-area :global(.art) {
     width: 100%;
@@ -332,6 +419,7 @@
     display: flex;
     align-items: center;
     gap: 10px;
+    touch-action: pan-y; /* (sideways: the next or previous track; up and down still scrolls) */
   }
   .names {
     display: grid;
