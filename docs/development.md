@@ -85,7 +85,7 @@ src/                the page (Svelte 5)
     waveform.svelte.js  the seek bar's waveforms: a local file decoded at 8 kHz in an
                         OfflineAudioContext, 288 loudness/peak points kept in localStorage; a
                         stylised wave for other sources; `shape` turns them into bars
-    input.js            touch vs mouse (a tap plays), phone-sized screens, swallowNextClick
+    input.js            touch vs mouse (a tap plays), phone-sized screens, longPress, swallowNextClick
     toplayer.js         keeps the player and its panels usable over an open window (followWindows)
     auth.svelte.js      the optional password: signed in or not, signing in and out
     artists.svelte.js   artists' pictures (from the server's cache)
@@ -258,7 +258,10 @@ On a phone (≤ 760 px), the player bar is a mini player; a tap on it opens `Ful
 the phone's Back button closes it). The dock's YouTube or Spotify player can't move in the DOM
 (an iframe reloads when moved), so while the full player is open it's moved on screen, by CSS,
 onto the artwork: `FullPlayer` sets `--fp-art-*` and `.fp-open` on `<html>`, `PlayerDock` reads
-them.
+them. Its swipes: the first few pixels of a press decide the way. Down (the top bar, the artwork)
+closes it; sideways (the artwork, the title) drags the artwork with the neighbours beside it
+(`player.peekNext`, `player.peekPrev()`), and past a third of its width, or flicked, it slides on
+and calls `player.next()` or `player.prev({ restart: false })`.
 
 ### The API
 
@@ -296,7 +299,12 @@ To measure, profile in a browser against a scratch copy of a real library (see
 - **Touch is its own input.** `input.js`: `touchInput()` (the last press was a finger: a tap on a
   track plays it, a long press opens its menu), `smallScreen()` (menus become `MenuSheet`s), and
   `swallowNextClick()`: a press that closes a pop-up (menu, panel) must not also act on what's
-  under it, so call it from that press's `pointerdown`.
+  under it, so call it from that press's `pointerdown`. Anything with a right-click menu needs a
+  long press too, `{@attach longPress((node) => …)}`: phones have no right-click (an iPhone sends
+  no event for a long press at all, and Android's comes with its own menu, which this keeps away).
+  Make things `draggable` only with a mouse (`mouseDevice`): on a touch screen a long press on a
+  draggable element starts a drag instead. Menus close when the window's width changes, not its
+  height (a phone's keyboard or address bar).
 - **Windows keep clear of the player.** Size a dialog from `var(--room)` (the screen height, less
   the player while it shows), not `100dvh`. The player and what it opens (queue, track panel,
   cover view, menus) sit in `display: contents` wrappers with `{@attach followWindows}`

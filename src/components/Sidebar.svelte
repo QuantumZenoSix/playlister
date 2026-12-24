@@ -23,6 +23,7 @@
   } from '../lib/actions.js';
   import { fmtCount, fmtLeft, playlistHref } from '../lib/util.js';
   import { copies } from '../lib/copies.svelte.js';
+  import { longPress, mouseDevice, touchInput } from '../lib/input.js';
 
   const view = $derived(store.view);
 
@@ -176,10 +177,19 @@
   }
 
   function onItemContext(e, row) {
+    if (touchInput()) return void e.preventDefault(); // (a finger: the long press opens it, below)
     if (picked.size > 1 && picked.has(row.key)) return openSidebarSelectionMenu(e, pickedItems());
     picked.clear();
     if (row.kind === 'folder') openFolderMenu(e, row.id);
     else openPlaylistMenu(e, row.id);
+  }
+  /** A long press (touch): the item's menu, below it (on a phone, a sheet headed with its name). */
+  function onItemPress(node, row) {
+    if (picked.size > 1 && picked.has(row.key)) return openSidebarSelectionMenu(node, pickedItems());
+    picked.clear();
+    const head = { label: row.name };
+    if (row.kind === 'folder') openFolderMenu(node, row.id, { head });
+    else openPlaylistMenu(node, row.id, { head });
   }
 
   function onFolderKey(e, row) {
@@ -397,12 +407,13 @@
             aria-expanded={!collapsed.has(row.id)}
             aria-selected={picked.has(row.key)}
             tabindex="0"
-            draggable={!renamingRow(row)}
+            draggable={mouseDevice && !renamingRow(row)}
             data-key={row.key}
             title="{row.name} (double-click or F2 to rename)"
             onclick={(e) => onItemClick(e, row)}
             onkeydown={(e) => onFolderKey(e, row)}
             oncontextmenu={(e) => onItemContext(e, row)}
+            {@attach longPress((node) => onItemPress(node, row))}
             ondragstart={(e) => onItemDragStart(e, row)}
             ondragover={(e) => onItemDragOver(e, row)}
             ondragleave={(e) => onItemDragLeave(e, row)}
@@ -424,12 +435,13 @@
             href={playlistHref(row.id)}
             role="treeitem"
             aria-selected={picked.has(row.key)}
-            draggable={!renamingRow(row)}
+            draggable={mouseDevice && !renamingRow(row)}
             data-key={row.key}
             title="{row.name} (double-click or F2 to rename)"
             onclick={(e) => onItemClick(e, row)}
             onkeydown={(e) => e.key === 'F2' && (e.preventDefault(), (ui.renaming = { kind: 'playlist', id: row.id, where: 'sidebar' }))}
             oncontextmenu={(e) => onItemContext(e, row)}
+            {@attach longPress((node) => onItemPress(node, row))}
             ondragstart={(e) => onItemDragStart(e, row)}
             ondragover={(e) => onItemDragOver(e, row)}
             ondragleave={(e) => onItemDragLeave(e, row)}
@@ -618,6 +630,7 @@
     font-weight: 500;
     cursor: pointer;
     user-select: none;
+    -webkit-touch-callout: none; /* (an iPhone's long press: the item's menu, not a link preview) */
     transition:
       background 0.15s,
       color 0.15s;

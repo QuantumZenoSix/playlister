@@ -17,6 +17,71 @@ export const smallScreen = () => typeof matchMedia !== 'undefined' && matchMedia
 export const mouseDevice = typeof matchMedia !== 'undefined' && matchMedia('(hover: hover) and (pointer: fine)').matches;
 
 /**
+ * Attachment: a long press with a finger (or a pen) calls `onpress(node)`, as a right-click does
+ * with a mouse (phones have no right-click, and iPhones send no event for a long press at all).
+ * Moving the finger (scrolling) cancels it; lifting it afterwards doesn't also tap what's under
+ * it; the browser's own long-press menu (Android's) stays away. A mouse's right-click is left to
+ * the element's own oncontextmenu.
+ */
+export function longPress(onpress, delay = 480) {
+  return (node) => {
+    let p = null; // { id, x, y, timer, fired }
+    let firedAt = 0;
+    const fire = () => {
+      if (!p || p.fired) return;
+      p.fired = true;
+      clearTimeout(p.timer);
+      firedAt = Date.now();
+      navigator.vibrate?.(8);
+      swallowNextClick();
+      onpress(node);
+    };
+    const down = (e) => {
+      if (e.pointerType === 'mouse' || e.button > 0 || !e.isPrimary) return;
+      clearTimeout(p?.timer);
+      p = { id: e.pointerId, x: e.clientX, y: e.clientY, timer: setTimeout(fire, delay), fired: false };
+    };
+    const move = (e) => {
+      if (p && !p.fired && e.pointerId === p.id && Math.hypot(e.clientX - p.x, e.clientY - p.y) > 10) {
+        clearTimeout(p.timer); // (scrolling, not pressing)
+        p = null;
+      }
+    };
+    const up = (e) => {
+      if (p && e.pointerId === p.id) {
+        clearTimeout(p.timer);
+        p = null;
+      }
+    };
+    // (Android turns a long press into a right-click of its own, around the same time: it opens
+    // this menu once, and never the browser's.)
+    const menu = (e) => {
+      if (!touchInput()) return;
+      e.preventDefault();
+      e.stopPropagation();
+      if (p) fire();
+      else if (Date.now() - firedAt > 800) {
+        firedAt = Date.now();
+        onpress(node);
+      }
+    };
+    node.addEventListener('pointerdown', down);
+    node.addEventListener('pointermove', move);
+    node.addEventListener('pointerup', up);
+    node.addEventListener('pointercancel', up);
+    node.addEventListener('contextmenu', menu);
+    return () => {
+      clearTimeout(p?.timer);
+      node.removeEventListener('pointerdown', down);
+      node.removeEventListener('pointermove', move);
+      node.removeEventListener('pointerup', up);
+      node.removeEventListener('pointercancel', up);
+      node.removeEventListener('contextmenu', menu);
+    };
+  };
+}
+
+/**
  * The press that closes a popup (a menu, a panel) shouldn't also act on what's under it: say,
  * play the track you tapped to get rid of a menu. Call it from that press's pointerdown: the click
  * (and double-click) it turns into is swallowed. A new press, or a moment passing, ends it.

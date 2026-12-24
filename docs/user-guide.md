@@ -260,12 +260,18 @@ Playlister works on a phone (or a tablet) in its browser; touch works like a mus
   add to the queue or a playlist, edit, and the rest. *Select tracks* there starts picking several:
   each tap then adds or removes one (a check marks them), and the bar at the bottom plays them,
   adds them to a playlist, removes them, or (⋯) does anything else; ✕ ends it.
+- **Press and hold a playlist or a folder** in the sidebar (☰) for its options: the same as a
+  right-click with a mouse (play it, rename it, move it, and the rest).
 - **A tap outside a menu or panel just closes it**: it doesn't also play or open what's under it.
   (The same goes for a click with a mouse.) A sheet also closes with a swipe down from its top.
 - **The player**: a tap on what's playing (bottom of the screen) opens it full screen, with big
   artwork (or the YouTube video), seek, previous / play / next, share, the queue, and ⋯ for the
   track (add to a playlist, play from another source, go to its playlist, edit). A tap on the
-  title shows more about the track. Swipe it down, tap ⌄, or use the phone's Back button to close it.
+  title shows more about the track. **Swipe the artwork (or the title) to the left for the next
+  track, to the right for the previous one**: the next one's artwork slides in as you go; let go
+  before it's a third of the way (and without a flick) and it stays put. Swiping back always goes to
+  the track before, however far into this one you are (the ⏮ button restarts a track after its
+  first few seconds). Swipe it down, tap ⌄, or use the phone's Back button to close it.
 - **Smaller layout**: each track shows small icons for the sources it has by the artist (the one
   playing is lit; a missing local file is red), and the source filters scroll sideways. A track's
   artist and album aren't links to Spotify on a phone (they'd be too easy to tap by mistake): use

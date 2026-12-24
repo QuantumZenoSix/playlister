@@ -4,6 +4,7 @@
   import { player, canPlayFrom } from '../lib/player.svelte.js';
   import { copies } from '../lib/copies.svelte.js';
   import { chooseLocalFile, editTrack, findOnBandcamp, findOnSpotify, findOnYouTube, openSourceMenu, openSpotifyFix, openYouTubeFix } from '../lib/actions.js';
+  import { longPress } from '../lib/input.js';
 
   let { source, track } = $props();
 
@@ -26,12 +27,15 @@
   }
 
   const verb = $derived(live && !player.paused ? 'Pause' : 'Play');
+  // (A touch screen wide enough to show these, a tablet: a long press opens the menu a right-click does.)
+  const press = longPress((node) => openSourceMenu(node, track, source));
 </script>
 
 {#if source === 'local'}
   {#if !value}
     <button class="src off" style:--c={meta.color}
-    oncontextmenu={(e) => openSourceMenu(e, track, source)} title="No local file — choose one" onclick={() => chooseLocalFile(track)}>
+    oncontextmenu={(e) => openSourceMenu(e, track, source)}
+    {@attach press} title="No local file — choose one" onclick={() => chooseLocalFile(track)}>
       <Icon name={meta.icon} />
     </button>
   {:else if track.local_status !== 'ok'}
@@ -39,6 +43,7 @@
       class="src bad"
       style:--c={meta.color}
     oncontextmenu={(e) => openSourceMenu(e, track, source)}
+    {@attach press}
       title="{track.local_status === 'unsupported' ? 'Unsupported file type' : 'File not found'}: {value} — choose another"
       onclick={() => chooseLocalFile(track)}
     >
@@ -47,6 +52,7 @@
   {:else}
     <button class={['src on', state]} style:--c={meta.color}
     oncontextmenu={(e) => openSourceMenu(e, track, source)}
+    {@attach press}
     title="{verb} the local file — {value}{track.local_copy ? ' (from its copy on this computer)' : copies.on ? ' (from the network share: it’s being copied here)' : ''}"
     onclick={() => player.toggle(track, 'local')}>
       <Icon name={meta.icon} />
@@ -57,6 +63,7 @@
     class="src blocked"
     style:--c={meta.color}
     oncontextmenu={(e) => openSourceMenu(e, track, source)}
+    {@attach press}
     title={source === 'youtube'
       ? `Not playable here (${youtubeReason(track)}): it plays from your other sources instead. Click to find another video`
       : `Not playable on Spotify (${spotifyReason(track)}): it plays from your other sources instead. Click to find another version`}
@@ -69,6 +76,7 @@
     class={['src on', state]}
     style:--c={meta.color}
     oncontextmenu={(e) => openSourceMenu(e, track, source)}
+    {@attach press}
     {href}
     target="_blank"
     rel="noopener noreferrer"
@@ -82,6 +90,7 @@
     class="src {value ? 'bad' : 'off'}"
     style:--c={meta.color}
     oncontextmenu={(e) => openSourceMenu(e, track, source)}
+    {@attach press}
     title={value
       ? `Not a valid ${meta.label} link: ${value}`
       : FIND[source]

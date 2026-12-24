@@ -98,6 +98,16 @@
     closeMenu();
   }
 
+  // A menu closes when the window gets wider or narrower (where it pointed has moved). Not when
+  // it only gets taller or shorter: on a phone that's the keyboard coming up (a menu's search
+  // box) or the address bar sliding away.
+  let lastWidth = typeof window === 'undefined' ? 0 : window.innerWidth;
+  function onresize() {
+    if (window.innerWidth === lastWidth) return;
+    lastWidth = window.innerWidth;
+    closeMenu();
+  }
+
   // Pick up hand edits to the library CSVs when you come back to the tab.
   function onfocus() {
     if (Date.now() - store.lastRefresh > 2000 && !anyDialogOpen()) store.refresh();
@@ -170,7 +180,7 @@
   }
 </script>
 
-<svelte:window {onhashchange} {onfocus} {onkeydown} onresize={closeMenu} />
+<svelte:window {onhashchange} {onfocus} {onkeydown} {onresize} />
 
 {#if auth.needed}
   <SignIn />

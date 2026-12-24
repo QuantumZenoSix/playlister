@@ -19,13 +19,13 @@ const AUDIO = /\.(mp3|m4a|aac|flac|wav|ogg|oga|opus|weba|webm|mp4|m4v)$/i;
 export const openSettings = () => (ui.settings = true);
 export const openStartOver = () => (ui.startOver = true);
 
-/** Opens a menu below an element, or at the pointer for a right-click event. */
-function show(where, items) {
+/** Opens a menu below an element, or at the pointer for a right-click event. (`opts`: openMenu's.) */
+function show(where, items, opts) {
   if (where instanceof Event) {
     where.preventDefault();
     where.stopPropagation();
-    openMenu({ x: where.clientX, y: where.clientY }, items);
-  } else openMenu(where, items);
+    openMenu({ x: where.clientX, y: where.clientY }, items, opts);
+  } else openMenu(where, items, opts);
 }
 
 // ── Track dialogs ────────────────────────────────────────────────────────
@@ -863,7 +863,7 @@ export function playlistMenuItems(id) {
   ];
 }
 
-export const openPlaylistMenu = (where, id) => show(where, playlistMenuItems(id));
+export const openPlaylistMenu = (where, id, opts) => show(where, playlistMenuItems(id), opts);
 
 export function openLibraryMenu(where) {
   show(where, [
@@ -957,8 +957,10 @@ async function sortFolder(parentId) {
   }
 }
 
-export function openFolderMenu(where, id) {
-  show(where, [
+export function openFolderMenu(where, id, opts) {
+  show(
+    where,
+    [
     { label: 'New playlist here…', icon: 'list-plus', run: () => promptNewPlaylist({ folderId: id }) },
     { label: 'New folder here…', icon: 'folder-plus', run: () => promptNewFolder({ parentId: id }) },
     '-',
@@ -968,7 +970,9 @@ export function openFolderMenu(where, id) {
     { label: 'Export for TuneMyMusic', icon: 'download', run: () => exportTuneMyMusic({ folderIds: [id] }) },
     '-',
     { label: 'Delete folder', icon: 'trash', danger: true, run: () => deleteFolder(id) },
-  ]);
+    ],
+    opts,
+  );
 }
 
 export function openSidebarMenu(where) {
