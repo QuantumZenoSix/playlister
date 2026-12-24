@@ -36,8 +36,9 @@ Make a playlist named **Playlister** on Spotify (yours, public) and add tracks t
 anywhere: the Spotify app on your phone, a friend's link, the radio. With your
 [Spotify account connected](spotify.md#your-spotify-account), Playlister reads it a little after
 it starts, every half hour, and each time you open Home (or reload it): a track you just added
-on your phone shows up a moment later. It reads the tracks again only when Spotify says the
-playlist changed (*Check now* reads them anyway).
+on your phone shows up a moment later. Opening Home (and *Check now*) reads the playlist's tracks
+every time; the half-hourly check in the background reads them when Spotify says the playlist
+changed (Spotify can be slow to say so).
 
 Each track is looked at **once**:
 

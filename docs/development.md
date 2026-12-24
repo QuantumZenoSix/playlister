@@ -198,9 +198,11 @@ compose.yaml        the same with Docker Compose (PLAYLISTER_PASSWORD, volumes)
 
 - `checkInbox` (library.js) runs 15 s after start, every 30 min, and each time Home opens
   (`GET /api/home?check=1`; not within 10 s of the last check). Home's other reloads (a play
-  saved, the inbox closed) check only when the last check is over 3 min old. It finds your own playlist named "Playlister" (`GET /me/playlists`,
-  owner = `/me`), and reads its tracks (`/playlists/{id}/items`, or `/tracks` for apps made before
-  Spotify's February 2026 changes) only when its `snapshot_id` changed.
+  saved, the inbox closed) check only when the last check is over 3 min old. It finds your own
+  playlist named "Playlister" (`GET /me/playlists`, owner = `/me`), and reads its tracks
+  (`/playlists/{id}/items`, or `/tracks` for apps made before Spotify's February 2026 changes).
+  Opening Home and *Check now* read them every time (`force`); the background checks only when its
+  `snapshot_id` changed (the one in `/me/playlists` can lag behind tracks just added).
 - Tracks not in `inbox.csv` yet are matched to the library (`libraryIndex`: Spotify id, else
   title + first artist) and recorded once: `already` (in a playlist) or `pending`. Rows are never
   looked at again, except `pending` ones, which become `already` when the track gets into a playlist

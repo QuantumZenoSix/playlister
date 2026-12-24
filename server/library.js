@@ -725,8 +725,10 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, spotif
   }
 
   // ── The inbox: your Spotify playlist named "Playlister" (inbox.js) ──────
-  // Checked a little after start, then every half hour, and each time you open Home. The
-  // playlist's tracks are read again only when Spotify says it changed.
+  // Checked a little after start, then every half hour, and each time you open Home. In the
+  // background, the playlist's tracks are read again only when Spotify says it changed (its
+  // snapshot_id); opening Home reads them every time, because the snapshot_id in Spotify's list of
+  // your playlists can lag behind tracks you've just added.
   const INBOX_NAME = 'playlister';
   const inboxMetaFile = path.join(dataDir, '.cache', 'spotify-inbox.json');
   let inboxMeta = null; // { userId, found, playlistId, name, public, snapshot, total, checkedAt, error }
@@ -2584,11 +2586,11 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, spotif
         if (p.playlist_id && lists.has(p.playlist_id) && !recent.has(p.playlist_id)) recent.set(p.playlist_id, p.played_at);
       }
       const meta = await loadInboxMeta();
-      // Opening Home checks the inbox (check: one request to Spotify unless the playlist changed;
-      // not again within a few seconds); Home's other reloads, if it's been a few minutes. (Home
-      // asks again when it's done.)
+      // Opening Home reads the inbox playlist (check: its tracks, whatever Spotify's snapshot_id
+      // says; not again within a few seconds); Home's other reloads check it if it's been a few
+      // minutes. (Home asks again when it's done.)
       const since = Date.now() - (meta.checkedAt ?? 0);
-      if (!inboxCheck && since > (check ? 10_000 : 3 * 60_000)) checkInbox().catch(() => {});
+      if (!inboxCheck && since > (check ? 10_000 : 3 * 60_000)) checkInbox({ force: check }).catch(() => {});
       return {
         week: { totals: week.totals, previous: week.previous, streak: week.streak, artist: week.artists[0] ?? null, track: week.tracks[0] ?? null },
         fromSpotify: importedFrom(history).plays, // (plays added from Spotify's history: Home says what its numbers count)
