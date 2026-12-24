@@ -26,6 +26,7 @@ import { ExportError, metaKey, norm, readSpotifyExport } from './spotify.js';
 import { albumKey, sameSong, titlesAgree } from './match.js';
 import { appleCovers, bandcampCovers, spotifyCovers } from './coversearch.js';
 import { createLocalCopies, detectShare } from './localcopies.js';
+import { createPlays, summarize } from './plays.js';
 import { bestSpotifyMatch, checkCredentials, findOnSpotify, searchSpotify } from './spotifyapi.js';
 import { judgeVideos, pickVideo, searchYouTube, videoId, watchUrl, youtubeEmbeddable, youtubeLength } from './youtube.js';
 import { judgeBandcamp, pickBandcamp, rankBandcamp, searchBandcamp } from './bandcamp.js';
@@ -222,6 +223,7 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, spotif
   files.useIndexCache(path.join(dataDir, '.cache', 'music-index.json'));
   const settingsPath = path.join(dataDir, 'settings.json');
   const backupsDir = path.join(dataDir, 'backups');
+  const plays = createPlays(dataDir);
   const abs = (p) => path.resolve(root, expandHome(String(p).trim()));
   /** How paths are shown/saved: relative to the project if inside it, else `~/…`. */
   const portable = (p) => (isInside(root, p) && p !== root ? path.relative(root, p) : tildify(p));
@@ -449,6 +451,8 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, spotif
     if (Object.values(memory).some((list) => Object.keys(list).length)) entries['autolink-memory.json'] = json(memory);
     const scan = await fsp.readFile(indexFile).catch(() => null);
     if (scan) entries['music-index.json'] = new Uint8Array(scan);
+    const history = await plays.raw();
+    if (history) entries['plays.csv'] = new Uint8Array(history);
     if (isObject(prefs)) entries['ui-prefs.json'] = json(prefs);
     entries['manifest.json'] = json({
       app: 'playlister',
@@ -464,6 +468,58 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, spotif
   }
 
   const stamp = () => new Date().toISOString().replace(/\.\d+Z$/, '').replace(/[:T]/g, '-');
+
+  // ── Storage (for Stats) ────────────────────────────────────────────────
+  /** Files and bytes under a folder (none if it isn't there). */
+  async function folderUse(dir) {
+    let files = 0;
+    let bytes = 0;
+    const entries = await fsp.readdir(dir, { recursive: true, withFileTypes: true }).catch(() => []);
+    for (const e of entries) {
+      if (!e.isFile()) continue;
+      const st = await fsp.stat(path.join(e.parentPath ?? e.path, e.name)).catch(() => null);
+      if (st) {
+        files++;
+        bytes += st.size;
+      }
+    }
+    return { files, bytes };
+  }
+  const sizeOf = async (file) => (await fsp.stat(file).catch(() => null))?.size ?? 0;
+
+  /** What Playlister keeps on this computer, and the music folder's last scan. (Kept for half a minute.) */
+  let storageSeen = null;
+  async function storageUse() {
+    if (storageSeen && Date.now() - storageSeen.at < 30_000) return storageSeen.value;
+    const { musicDir } = await config();
+    const cacheDir = path.join(dataDir, '.cache');
+    const [library, history, settingsBytes, copied, covers, cache, backups, st, scan, found] = await Promise.all([
+      Promise.all(Object.values(TABLES).map((t) => sizeOf(path.join(dataDir, t.file)))).then((s) => s.reduce((a, b) => a + b, 0)),
+      sizeOf(plays.file),
+      sizeOf(path.join(dataDir, 'settings.json')),
+      folderUse(path.join(dataDir, 'local-copies', 'files')),
+      folderUse(path.join(cacheDir, 'art')),
+      folderUse(cacheDir),
+      folderUse(backupsDir),
+      fsp.statfs(dataDir).catch(() => null),
+      files.indexInfo(musicDir),
+      musicDirFound(musicDir),
+    ]);
+    const value = {
+      dataPath: tildify(dataDir),
+      library: library + settingsBytes,
+      plays: history,
+      copies: copied,
+      covers,
+      cache: { files: cache.files - covers.files, bytes: cache.bytes - covers.bytes }, // (besides covers)
+      backups,
+      free: st ? st.bavail * st.bsize : null,
+      disk: st ? st.blocks * st.bsize : null,
+      music: { path: tildify(musicDir), found, files: scan?.files ?? null, scannedAt: scan?.at ? new Date(scan.at).toISOString() : null, remote: Boolean(copies.view().remote) },
+    };
+    storageSeen = { at: Date.now(), value };
+    return value;
+  }
 
   /** Saves a backup into data/backups/ (done automatically before anything destructive). */
   async function saveBackup(reason) {
@@ -1913,6 +1969,10 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, spotif
       memory = isObject(remembered) ? remembered : {};
       await saveMemory({ replace: true });
 
+      // Listening history: added to what's here (nothing you've played since is lost).
+      const history = find('plays.csv');
+      if (history) await plays.merge(strFromU8(history));
+
       // The music-folder scan (saves rescanning a big or network folder).
       const scan = find('music-index.json');
       if (scan) await writeAtomic(indexFile, scan);
@@ -2236,6 +2296,21 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, spotif
       await copies.ready;
       const st = await fsp.statfs(dataDir).catch(() => null);
       return { ...copies.view(), mode: copiesMode(settings), free: st ? st.bavail * st.bsize : null, folder: portable(path.join(dataDir, 'local-copies')) };
+    },
+
+    // ── Stats ──────────────────────────────────────────────────────────────
+    /** Plays the page heard: { plays: [{ id, played_at, seconds, source, track_id, title, … }] } → { saved } */
+    recordPlays(input) {
+      return plays.record(input?.plays);
+    },
+
+    /** Listening over a period (week, month, year, all) in time zone `tz`, and what's stored where. */
+    async stats({ period, tz }) {
+      const data = await db.load();
+      const tracks = new Map((data?.tracks.rows ?? []).map((r) => [r.id, r]));
+      const lists = new Map((data?.playlists.rows ?? []).map((r) => [r.id, r.name]));
+      const [history, storage] = await Promise.all([plays.all(), storageUse()]);
+      return { listening: summarize(history, { period, tz, tracks, lists }), storage };
     },
 
     /** { mode?: 'auto' | 'always' | 'off', paused?: boolean, remove?: true } → localCopies() */

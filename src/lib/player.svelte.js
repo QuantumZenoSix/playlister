@@ -5,6 +5,7 @@ import { bandcampTrack, sourceMeta, spotifyBlocked, spotifyReason, spotifyTrackI
 import { spotifyStatusNow } from './spotifycheck.js';
 import { AudioEngine, SpotifyEngine, YouTubeEngine } from './engines.js';
 import { copies } from './copies.svelte.js';
+import { listening } from './listening.svelte.js';
 
 /** Sources the player can use, in order of preference (the order of the Sources column). */
 export const PLAY_ORDER = ['spotify', 'youtube', 'bandcamp', 'local'];
@@ -209,6 +210,7 @@ class Player {
       time(t, d) {
         if (self.#engine !== engine) return;
         self.time = t;
+        listening.tick(t, !self.paused);
         if (d) self.duration = d;
         if (d && kind === 'spotify') self.#spotifyLength(d);
       },
@@ -389,6 +391,7 @@ class Player {
   }
 
   close() {
+    listening.end();
     this.#seq++;
     this.#engine?.stop();
     this.#engine = null;
@@ -419,6 +422,11 @@ class Player {
     this.#explicit = explicit;
     this.#tried = [...tried, source];
     if (this.from === 'context') markPlayed(this.context.playlistId);
+    // For Stats: a new play, unless this is the same track carrying on from its next source.
+    if (!(tried.length && listening.carryOn(track.id, source))) {
+      const playlistId = this.from === 'context' ? this.context.playlistId : null;
+      listening.begin(track, source, { playlistId, playlist: playlistId ? this.context.label : '' });
+    }
     // A music folder on a network share: get this track's file, and the next few, onto this computer first.
     copies.prioritize([track], 3);
     copies.prioritize([...this.upNext.slice(0, 2).map((q) => store.byId.get(q.id)), ...this.upcoming.slice(0, 3).map((u) => u.t)], 2);
@@ -536,6 +544,7 @@ class Player {
   }
 
   #ended() {
+    listening.end();
     if (this.hasNext) this.next();
     else this.paused = true;
   }

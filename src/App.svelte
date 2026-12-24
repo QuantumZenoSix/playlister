@@ -4,6 +4,7 @@
   import Sidebar from './components/Sidebar.svelte';
   import Hero from './components/Hero.svelte';
   import TrackList from './components/TrackList.svelte';
+  import Stats from './components/Stats.svelte';
   import Player from './components/Player.svelte';
   import TrackDialog from './components/TrackDialog.svelte';
   import SettingsDialog from './components/SettingsDialog.svelte';
@@ -36,6 +37,7 @@
   import { ui, closeMenu, anyDialogOpen, toggleSidebar } from './lib/ui.svelte.js';
   import { confirmDeleteTracks, finishSpotifySignIn, handleExternalDrop, openSettings, removeAt } from './lib/actions.js';
   import { isPlayable } from './lib/player.svelte.js';
+  import { recoverPlays } from './lib/listening.svelte.js';
 
   let main = $state();
   let scrolled = $state(false);
@@ -45,6 +47,7 @@
     jobs.poll(); // pick up a YouTube lookup that's still running
     copies.refresh(); // a network music folder: copies of its files on this computer
     finishSpotifySignIn(); // back from Spotify's sign-in page?
+    recoverPlays(); // plays a closed tab (or a crash) didn't get to send, for Stats
   });
 
   $effect(() => {
@@ -185,8 +188,12 @@
       <button class="icon-btn" title="Settings" aria-label="Settings" onclick={openSettings}><Icon name="settings" /></button>
     </header>
 
-    <Hero />
-    <TrackList />
+    {#if store.view.kind === 'stats'}
+      <Stats />
+    {:else}
+      <Hero />
+      <TrackList />
+    {/if}
   </main>
 
   <Player />

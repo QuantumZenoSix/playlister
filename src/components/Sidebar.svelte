@@ -350,6 +350,10 @@
       <span class="label">All tracks</span>
       <span class="count">{store.tracks.length ? fmtCount(store.tracks.length) : ''}</span>
     </a>
+    <a class={['item', 'top', { active: view.kind === 'stats' }]} href="#/stats">
+      <span class="ico"><Icon name="chart" /></span>
+      <span class="label">Stats</span>
+    </a>
 
     <div class="heading">
       <span>Playlists</span>

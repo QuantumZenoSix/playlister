@@ -65,6 +65,7 @@ server/             Node side (runs inside Vite)
   match.js          shared matching: words in order, similar names, same length, same song, albums
   limits.js         rate limits: who asked us to wait, shared pacing, waits that outlast a restart
   localcopies.js    copies of local files on this computer when the music folder is a network share
+  plays.js          the play log (plays.csv: appended, deduplicated by id) and the listening summaries for Stats
   files.js          the local music folder: browsing, index, tags, matching, dropped files
   art.js            local covers (folder image or embedded), cached per album folder
   util.js           small helpers (HttpError, atomic writes, paths)
@@ -81,12 +82,14 @@ src/                the page (Svelte 5)
     spotifycheck.js     on-screen Spotify playability checks
     spotifynow.svelte.js  what you're playing on Spotify
     copies.svelte.js    progress of the local copies, and what to copy first
+    listening.svelte.js what counts as a play (time heard), kept in the browser until the server has it
     fuzzy.js            fuzzy track search
     covers.js           cover sizes and playlist mosaics
     sources.js          source names, colors, link parsing
     selection, dnd, undo, toast, ticker, api, icons, util
   components/       Sidebar, Hero (playlist header), TrackList/TrackRow, SearchBox, Player,
-                    PlayerDock, QueuePanel, SelectionBar, JobStatus, and the dialogs
+                    PlayerDock, QueuePanel, SelectionBar, JobStatus, Stats, and the dialogs
+    charts/         Stats' charts: Columns, Heatmap, Segmented (one whole in parts), Ranked, Card
 ```
 
 ## How it fits together
@@ -130,6 +133,23 @@ src/                the page (Svelte 5)
   (wait, or fail fast, while the service asked us to wait), `noteLimit(key, ms)` on a "429", and
   `pace(key, gap)` to space requests out. Background work pauses on a limit and carries on with the
   same track; waits over half an hour stop it cleanly instead.
+
+### Stats
+
+- **Plays** are recorded by the page (`listening.svelte.js`): the player reports each track's start,
+  its position updates and its end. Time heard grows only by how far playback moved since the last
+  update, and only when that isn't more than the time that passed, so seeks and pauses don't count.
+  A play is kept in `localStorage` (every 10 s while playing) until `POST /api/plays` confirms it;
+  when the page goes away it's sent with `fetch(…, { keepalive: true })`, and a later visit sends
+  anything left. Plays have ids, so a play sent twice is saved once (the longer copy wins).
+- **`plays.csv`** (`server/plays.js`) is separate from the library tables: it's appended to rather
+  than rewritten, and loading the library never reads it. It's rewritten only when many longer
+  copies of earlier plays have piled up.
+- **`GET /api/stats?period=&tz=`** summarizes the plays in the page's time zone and reports what's
+  stored where. The library part of Stats is worked out in the page from what it already has.
+- **Chart colors** were checked with a palette validator for separation under color blindness on
+  the dark surface. The source colors are darker steps of the source icons' colors, in a fixed
+  order: Spotify, Bandcamp, YouTube, Local. Single-series charts use the accent color.
 
 ### Matching
 

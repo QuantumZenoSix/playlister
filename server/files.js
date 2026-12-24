@@ -241,6 +241,12 @@ export async function loadIndex(dir) {
   if (cached && index?.dir !== dir) index = cached;
 }
 
+/** How many media files the last scan of the music folder found (no scan is started). → { files, at } | null */
+export async function indexInfo(dir) {
+  await loadIndex(dir).catch(() => {});
+  return index?.dir === dir ? { files: index.files.length, at: index.at } : null;
+}
+
 /** Files whose name contains every one of the given words. */
 function candidates(idx, titleWords) {
   let smallest = null;

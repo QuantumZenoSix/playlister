@@ -11,6 +11,7 @@ sources and how playback works is in [Sources and playback](sources-and-playback
 - [Lengths](#lengths)
 - [The player](#the-player)
 - [The queue](#the-queue)
+- [Stats](#stats)
 - [Importing a newer Spotify export](#importing-a-newer-spotify-export)
 - [Backups and starting over](#backups-and-starting-over)
 - [Moving playlists to another service (TuneMyMusic)](#moving-playlists-to-another-service-tunemymusic)
@@ -151,6 +152,36 @@ play first, then the list you started from carries on, whatever service each tra
 - **Previous** goes back through what actually played (a queued track you go back from is queued
   again); a few seconds into a track, it restarts it instead.
 - Starting a new list keeps your queue; closing the player clears it.
+
+## Stats
+
+**Stats** (in the sidebar, under *All tracks*) has three parts.
+
+- **Listening**, for the past week, month or year, or all time:
+  - how long you listened, how many plays, how many different tracks and artists (each compared
+    with the period before), and how many days in a row you've played something;
+  - listening time per day (or month, or year);
+  - your top tracks, artists, albums and playlists;
+  - where you listened (Spotify, YouTube, Bandcamp or local files) and when (weekday and hour);
+  - what you played recently.
+
+  Click a top track to play it, a playlist to open it, or an artist or album to find it in your
+  library.
+- **Your library:** tracks, playlists, artists, albums and their total length; how many tracks can
+  play from each source (and how many have nothing to play from); tracks added over time; the
+  artists with the most tracks; and your biggest playlists.
+- **Files and storage:** tracks with a local file, files in your music folder, what's copied to
+  this computer, free space, and what Playlister's data folder holds.
+
+Charts show their numbers when you point at them (or move to them with Tab and the arrow keys), and
+**Table** shows them as a table.
+
+**What counts as a play:** a track you heard for 30 seconds (or half of a shorter track), from any
+source, in Playlister. Only time actually heard counts: skipping ahead or pausing doesn't. Listening
+in the Spotify app itself isn't counted. Counting starts the first time you play something after
+updating. Plays are saved in `data/plays.csv` (see
+[Your data](data-and-privacy.md#where-everything-is-stored)). A play in progress is kept in the
+browser too, so closing the tab or a crash doesn't lose it.
 
 ## Importing a newer Spotify export
 

@@ -10,6 +10,9 @@
  *   POST   /api/local-copies                 { mode?: auto|always|off, paused?, remove?, removeSpares? }
  *   POST   /api/local-copies/prioritize      { trackIds, priority }: copy these first (playing, coming up, on screen)
  *   GET    /api/art/:key                     a local album folder's cover art (folder image or embedded; cached)
+ *   POST   /api/plays                        { plays: [{ id, played_at, seconds, source, track_id, title, artist, album,
+ *                                             playlist_id, playlist }] }: what you listened to (for Stats) → { saved }
+ *   GET    /api/stats?period=&tz=            listening over week|month|year|all (in time zone tz), and storage use
  *   GET    /api/go/spotify/(artist|album)/:id  redirects to the track's artist/album page on Spotify (or a search)
  *
  *   GET    /api/spotify/inspect?path=        what a Spotify export contains
@@ -124,6 +127,8 @@ export function createApi(options) {
     ['POST', 'tracks/cover', ({ json }) => json().then(library.setCover)],
     ['POST', 'tracks/youtube-check', ({ json }) => json().then(library.checkYouTube)],
     ['GET', 'local-copies', () => library.localCopies()],
+    ['POST', 'plays', ({ json }) => json().then(library.recordPlays)],
+    ['GET', 'stats', ({ q }) => library.stats({ period: q.get('period') ?? 'month', tz: q.get('tz') ?? '' })],
     ['POST', 'local-copies', ({ json }) => json().then((b) => library.setLocalCopies(b))],
     ['POST', 'local-copies/prioritize', ({ json }) => json().then(library.prioritizeCopies)],
     ['GET', 'inspect/local', ({ q }) => library.inspectLocal(q.getAll('path')).then((r) => r[0])],

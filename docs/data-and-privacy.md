@@ -22,6 +22,7 @@ Everything lives in `data/` (or wherever `DATA_DIR` points).
 | `playlist_tracks.csv` | Which tracks are in which playlist; row order is playlist order |
 | `folders.csv` | Sidebar folders |
 | `removed.csv` | Tracks you took out of playlists and playlists you deleted (a newer Spotify import asks before bringing them back) |
+| `plays.csv` | What you've listened to in Playlister, for [Stats](user-guide.md#stats): one row per play (when, for how long, from which source, the track's title, artist and album, and the playlist it played from). Kept through *Start over*; delete the file to clear your history |
 | `settings.json` | Local music folder, how the library was set up, the Spotify API key and account sign-in (if added) |
 | `backups/` | Automatic backups (zip), made before any import, restore or start over |
 | `local-copies/` | Copies of the files your tracks use, when the music folder is on a network share (see [Sources and playback](sources-and-playback.md#local-files)); not in backups, they're made again |
@@ -77,6 +78,7 @@ by `position`.
 **Settings → Download backup** saves a `.zip` with:
 
 - the library: `tracks.csv`, `playlists.csv`, `playlist_tracks.csv`, `folders.csv`, `removed.csv`;
+- your play history, `plays.csv` (restoring a backup adds its plays to yours: none are lost);
 - `settings.json`: the local music folder, how the library was set up, and the Spotify API key and
   account sign-in (untick *Include the Spotify API key* before sharing a backup with anyone);
 - unreviewed auto-link matches, remembered search results and the music-folder scan;

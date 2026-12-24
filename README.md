@@ -69,6 +69,8 @@ your subscription's audio quality. Playlister is where the playlists you already
   covers and lengths for everything.
 - **Play** from any source, with automatic fallback, media keys and a queue that works across
   services.
+- **See your stats**: what you listen to most (tracks, artists, albums, playlists) over a week, a
+  month, a year or all time, when and from where you listen, and what's in your library and on disk.
 - **Keep it** with full backups, imports of newer Spotify exports that only add, and exports to
   other services.
 
