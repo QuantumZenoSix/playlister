@@ -14,6 +14,7 @@
         [['Enter'], 'Play the selected tracks'],
         [['Double-click'], 'Play a row (or choose its file, if it has nothing to play)'],
         [['Media keys'], 'Play / pause, next, previous'],
+        [['← / →'], 'On the seek bar: back or forward 5 seconds (Page Up / Down: 30)'],
       ],
     },
     {

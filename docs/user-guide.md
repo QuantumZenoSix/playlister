@@ -356,9 +356,9 @@ A backup is saved before anything changes.
 - **Settings → Download backup** saves a `.zip` of everything, so a backup restored on a fresh
   install (the welcome screen's *Restore a backup*) puts you exactly where you were: the library,
   your settings (local music folder, the Spotify API key unless you untick *Include the Spotify API
-  key*), unreviewed auto-link matches and remembered searches, the music-folder scan, and the
-  page's own layout (sidebar width, open folders, volume). Details in [Your data and
-  privacy](data-and-privacy.md#backups).
+  key*), unreviewed auto-link matches and remembered searches, the music-folder scan, and what this
+  browser keeps for itself (layout, volume, what was playing, the waveforms it measured). Details in
+  [Your data and privacy](data-and-privacy.md#backups).
 - **Restore from backup…** loads one. If the backup's local music folder doesn't exist on this
   computer, you're told so; choose it in Settings and your local links work again.
 - **Settings → Start over…** erases the library and sets it up again from a new Spotify export or
@@ -402,7 +402,9 @@ you added in Playlister, aren't stuck here.
 | Ctrl/⌘+B | Hide or show the sidebar |
 | F2 | Rename the selected playlist or folder in the sidebar |
 | Double-click a row | Play it (or choose its file, if it has nothing to play) |
-| Shift-click | Select a range (in review windows: tick or untick everything since the last row) |
+| Shift-click | Select a range (in review windows, and the inbox's: tick or untick everything since the last one) |
+| `←` `→` on the seek bar | Back or forward 5 seconds (`Page Up` / `Page Down`: 30; `Home` / `End`: the start or the end). Tab to the bar first, or click it |
 | `?` | Show these shortcuts (also in Settings) |
 
-Media keys (play/pause, next, previous) work too.
+Media keys (play/pause, next, previous) work too. On a touch screen, a tap on a track plays it and
+a long press opens its menu: see [On a phone](#on-a-phone).

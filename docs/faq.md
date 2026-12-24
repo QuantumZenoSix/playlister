@@ -80,10 +80,14 @@ export](user-guide.md#importing-a-newer-spotify-export): it only adds.
 
 ### Can I use it on my phone?
 
-It has a phone-friendly layout, but it runs on your computer and only accepts connections from it
-by default. Opening it up to your network has security implications; read
-[Security](data-and-privacy.md#security) first. Spotify's player also tends to give previews on
-phones.
+Yes. On a phone it works like a music app: tap a track to play it, open the player full screen,
+and long-press a track for its options ([On a phone](user-guide.md#on-a-phone)). Playlister itself
+runs on a computer (yours, a home server or a NAS) and, until it has a **password**, only answers
+that computer. Set one (*Settings → Password*), then open it from your phone on your network, or
+from anywhere over a private network like Tailscale: [Running Playlister in Docker](docker.md)
+covers both, with or without Docker, and [Security](data-and-privacy.md#security) what to know first.
+Spotify's player tends to give only previews on phones: once Playlister notices, it plays a
+track's YouTube, Bandcamp or local version first there.
 
 ### Where's my data, and who can see it?
 

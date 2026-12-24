@@ -79,8 +79,16 @@ src/                the page (Svelte 5)
   App.svelte        layout, keyboard shortcuts, dialogs
   lib/
     store.svelte.js     the library in the page: tracks, playlists, views, search, writes
-    player.svelte.js    playback: source choice and fallback, queue, Spotify preview detection
+    player.svelte.js    playback: source choice (the play order you set) and fallback, queue, Spotify
+                        preview detection, picking up where you left off after a reload
     engines.js          the players: <audio>, YouTube's and Spotify's embedded players
+    waveform.svelte.js  the seek bar's waveforms: a local file decoded at 8 kHz in an
+                        OfflineAudioContext, 288 loudness/peak points kept in localStorage; a
+                        stylised wave for other sources; `shape` turns them into bars
+    input.js            touch vs mouse (a tap plays), phone-sized screens, swallowNextClick
+    toplayer.js         keeps the player and its panels usable over an open window (followWindows)
+    auth.svelte.js      the optional password: signed in or not, signing in and out
+    artists.svelte.js   artists' pictures (from the server's cache)
     actions.js          what menus and buttons do (most user flows live here)
     ui.svelte.js        open dialogs, menus, prompts, the sidebar
     quiet.svelte.js     quiet linking for the open playlist
@@ -93,15 +101,13 @@ src/                the page (Svelte 5)
     covers.js           cover sizes and playlist mosaics
     sources.js          source names, colors, link parsing
     selection, dnd, undo, toast, ticker, api, icons, util
-  components/       Sidebar, Hero (playlist header), TrackList/TrackRow, SearchBox, Player,
-                    SeekBar (glides between position reports; the track's colour, loaded
-                    band, hover time, drag, keys; engines' loaded() feeds player.loaded; opens
-                    into a waveform: lib/waveform.svelte.js decodes a local file at 8 kHz in
-                    an OfflineAudioContext and keeps 288 loudness/peak points per track in
-                    localStorage; other sources get a seeded stylised wave; `shape` draws about a
-                    bar per 2.8 px, contrast-stretched and tapered at both ends),
-                    FullPlayer (phones), MenuSheet (menus on phones), PlayerDock, QueuePanel,
-                    SelectionBar, JobStatus, Stats, and the dialogs
+  components/       Home, Sidebar, Hero (playlist header), TrackList/TrackRow, SearchBox, Player,
+                    SeekBar (glides between position reports; the track's colour, the loaded
+                    part, hover time, drag, keys; opens into the waveform: about a bar per
+                    2.8 px, contrast-stretched, tapered at both ends), FullPlayer (phones),
+                    MenuSheet (menus on phones), NowPlaying (the panel about the track), PlayerDock,
+                    QueuePanel, SelectionBar, JobStatus, Stats, and the dialogs (CopiesDialog:
+                    what's being copied; InboxDialog: tracks from Spotify into playlists; …)
     charts/         Stats' charts: Columns, Heatmap, Segmented (one whole in parts), Ranked, Card, Scope (what a tile counts)
 Dockerfile          the server in a container (vite preview on 4173; /data and /music mounted)
 compose.yaml        the same with Docker Compose (PLAYLISTER_PASSWORD, volumes)

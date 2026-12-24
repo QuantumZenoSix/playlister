@@ -38,11 +38,12 @@ Everything lives in `data/` (or wherever `DATA_DIR` points).
 | `.cache/artist-art/` | Artists' pictures (`artist.jpg`, or downloaded from Spotify or Deezer), and which artists have none (asked again after 30 days) |
 | `.cache/spotify-pages.json` | Spotify artist/album pages looked up for the clickable names |
 
-A few things live in the browser instead (per browser, not in backups unless noted): the sidebar's
-width and whether it's hidden, open folders, volume, which embedded players are shown, whether
-Spotify gives full tracks or previews there, what was playing (the track, how far in, the list
-it played from and the queue), so a reload brings the player back, and the waveforms of local files
-you've played (measured in the browser, for the seek bar).
+A few things live in the browser instead, each browser its own: the sidebar's width and whether
+it's hidden, open folders, volume, which embedded players are shown, whether Spotify gives full
+tracks or previews there, the length or time left by the seek bar, what was playing (the track,
+how far in, the list it played from and the queue), so a reload brings the player back, and the
+waveforms of local files you've played (measured in the browser, for the seek bar). A backup
+downloaded in a browser takes that browser's along (see [Backups](#backups)).
 
 ## The CSV files
 
@@ -89,7 +90,9 @@ by `position`.
 - `settings.json`: the local music folder, how the library was set up, and the Spotify API key and
   account sign-in (untick *Include the Spotify API key* before sharing a backup with anyone);
 - unreviewed auto-link matches, remembered search results and the music-folder scan;
-- the page's own layout (sidebar width, open folders, volume).
+- what the browser you download it in keeps for itself (above): its layout, volume and other
+  preferences, what was playing, and the waveforms it measured. Restoring the backup in a browser
+  puts them back there.
 
 The cover cache isn't included: it's rebuilt from your files when needed. Restoring a backup (on the
 welcome screen, or **Settings → Restore from backup…**) saves the current library to `backups/`
