@@ -19,6 +19,7 @@
   import SpotifyConnectDialog from './components/SpotifyConnectDialog.svelte';
   import QueuePanel from './components/QueuePanel.svelte';
   import ImportDialog from './components/ImportDialog.svelte';
+  import SpotifyHistoryDialog from './components/SpotifyHistoryDialog.svelte';
   import CoverDialog from './components/CoverDialog.svelte';
   import NowPlaying from './components/NowPlaying.svelte';
   import CoverView from './components/CoverView.svelte';
@@ -215,6 +216,7 @@
 <SpotifyConnectDialog />
 <QueuePanel />
 <ImportDialog />
+<SpotifyHistoryDialog />
 <CoverDialog />
 <NowPlaying />
 <CoverView />

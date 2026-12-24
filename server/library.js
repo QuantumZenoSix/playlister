@@ -26,7 +26,8 @@ import { ExportError, metaKey, norm, readSpotifyExport } from './spotify.js';
 import { albumKey, sameSong, titlesAgree } from './match.js';
 import { appleCovers, bandcampCovers, spotifyCovers } from './coversearch.js';
 import { createLocalCopies, detectShare } from './localcopies.js';
-import { createPlays, summarize } from './plays.js';
+import { clean as cleanPlay, createPlays, summarize } from './plays.js';
+import { IMPORTED, historyPlays, planHistory, readSpotifyHistory } from './spotifyhistory.js';
 import { bestSpotifyMatch, checkCredentials, findOnSpotify, searchSpotify } from './spotifyapi.js';
 import { judgeVideos, pickVideo, searchYouTube, videoId, watchUrl, youtubeEmbeddable, youtubeLength } from './youtube.js';
 import { judgeBandcamp, pickBandcamp, rankBandcamp, searchBandcamp } from './bandcamp.js';
@@ -522,6 +523,61 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, spotif
   }
 
   /** Saves a backup into data/backups/ (done automatically before anything destructive). */
+  /**
+   * Your Spotify listening history ({ files: [paths] }, see spotifyhistory.js) into the play log; with
+   * `dryRun`, only what it would add. → { files, ignored, streams, plays, short, private, other,
+   *   first, last, added, already, seconds, matched }
+   */
+  async function addSpotifyHistory(input, { dryRun = false } = {}) {
+    if (!isObject(input)) throw new HttpError(400, 'Expected a JSON object');
+    const { files, ignored, streams } = await readSpotifyHistory(input.files);
+    const { plays: found, counts } = historyPlays(streams, (await db.load())?.tracks.rows ?? []);
+    const valid = found.map(cleanPlay).filter(Boolean);
+    const { changed, ...summary } = await plays.rewrite((current) => {
+      const plan = planHistory(current, valid);
+      if (!dryRun) {
+        for (const id of plan.replace) current.delete(id);
+        for (const p of plan.add) current.set(p.id, cleanPlay(p));
+      }
+      const fresh = plan.add.length - plan.replace.length; // (a replaced play was there already)
+      let first = Infinity;
+      let last = -Infinity;
+      for (const p of valid) {
+        first = Math.min(first, p.at);
+        last = Math.max(last, p.at);
+      }
+      return {
+        changed: !dryRun && plan.add.length > 0,
+        files,
+        ignored,
+        streams: counts.streams,
+        plays: valid.length,
+        short: counts.short,
+        private: counts.private,
+        other: counts.other,
+        first: valid.length ? new Date(first).toISOString() : null,
+        last: valid.length ? new Date(last).toISOString() : null,
+        added: fresh,
+        already: plan.already + plan.replace.length,
+        seconds: plan.add.reduce((n, p) => n + p.seconds, 0),
+        matched: plan.add.filter((p) => p.track_id).length,
+      };
+    });
+    return summary;
+  }
+
+  /** Of these plays, the ones added from Spotify's history: { plays, first, last } */
+  function importedFrom(history) {
+    const out = { plays: 0, first: null, last: null };
+    for (const p of history) {
+      if (!IMPORTED.test(p.id)) continue;
+      out.plays++;
+      out.first ??= p.played_at;
+      out.last = p.played_at;
+    }
+    return out;
+  }
+
   async function saveBackup(reason) {
     const file = path.join(backupsDir, `playlister-${stamp()}-${reason}.zip`);
     await writeAtomic(file, await backupZip({ includeSecrets: true }));
@@ -2304,13 +2360,42 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, spotif
       return plays.record(input?.plays);
     },
 
-    /** Listening over a period (week, month, year, all) in time zone `tz`, and what's stored where. */
+    /**
+     * Listening over a period (week, month, year, all) in time zone `tz`, what's stored where, and
+     * the plays added from Spotify's history: { plays, first, last }.
+     */
     async stats({ period, tz }) {
       const data = await db.load();
       const tracks = new Map((data?.tracks.rows ?? []).map((r) => [r.id, r]));
       const lists = new Map((data?.playlists.rows ?? []).map((r) => [r.id, r.name]));
       const [history, storage] = await Promise.all([plays.all(), storageUse()]);
-      return { listening: summarize(history, { period, tz, tracks, lists }), storage };
+      return { listening: summarize(history, { period, tz, tracks, lists }), storage, imported: importedFrom(history) };
+    },
+
+    /** The plays added from Spotify's history: { plays, first, last } */
+    async spotifyHistory() {
+      return importedFrom(await plays.all());
+    },
+
+    /** What adding Spotify listening history from these files would add: { files: [paths] } → summary */
+    previewSpotifyHistory(input) {
+      return addSpotifyHistory(input, { dryRun: true });
+    },
+    /** Adds Spotify listening history from these files to the play log: { files: [paths] } → summary */
+    importSpotifyHistory(input) {
+      return addSpotifyHistory(input);
+    },
+    /** Takes the plays added from Spotify's history out again. → { removed } */
+    removeSpotifyHistory() {
+      return plays.rewrite((current) => {
+        let removed = 0;
+        for (const id of current.keys()) {
+          if (!IMPORTED.test(id)) continue;
+          current.delete(id);
+          removed++;
+        }
+        return { changed: removed > 0, removed };
+      });
     },
 
     /** { mode?: 'auto' | 'always' | 'off', paused?: boolean, remove?: true } → localCopies() */

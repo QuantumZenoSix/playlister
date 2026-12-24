@@ -29,7 +29,7 @@ export const ui = $state({
   startOver: false,
   autoLink: null, // { trackIds, title }
   batch: null, // BatchAddDialog: { title, playlistId, items?, paths?, origin }
-  picker: null, // { mode, scope, show, start, selected, title, subtitle, track, resolve }
+  picker: null, // { mode, scope, show, start, selected, title, subtitle, track, multiple, confirm, resolve }
   linkSearch: null, // YouTube / Bandcamp search window: { source, query, track: { title, artist, album }, resolve }
   review: false, // auto-link (YouTube / Spotify) review
   spotifyConnect: null, // { then } — asks for a Spotify API key, then runs then()
@@ -38,6 +38,7 @@ export const ui = $state({
   sidebarOpen: false,
   queueOpen: false, // the queue panel
   importer: null, // { file, fileName, preview }: importing a newer Spotify export
+  history: false, // adding your Spotify listening history to Stats (SpotifyHistoryDialog)
   coverPicker: null, // { trackId }: choosing a track's (or its album's) cover
 });
 
@@ -78,7 +79,8 @@ export function ask(options) {
  * - mode "file" | "dir"
  * - scope "music": browse inside the music folder; paths are relative to it
  *   scope "fs": browse anywhere; paths are absolute
- * - show "audio" | "json" | "dirs": which files to list
+ * - show "audio" | "json" | "export" (.zip and .json) | "dirs": which files to list
+ * - multiple: pick several files (resolves to an array); confirm: its button's verb ("Add")
  */
 export function pickPath(options) {
   return new Promise((resolve) => {
@@ -115,4 +117,4 @@ export function closeMenu() {
 }
 
 export const anyDialogOpen = () =>
-  Boolean(ui.track || ui.settings || ui.startOver || ui.autoLink || ui.batch || ui.picker || ui.prompt || ui.linkSearch || ui.review || ui.spotifyConnect || ui.importer || ui.coverPicker || ui.coverView);
+  Boolean(ui.track || ui.settings || ui.startOver || ui.autoLink || ui.batch || ui.picker || ui.prompt || ui.linkSearch || ui.review || ui.spotifyConnect || ui.importer || ui.history || ui.coverPicker || ui.coverView);

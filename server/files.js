@@ -506,6 +506,7 @@ const SHOW = {
   audio: (name) => Boolean(mediaType(name)),
   csv: (name) => /\.csv$/i.test(name),
   json: (name) => /\.json$/i.test(name),
+  export: (name) => /\.(json|zip)$/i.test(name), // a data download from a service: its zip, or the JSON in it
 };
 const MAX_ENTRIES = 5000;
 

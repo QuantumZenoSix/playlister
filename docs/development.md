@@ -66,6 +66,7 @@ server/             Node side (runs inside Vite)
   limits.js         rate limits: who asked us to wait, shared pacing, waits that outlast a restart
   localcopies.js    copies of local files on this computer when the music folder is a network share
   plays.js          the play log (plays.csv: appended, deduplicated by id) and the listening summaries for Stats
+  spotifyhistory.js your Spotify listening history (a data download's zip or JSON) as plays, without duplicates
   files.js          the local music folder: browsing, index, tags, matching, dropped files
   art.js            local covers (folder image or embedded), cached per album folder
   util.js           small helpers (HttpError, atomic writes, paths)
@@ -147,6 +148,25 @@ src/                the page (Svelte 5)
   copies of earlier plays have piled up.
 - **`GET /api/stats?period=&tz=`** summarizes the plays in the page's time zone and reports what's
   stored where. The library part of Stats is worked out in the page from what it already has.
+  Local times use the time zone's offset per day, looked up again by the quarter hour on days the
+  clocks change; the streak walks back from the latest play, so a long history only costs the
+  period you look at (plus the totals for *All time*).
+- **Spotify listening history** (`server/spotifyhistory.js`, `SpotifyHistoryDialog.svelte`): the
+  page picks files with the server-side file picker (`show: 'export'`: .zip and .json), then
+  `POST /api/plays/spotify/preview` says what they'd add and `POST /api/plays/spotify` adds it
+  (`DELETE` takes it out). Both Spotify downloads are read: *Account data*
+  (`StreamingHistory_music_N.json`: `endTime` to the minute, `msPlayed`) and *Extended streaming
+  history* (`Streaming_History_Audio_….json` or the older `endsong_N.json`: `ts`, `ms_played`,
+  `master_metadata_*`, `spotify_track_uri`, `reason_end`, `incognito_mode`). Files are told apart by
+  their fields, not names; zips are read one history file at a time (`fflate`'s `filter`).
+  - Imported plays get ids from what they are (`spx-…` extended, `spa-…` account data), so the
+    same file adds nothing the second time, and they can be removed by id.
+  - A play that's already there another way (the same track, by library id or by title and artist,
+    heard over at least half of the same time) is kept once: the same stream in both downloads
+    (the extended copy replaces the account-data one: it has the album and the time to the second),
+    or one played in Playlister through Spotify's embed, which Spotify logs too.
+  - Streams map to library tracks by Spotify id, else by title and artist (also the first of
+    several artists). Imports rewrite `plays.csv` in one go (`plays.rewrite`).
 - **Chart colors** were checked with a palette validator for separation under color blindness on
   the dark surface. The source colors are darker steps of the source icons' colors, in a fixed
   order: Spotify, Bandcamp, YouTube, Local. Single-series charts use the accent color.

@@ -9,7 +9,9 @@ Playlister works with Spotify in three separate ways, and only the first is need
 3. **Your Spotify account** (optional, needs the key): lets *Add track* offer the song you're
    playing on Spotify right now.
 
-Imports, covers, lengths and "won't play here" checks work without the key or the account.
+Imports, covers, lengths and "won't play here" checks work without the key or the account. So does
+adding your Spotify listening history to Stats, which comes from a data download you ask Spotify for
+(see [Adding your Spotify listening history](user-guide.md#adding-your-spotify-listening-history)).
 
 - [Full tracks or previews](#full-tracks-or-previews)
 - [The Spotify API key](#the-spotify-api-key)

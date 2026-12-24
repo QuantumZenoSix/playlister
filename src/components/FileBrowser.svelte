@@ -294,7 +294,7 @@
               {#if filter.trim()}
                 Nothing in this folder matches.
               {:else if fileMode}
-                No {req.show === 'audio' ? 'audio' : req.show === 'json' ? 'JSON' : 'matching'} files or folders here.
+                No {{ audio: 'audio', json: 'JSON', export: '.zip or .json' }[req.show] ?? 'matching'} files or folders here.
               {:else}
                 No folders in here.
               {/if}
@@ -321,7 +321,7 @@
         <button class="btn ghost" onclick={() => dialog.close()}>Cancel</button>
         {#if multi}
           <button class="btn primary" disabled={!many.size} onclick={() => choose([...many])}>
-            Add {many.size || ''} {many.size === 1 ? 'file' : 'files'}
+            {req.confirm ?? 'Add'} {many.size || ''} {many.size === 1 ? 'file' : 'files'}
           </button>
         {:else if fileMode}
           <button class="btn primary" disabled={!selected} onclick={() => choose(selected)}>Choose file</button>

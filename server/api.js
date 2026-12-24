@@ -12,7 +12,13 @@
  *   GET    /api/art/:key                     a local album folder's cover art (folder image or embedded; cached)
  *   POST   /api/plays                        { plays: [{ id, played_at, seconds, source, track_id, title, artist, album,
  *                                             playlist_id, playlist }] }: what you listened to (for Stats) → { saved }
- *   GET    /api/stats?period=&tz=            listening over week|month|year|all (in time zone tz), and storage use
+ *   GET    /api/stats?period=&tz=            listening over week|month|year|all (in time zone tz), storage use, and the
+ *                                             plays added from Spotify's history { imported: { plays, first, last } }
+ *   GET    /api/plays/spotify                the plays added from Spotify's history: { plays, first, last }
+ *   POST   /api/plays/spotify/preview        { files: [paths] }: what adding Spotify listening history from these files
+ *                                             (my_spotify_data.zip, or its JSON) would add (see spotifyhistory.js)
+ *   POST   /api/plays/spotify                { files: [paths] }: add it → { added, already, short, private, … }
+ *   DELETE /api/plays/spotify                take the plays added from Spotify's history out again → { removed }
  *   GET    /api/go/spotify/(artist|album)/:id  redirects to the track's artist/album page on Spotify (or a search)
  *
  *   GET    /api/spotify/inspect?path=        what a Spotify export contains
@@ -129,6 +135,10 @@ export function createApi(options) {
     ['GET', 'local-copies', () => library.localCopies()],
     ['POST', 'plays', ({ json }) => json().then(library.recordPlays)],
     ['GET', 'stats', ({ q }) => library.stats({ period: q.get('period') ?? 'month', tz: q.get('tz') ?? '' })],
+    ['GET', 'plays/spotify', () => library.spotifyHistory()],
+    ['POST', 'plays/spotify/preview', ({ json }) => json().then(library.previewSpotifyHistory)],
+    ['POST', 'plays/spotify', ({ json }) => json().then(library.importSpotifyHistory)],
+    ['DELETE', 'plays/spotify', () => library.removeSpotifyHistory()],
     ['POST', 'local-copies', ({ json }) => json().then((b) => library.setLocalCopies(b))],
     ['POST', 'local-copies/prioritize', ({ json }) => json().then(library.prioritizeCopies)],
     ['GET', 'inspect/local', ({ q }) => library.inspectLocal(q.getAll('path')).then((r) => r[0])],

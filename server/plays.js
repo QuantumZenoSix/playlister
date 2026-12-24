@@ -35,7 +35,7 @@ export function parsePlays(text) {
 const text = (v, max = 300) => String(v ?? '').trim().slice(0, max);
 
 /** A valid play (or null): { id, played_at (ISO), at (ms), seconds, source, track_id, title, … }. */
-function clean(p) {
+export function clean(p) {
   if (!isObject(p)) return null;
   const id = text(p.id, 64);
   const at = Date.parse(p.played_at);
@@ -68,20 +68,34 @@ export function createPlays(dataDir) {
     if (cache?.sig !== sig) {
       const raw = sig ? await fsp.readFile(file, 'utf8') : '';
       const plays = parsePlays(raw);
-      cache = { sig, plays, lines: Math.max(0, raw.split('\n').length - 2) };
+      cache = { sig, plays, lines: Math.max(0, raw.split('\n').length - 2), sorted: null };
     }
     return cache;
   }
 
-  /** Every play, oldest first. */
+  /** Every play, oldest first (kept until the plays change: don't change it). */
   async function all() {
-    return [...(await load()).plays.values()].sort((a, b) => a.at - b.at);
+    const current = await load();
+    return (current.sorted ??= [...current.plays.values()].sort((a, b) => a.at - b.at));
+  }
+
+  const writeAll = (plays) =>
+    writeAtomic(file, stringifyCsv([PLAY_COLUMNS, ...[...plays.values()].sort((a, b) => a.at - b.at).map((p) => PLAY_COLUMNS.map((c) => p[c]))]));
+
+  /** Runs fn after any save in progress (saves happen one at a time); a failed save forgets the cache. */
+  function queued(fn) {
+    const run = queue.then(fn).catch((err) => {
+      cache = null;
+      throw err;
+    });
+    queue = run.catch(() => {});
+    return run;
   }
 
   /** Saves plays: [{ id, played_at, seconds, source, track_id, title, artist, album, playlist_id, playlist }]. → { saved } */
   function record(list) {
     if (!Array.isArray(list)) throw new HttpError(400, 'Expected { plays: [...] }');
-    const run = queue.then(async () => {
+    return queued(async () => {
       const current = await load();
       const fresh = [];
       for (const p of list.slice(0, 500).map(clean)) {
@@ -90,9 +104,10 @@ export function createPlays(dataDir) {
         fresh.push(p);
       }
       if (!fresh.length) return { saved: 0 };
+      current.sorted = null;
       // Rewritten in full only when longer copies of earlier plays have piled up; else appended.
       if (current.lines + fresh.length > current.plays.size * 1.25 + 50) {
-        await writeAtomic(file, stringifyCsv([PLAY_COLUMNS, ...[...current.plays.values()].sort((a, b) => a.at - b.at).map((p) => PLAY_COLUMNS.map((c) => p[c]))]));
+        await writeAll(current.plays);
         current.lines = current.plays.size;
       } else {
         const header = current.sig ? '' : stringifyCsv([PLAY_COLUMNS]);
@@ -103,27 +118,52 @@ export function createPlays(dataDir) {
       current.sig = await fileSig(file);
       return { saved: fresh.length };
     });
-    queue = run.catch(() => {});
-    return run;
   }
 
-  /** Adds the plays in a backup's plays.csv (merged: plays you have stay). */
-  async function merge(csvText) {
-    return record([...parsePlays(csvText).values()]);
+  /**
+   * Changes plays in bulk (an import, a removal): fn(plays: Map id → play) changes the map and
+   * returns { changed, … }; when changed, the file is written anew. → what fn returned
+   */
+  function rewrite(fn) {
+    return queued(async () => {
+      const current = await load();
+      const result = await fn(current.plays);
+      if (result?.changed) {
+        current.sorted = null;
+        await writeAll(current.plays);
+        current.lines = current.plays.size;
+        current.sig = await fileSig(file);
+      }
+      return result;
+    });
+  }
+
+  /** Adds the plays in a backup's plays.csv (merged: plays you have stay). → { saved } */
+  function merge(csvText) {
+    const incoming = parsePlays(csvText);
+    return rewrite((plays) => {
+      let saved = 0;
+      for (const p of incoming.values()) {
+        if (plays.get(p.id)?.seconds >= p.seconds) continue;
+        plays.set(p.id, p);
+        saved++;
+      }
+      return { changed: saved > 0, saved };
+    });
   }
 
   async function raw() {
     return fsp.readFile(file).catch(() => null);
   }
 
-  return { file, all, record, merge, raw };
+  return { file, all, record, rewrite, merge, raw };
 }
 
 // ── Summaries for Stats ───────────────────────────────────────────────────
 
 const PERIODS = { week: 7, month: 30, year: 365, all: Infinity };
 
-/** Local date parts in time zone `tz` (offsets looked up once per hour of plays). */
+/** Local date parts in time zone `tz` (offsets looked up once per day; more often on days the clocks change). */
 function localClock(tz) {
   let fmt;
   try {
@@ -131,20 +171,31 @@ function localClock(tz) {
   } catch {
     fmt = new Intl.DateTimeFormat('en-US', { hourCycle: 'h23', year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric' });
   }
-  const offsets = new Map();
+  const lookUp = (at) => {
+    const parts = Object.fromEntries(fmt.formatToParts(new Date(at)).map((x) => [x.type, x.value]));
+    return Date.UTC(+parts.year, +parts.month - 1, +parts.day, +parts.hour % 24, +parts.minute) - at;
+  };
+  const days = new Map(); // UTC day → its offset, or null when it changes that day
+  const quarters = new Map();
   const offsetAt = (ms) => {
-    const hour = Math.floor(ms / 3_600_000);
-    let off = offsets.get(hour);
+    const day = Math.floor(ms / DAY);
+    let off = days.get(day);
     if (off === undefined) {
-      const at = hour * 3_600_000;
-      const parts = Object.fromEntries(fmt.formatToParts(new Date(at)).map((x) => [x.type, x.value]));
-      off = Date.UTC(+parts.year, +parts.month - 1, +parts.day, +parts.hour % 24, +parts.minute) - at;
-      offsets.set(hour, off);
+      const a = lookUp(day * DAY);
+      off = a === lookUp((day + 1) * DAY) ? a : null;
+      days.set(day, off);
     }
-    return off;
+    if (off !== null) return off;
+    // (By the quarter hour: in places like Adelaide the clocks change on the half hour in UTC.)
+    const q = Math.floor(ms / 900_000);
+    if (!quarters.has(q)) quarters.set(q, lookUp(q * 900_000));
+    return quarters.get(q);
   };
   // The local wall-clock time as if it were UTC: getUTC* then read local fields.
-  return (ms) => new Date(ms + offsetAt(ms));
+  const local = (ms) => new Date(ms + offsetAt(ms));
+  /** The local day, as a number (days since 1970). */
+  local.day = (ms) => Math.floor((ms + offsetAt(ms)) / DAY);
+  return local;
 }
 
 const pad = (n) => String(n).padStart(2, '0');
@@ -229,10 +280,17 @@ export function summarize(plays, { period = 'month', tz = '', now = Date.now(), 
     if (p.source in bySource) bySource[p.source] += p.seconds;
   }
 
-  // Days in a row with a play, up to today (or yesterday, if nothing yet today).
-  const playedDays = new Set(plays.map((p) => dayKey(local(p.at))));
+  // Days in a row with a play, up to today (or yesterday, if nothing yet today): from the latest
+  // play back, until a day without one.
+  const todayNo = local.day(now);
   let streak = 0;
-  for (let i = playedDays.has(dayKey(today)) ? 0 : 1; playedDays.has(dayKey(local(now - i * DAY))); i++) streak++;
+  for (let i = plays.length - 1, want = null; i >= 0; i--) {
+    const d = local.day(plays[i].at);
+    if (d > todayNo || (want !== null && d === want + 1)) continue; // (later today than now, or a day counted)
+    if (want === null ? d < todayNo - 1 : d !== want) break;
+    streak++;
+    want = d - 1;
+  }
 
   return {
     period,

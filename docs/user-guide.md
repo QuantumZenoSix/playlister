@@ -178,10 +178,40 @@ Charts show their numbers when you point at them (or move to them with Tab and t
 
 **What counts as a play:** a track you heard for 30 seconds (or half of a shorter track), from any
 source, in Playlister. Only time actually heard counts: skipping ahead or pausing doesn't. Listening
-in the Spotify app itself isn't counted. Counting starts the first time you play something after
-updating. Plays are saved in `data/plays.csv` (see
+in the Spotify app itself isn't counted (but see below). Counting starts the first time you play
+something after updating. Plays are saved in `data/plays.csv` (see
 [Your data](data-and-privacy.md#where-everything-is-stored)). A play in progress is kept in the
 browser too, so closing the tab or a crash doesn't lose it.
+
+### Adding your Spotify listening history
+
+Optional: Stats can include what you've played **on Spotify**, back to when you joined. Press
+**Add your Spotify history** at the top of Stats (or *All tracks* ⋯ → *Add your Spotify listening
+history…*).
+
+1. Sign in at [spotify.com → Account → Privacy settings](https://www.spotify.com/account/privacy/).
+2. Under **Download your data**, tick **Extended streaming history** for everything since you
+   joined (this can take up to 30 days), or **Account data** for the past year (usually ready
+   within a few days). Press **Request data** and confirm the email Spotify sends you.
+3. When it's ready, Spotify emails you a link. Download the file (`my_spotify_data.zip`) to the
+   computer Playlister runs on.
+4. Press **Choose files** and pick that zip in the file picker. There's no need to unzip it. If
+   you already have, pick `StreamingHistory_music_0.json` (in *Spotify Account Data*) or any
+   `Streaming_History_Audio_….json` (in *Spotify Extended Streaming History*): the other history
+   files in the same folder are read too. Have both downloads? Pick both.
+
+Before anything is added, you see how many plays the files hold, over which dates, how many are
+tracks in your library, and what's left out. Then **Add** them.
+
+- The same rule applies as for plays here: 30 seconds heard, or a short track played to its end.
+  Podcasts, audiobooks, videos and private-session plays are left out.
+- Nothing is counted twice: not when you pick the same file again, not a play that's in both
+  downloads, and not one you played here through Spotify (Spotify counts those too). So you can add
+  a newer download whenever you like.
+- Plays of tracks in your library count as those tracks (so you can play them from *Top tracks*);
+  the others count by title and artist.
+- Only Stats changes: your library and playlists stay as they are. To undo it, open the same
+  window and press **Take out…**: the plays from Spotify go, the ones from Playlister stay.
 
 ## Importing a newer Spotify export
 

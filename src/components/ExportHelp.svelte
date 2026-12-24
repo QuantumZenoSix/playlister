@@ -19,7 +19,10 @@
       Those are read automatically when they sit in the same folder.
     </li>
   </ol>
-  <p>You don’t need the “Extended streaming history” download. Only your playlists are imported.</p>
+  <p>
+    You don’t need the “Extended streaming history” download for this: only your playlists are imported. (That one is for Stats, which can add what
+    you’ve played on Spotify.)
+  </p>
 </details>
 
 <style>

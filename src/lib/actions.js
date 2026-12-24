@@ -875,6 +875,7 @@ export function openLibraryMenu(where) {
     { label: 'New folder…', icon: 'folder-plus', run: () => promptNewFolder() },
     '-',
     { label: 'Import a newer Spotify export…', icon: 'spotify', run: importSpotifyExport },
+    { label: 'Add your Spotify listening history…', icon: 'chart', run: openSpotifyHistory },
     { label: 'Export all playlists for TuneMyMusic', icon: 'download', disabled: !store.lists.length, run: () => exportTuneMyMusic({ all: true }) },
   ]);
 }
@@ -1149,6 +1150,11 @@ export async function importSpotifyExport() {
   } catch (err) {
     report(err);
   }
+}
+
+/** Opens the window for adding your Spotify listening history to Stats (SpotifyHistoryDialog). */
+export function openSpotifyHistory() {
+  ui.history = true;
 }
 
 /** Picks a Playlist1.json and returns { file, summary } (or null). */

@@ -13,6 +13,7 @@
   import { player, isPlayable } from '../lib/player.svelte.js';
   import { plays } from '../lib/listening.svelte.js';
   import { api } from '../lib/api.js';
+  import { openSpotifyHistory } from '../lib/actions.js';
   import { copies } from '../lib/copies.svelte.js';
   import { sourceMeta, spotifyBlocked, youtubeBlocked } from '../lib/sources.js';
   import { fmtCount, playlistHref } from '../lib/util.js';
@@ -78,7 +79,7 @@
   }
 
   // ── Formatting ──────────────────────────────────────────────────────────
-  /** A length of time in words: "45 s", "38 min", "4 hr 12 min", "3 days 4 hr". */
+  /** A length of time in words: "45 s", "38 min", "4 hr 12 min", "3 days 4 hr", "142 days". */
   function dur(sec) {
     sec = Math.max(0, Number(sec) || 0);
     if (sec < 60) return `${Math.round(sec)} s`;
@@ -87,7 +88,7 @@
     const h = Math.floor(m / 60);
     if (h < 48) return `${h} hr${m % 60 ? ` ${m % 60} min` : ''}`;
     const d = Math.floor(h / 24);
-    return `${fmtCount(d)} days${h % 24 ? ` ${h % 24} hr` : ''}`;
+    return `${fmtCount(d)} days${h % 24 && d < 10 ? ` ${h % 24} hr` : ''}`;
   }
   function bytes(b) {
     b = Number(b) || 0;
@@ -111,10 +112,11 @@
     const [y, m, d] = key.split('-').map(Number);
     return new Date(y, (m || 1) - 1, d || 1);
   };
-  /** "↑ 12% vs the week before" (or nothing to compare with). */
+  /** "↑ 12% vs the week before", "↑ 14× the year before" (or nothing to compare with). */
   function change(now, before, what) {
     if (before == null || !what) return null;
     if (before === 0) return now > 0 ? { up: true, text: `none ${what}` } : null;
+    if (now >= before * 10) return { up: true, text: `${fmtCount(Math.round(now / before))}× ${what}` }; // (not "10579%")
     const p = Math.round(((now - before) / before) * 100);
     if (p === 0) return { up: null, text: `same as ${what}` };
     return { up: p > 0, text: `${Math.abs(p)}% vs ${what}` };
@@ -123,6 +125,11 @@
   // ── Listening ───────────────────────────────────────────────────────────
   const L = $derived(data?.listening ?? null);
   const S = $derived(data?.storage ?? null);
+  const fromSpotify = $derived(data?.imported?.plays ?? 0); // plays added from Spotify's history
+  const fromSpotifyYears = $derived.by(() => {
+    const [a, b] = [data?.imported?.first, data?.imported?.last].map((x) => (x ? new Date(x).getFullYear() : null));
+    return a === b ? String(a ?? '') : `${a}–${b}`;
+  });
   const periodInfo = $derived(PERIODS.find((p) => p.key === period));
   const nothingEver = $derived(L && !L.first);
   const nothingNow = $derived(L && L.first && L.totals.plays === 0);
@@ -328,12 +335,29 @@
     <div class="eyebrow">Library</div>
     <h1>Stats</h1>
     <p class="lead">
-      {#if L?.first}
+      {#if L?.first && fromSpotify}
+        Your listening since {new Date(L.first).toLocaleDateString([], { month: 'long', day: 'numeric', year: 'numeric' })}, here and (from your Spotify history) on Spotify: a track
+        counts once you’ve heard 30 seconds of it.
+      {:else if L?.first}
         Counting what you play here since {new Date(L.first).toLocaleDateString([], { month: 'long', day: 'numeric', year: 'numeric' })}: a track counts once you’ve heard 30 seconds of it.
       {:else}
         What you listen to here, your library, and what’s stored where.
       {/if}
     </p>
+    {#if data}
+      <div class="head-actions">
+        <button class="btn ghost sm" onclick={openSpotifyHistory}>
+          <Icon name="spotify" />{fromSpotify ? 'Your Spotify history' : 'Add your Spotify history'}
+        </button>
+        <span>
+          {#if fromSpotify}
+            {count(fromSpotify, 'play')} from Spotify, {fromSpotifyYears}
+          {:else}
+            Optional: see what you’ve played on Spotify, back to when you joined
+          {/if}
+        </span>
+      </div>
+    {/if}
   </header>
 
   {#if failed && !data}
@@ -359,6 +383,9 @@
           <p>
             Playlister starts counting now. A track counts as played once you’ve heard 30 seconds of it (or half of a shorter one), from any source: your most played tracks,
             artists, albums and playlists, and when and where you listen, show up here.
+          </p>
+          <p>
+            Listened on Spotify before? <button class="link" onclick={openSpotifyHistory}>Add your Spotify history</button> to see that here too.
           </p>
         </div>
       </div>
@@ -587,6 +614,31 @@
     margin: 0;
     color: var(--text-2);
     font-size: 14px;
+  }
+  .head-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 12px;
+    margin-top: 14px;
+    color: var(--text-3);
+    font-size: 12.5px;
+  }
+  .head-actions .btn {
+    color: var(--text);
+  }
+  .head-actions .btn :global(svg) {
+    color: #1ed760;
+  }
+  .link {
+    padding: 0;
+    color: var(--accent-2);
+    font: inherit;
+    text-decoration: underline;
+    text-underline-offset: 2px;
+  }
+  .link:hover {
+    color: var(--text);
   }
   .error {
     display: flex;

@@ -71,6 +71,7 @@ your subscription's audio quality. Playlister is where the playlists you already
   services.
 - **See your stats**: what you listen to most (tracks, artists, albums, playlists) over a week, a
   month, a year or all time, when and from where you listen, and what's in your library and on disk.
+  Optionally add your Spotify listening history, back to when you joined.
 - **Keep it** with full backups, imports of newer Spotify exports that only add, and exports to
   other services.
 
