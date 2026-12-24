@@ -132,12 +132,13 @@ export function createLocalCopies({ dir, onCopied = () => {}, busy = () => false
     share: null, // { remote, fs, source }
     wanted: new Map(), // key → absolute path of the file on the share
     sizes: new Map(), // key → bytes (once known)
-    queue: [], // [{ key, priority }]
-    current: null, // { key, done, size }
+    queue: [], // [{ key, priority, why? }] (why: see prioritize)
+    current: null, // { key, done, size, priority, why }
     speed: 0, // bytes/s, smoothed
     error: '',
     full: false, // not enough room left on this computer
     streaming: 0, // tracks playing from the share right now
+    fromShare: new Map(), // key → how many plays of it from the share are under way (for the page)
     working: false,
     stopped: false, // this copier was shut down (the server reloaded): it does nothing more
     other: false, // another copier (another Playlister, or one not yet shut down) is at work
@@ -188,13 +189,19 @@ export function createLocalCopies({ dir, onCopied = () => {}, busy = () => false
 
   const sortQueue = () => state.queue.sort((a, b) => b.priority - a.priority);
 
-  /** Copy these first (3: playing, 2: coming up, 1: the open playlist or just linked). */
-  function prioritize(keys, priority) {
+  /**
+   * Copy these first (3: playing, 2: coming up, 1: the open playlist). `why`, for the page:
+   * 'playing', 'coming-up', 'playlist', 'changed' (on the share since it was copied); and
+   * 'interrupted' (its copy stopped for playback from the share, or a pause: it starts again first).
+   */
+  function prioritize(keys, priority, why = '') {
     for (const key of keys) {
       if (!state.wanted.has(key) || has(key)) continue;
       const q = state.queue.find((x) => x.key === key);
-      if (q) q.priority = Math.max(q.priority, priority);
-      else if (state.current?.key !== key) state.queue.push({ key, priority });
+      if (q) {
+        if (priority >= q.priority && why) q.why = why;
+        q.priority = Math.max(q.priority, priority);
+      } else if (state.current?.key !== key) state.queue.push({ key, priority, why });
     }
     sortQueue();
     work();
@@ -261,7 +268,7 @@ export function createLocalCopies({ dir, onCopied = () => {}, busy = () => false
           await sleep(1500); // playback from the share (or a folder scan) comes first
           continue;
         }
-        const { key } = state.queue.shift();
+        const { key, priority, why } = state.queue.shift();
         const file = state.wanted.get(key);
         if (!file || has(key)) continue;
         const st = await fsp.stat(file).catch(() => null);
@@ -269,11 +276,11 @@ export function createLocalCopies({ dir, onCopied = () => {}, busy = () => false
         state.sizes.set(key, st.size);
         if (!(await roomFor(st.size))) {
           state.full = true;
-          state.queue.unshift({ key, priority: 3 });
+          state.queue.unshift({ key, priority: 3, why });
           break;
         }
         state.full = false;
-        state.current = { key, done: 0, size: st.size };
+        state.current = { key, done: 0, size: st.size, priority, why };
         try {
           await copyFile(key, file, st);
           state.error = '';
@@ -330,7 +337,8 @@ export function createLocalCopies({ dir, onCopied = () => {}, busy = () => false
     }
     if (stopped || done !== st.size) {
       await fsp.rm(part, { force: true }).catch(() => {});
-      if (stopped && !state.stopped) state.queue.unshift({ key, priority: 2 });
+      // (Again first, for the same reason it was copied, or as "interrupted".)
+      if (stopped && !state.stopped) state.queue.unshift({ key, priority: 2, why: state.current?.why || 'interrupted' });
       return;
     }
     await fsp.rename(part, to);
@@ -345,11 +353,15 @@ export function createLocalCopies({ dir, onCopied = () => {}, busy = () => false
    */
   function streaming(key, st, { whole }) {
     state.streaming++;
+    state.fromShare.set(key, (state.fromShare.get(key) ?? 0) + 1);
     let ended = false;
     const finish = () => {
       if (ended) return;
       ended = true;
       state.streaming--;
+      const n = (state.fromShare.get(key) ?? 1) - 1;
+      if (n > 0) state.fromShare.set(key, n);
+      else state.fromShare.delete(key);
       if (!state.streaming) work();
     };
     if (!whole || !state.on || state.stopped || has(key) || state.current?.key === key) return { write() {}, end: finish };
@@ -403,7 +415,7 @@ export function createLocalCopies({ dir, onCopied = () => {}, busy = () => false
       await fsp.rm(copyPath(key), { force: true }).catch(() => {});
       save();
       onCopied(key);
-      prioritize([key], 2);
+      prioritize([key], 2, 'changed');
     }
   }
 
@@ -448,8 +460,11 @@ export function createLocalCopies({ dir, onCopied = () => {}, busy = () => false
     for (const key of state.wanted.keys()) if (!state.queue.some((q) => q.key === key)) state.queue.push({ key, priority: 0 });
   }
 
-  /** For the page. */
-  function view() {
+  /**
+   * For the page. `next`: how many of the files waiting to be copied to list, in the order they'll
+   * be copied (copying window).
+   */
+  function view({ next = 0 } = {}) {
     const keys = [...state.wanted.keys()];
     const copied = keys.filter(has).length;
     let bytes = 0;
@@ -494,6 +509,13 @@ export function createLocalCopies({ dir, onCopied = () => {}, busy = () => false
       error: state.error,
       spares: spare.length, // kept through a Start over, not linked again yet
       sparesBytes: spare.reduce((n, e) => n + e.size, 0),
+      // What's being copied (why it's early: see prioritize), what's next, and why copying might be waiting.
+      current: state.current ? { key: state.current.key, done: state.current.done, size: state.current.size, why: state.current.why || '' } : null,
+      queued: state.queue.length,
+      ...(next > 0 ? { next: state.queue.slice(0, next).map((q) => ({ key: q.key, why: q.why || '', size: state.sizes.get(q.key) ?? null })) } : {}),
+      fromShare: [...state.fromShare.keys()],
+      other: state.other, // another Playlister is copying into this data folder
+      scanning: busy(), // the music folder is being scanned: copying waits
     };
   }
 

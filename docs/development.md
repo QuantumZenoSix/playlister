@@ -136,7 +136,9 @@ compose.yaml        the same with Docker Compose (PLAYLISTER_PASSWORD, volumes)
 - **Local copies** (`localcopies.js`), for a music folder on a network share: one copier per data
   folder (a lock file), small reads one file at a time (a slow share holds one of Node's 4 file
   threads per read), paused while a track streams from the share, and stopped by `dispose()` when
-  the dev server reloads.
+  the dev server reloads. The queue is sorted by priority (3 playing, 2 coming up, 1 the open
+  playlist), and each item keeps a `why` for the copying window (`CopiesDialog.svelte`), which asks
+  `GET /api/local-copies?next=60` every 1.5 s while it's open (`copies.watch()`).
 - **Rate limits** (`limits.js`): every call to an outside service goes through `whenReady(key)`
   (wait, or fail fast, while the service asked us to wait), `noteLimit(key, ms)` on a "429", and
   `pace(key, gap)` to space requests out. Background work pauses on a limit and carries on with the

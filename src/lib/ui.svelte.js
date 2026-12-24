@@ -40,6 +40,7 @@ export const ui = $state({
   importer: null, // { file, fileName, preview }: importing a newer Spotify export
   history: false, // adding your Spotify listening history to Stats (SpotifyHistoryDialog)
   shortcuts: false, // the keyboard shortcuts (ShortcutsDialog; ? from anywhere)
+  copies: false, // what's being copied to this computer, and what's next (CopiesDialog)
   inbox: false, // the inbox window: tracks from your Spotify playlist named "Playlister" (InboxDialog)
   coverPicker: null, // { trackId }: choosing a track's (or its album's) cover
 });
@@ -119,4 +120,4 @@ export function closeMenu() {
 }
 
 export const anyDialogOpen = () =>
-  Boolean(ui.track || ui.settings || ui.startOver || ui.autoLink || ui.batch || ui.picker || ui.prompt || ui.linkSearch || ui.review || ui.spotifyConnect || ui.importer || ui.history || ui.inbox || ui.shortcuts || ui.coverPicker || ui.coverView);
+  Boolean(ui.track || ui.settings || ui.startOver || ui.autoLink || ui.batch || ui.picker || ui.prompt || ui.linkSearch || ui.review || ui.spotifyConnect || ui.importer || ui.history || ui.inbox || ui.shortcuts || ui.copies || ui.coverPicker || ui.coverView);

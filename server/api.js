@@ -6,7 +6,7 @@
  *   GET    /api/tracks/:id/covers?search=1&q=  covers to choose from (its links, its album; or searched for)
  *   POST   /api/tracks/cover                 { changes: [{ id, url }] }: the cover you chose ('' = automatic)
  *   POST   /api/tracks/youtube-check         { id }: ask YouTube now whether its video may play here → { status }
- *   GET    /api/local-copies                 copies of local files on this computer (network music folders): progress
+ *   GET    /api/local-copies?next=           copies of local files on this computer (network music folders): progress (next: list that many files waiting)
  *   POST   /api/local-copies                 { mode?: auto|always|off, paused?, remove?, removeSpares? }
  *   POST   /api/local-copies/prioritize      { trackIds, priority }: copy these first (playing, coming up, on screen)
  *   GET    /api/art/:key                     a local album folder's cover art (folder image or embedded; cached)
@@ -156,7 +156,7 @@ export function createApi({ password = '', open = false, ...options }) {
     ['GET', 'tracks/:id/covers', ({ id, q }) => library.coverChoices(id, { search: q.get('search') === '1', q: q.get('q') ?? '' })],
     ['POST', 'tracks/cover', ({ json }) => json().then(library.setCover)],
     ['POST', 'tracks/youtube-check', ({ json }) => json().then(library.checkYouTube)],
-    ['GET', 'local-copies', () => library.localCopies()],
+    ['GET', 'local-copies', ({ q }) => library.localCopies({ next: q.get('next') })],
     ['POST', 'plays', ({ json }) => json().then(library.recordPlays)],
     ['POST', 'artists/art', ({ json }) => json().then(library.artistPictures)],
     ['GET', 'home', ({ q }) => library.home({ tz: q.get('tz') ?? '', check: q.get('check') === '1' })],

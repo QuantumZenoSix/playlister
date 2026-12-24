@@ -18,6 +18,7 @@
   import SignIn from './components/SignIn.svelte';
   import { auth, loadAuth } from './lib/auth.svelte.js';
   import ShortcutsDialog from './components/ShortcutsDialog.svelte';
+  import CopiesDialog from './components/CopiesDialog.svelte';
   import InboxDialog from './components/InboxDialog.svelte';
   import LinkSearch from './components/LinkSearch.svelte';
   import LinkReviewDialog from './components/LinkReviewDialog.svelte';
@@ -253,6 +254,7 @@
 <ImportDialog />
 <InboxDialog />
 <ShortcutsDialog />
+<CopiesDialog />
 <SpotifyHistoryDialog />
 <CoverDialog />
 <NowPlaying />

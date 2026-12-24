@@ -414,6 +414,9 @@
         <button type="button" class="btn ghost sm" onclick={() => copies.set({ paused: v.status !== 'paused' })}>
           {v.status === 'paused' ? 'Resume' : 'Pause'}
         </button>
+        <button type="button" class="btn ghost sm" title="The file being copied now, and the ones up next" onclick={() => (close(), (ui.copies = true))}
+          >What’s copying…</button
+        >
       {/if}
       {#if v.copied}
         <button

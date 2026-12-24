@@ -2526,12 +2526,12 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, spotif
     /** A copy was played: check it against the share now and then. */
     verifyCopy: (key) => copies.verify(key).catch(() => {}),
 
-    /** Local copies, for the page: progress, the setting, room left. */
-    async localCopies() {
+    /** Local copies, for the page: progress, the setting, room left (`next`: list that many files waiting). */
+    async localCopies({ next = 0 } = {}) {
       const { settings } = await config();
       await copies.ready;
       const st = await fsp.statfs(dataDir).catch(() => null);
-      return { ...copies.view(), mode: copiesMode(settings), free: st ? st.bavail * st.bsize : null, folder: portable(path.join(dataDir, 'local-copies')) };
+      return { ...copies.view({ next: Math.min(200, Math.max(0, Math.floor(Number(next) || 0))) }), mode: copiesMode(settings), free: st ? st.bavail * st.bsize : null, folder: portable(path.join(dataDir, 'local-copies')) };
     },
 
     // ── Stats ──────────────────────────────────────────────────────────────
@@ -2768,7 +2768,7 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, spotif
       // In the order given (the playing track first, then what's next…).
       const order = [...ids];
       const keys = rows.filter((r) => ids.has(r.id) && r.local).sort((a, b) => order.indexOf(a.id) - order.indexOf(b.id)).map((r) => r.local);
-      copies.prioritize(keys, priority);
+      copies.prioritize(keys, priority, { 3: 'playing', 2: 'coming-up', 1: 'playlist' }[priority]);
       return { ok: true };
     },
 

@@ -16,11 +16,19 @@ const remembered = (key) => {
   }
 };
 
+/** How many waiting files the copying window lists. */
+const LIST = 60;
+
 class Copies {
-  /** { status, remote, fs, source, files, copied, bytes, bytesCopied, speed, eta, error, mode, free, folder } */
+  /**
+   * { status, remote, fs, source, files, copied, bytes, bytesCopied, speed, eta, error, mode, free,
+   *   folder, current: { key, done, size, why } | null, queued, next?: [{ key, why, size }],
+   *   fromShare: [key], other, scanning }
+   */
   view = $state.raw(null);
   #timer = 0;
   #wasCopying = false;
+  #watching = 0; // copying windows open: list what's next, and follow it more closely
 
   /** Copying is on for this music folder. */
   get on() {
@@ -29,15 +37,29 @@ class Copies {
 
   async refresh() {
     try {
-      this.#update(await api('/local-copies', { background: true }));
+      this.#update(await api(`/local-copies${this.#watching ? `?next=${LIST}` : ''}`, { background: true }));
     } catch {
       this.#schedule(30_000);
     }
   }
 
+  /** While a copying window is open: what's next is listed, and the progress followed every second and a half. → stop watching */
+  watch() {
+    this.#watching++;
+    this.refresh();
+    let done = false;
+    return () => {
+      if (done) return;
+      done = true;
+      this.#watching--;
+    };
+  }
+
   /** { mode } | { paused } | { remove: true } */
   async set(body) {
-    this.#update(await api('/local-copies', { method: 'POST', body }));
+    const v = await api('/local-copies', { method: 'POST', body });
+    if (this.#watching) await this.refresh(); // (with what's next)
+    else this.#update(v);
   }
 
   /** Copy these tracks' files first (3: playing, 2: coming up, 1: on screen). */
@@ -67,7 +89,9 @@ class Copies {
     }
     this.#wasCopying = copying;
     if (copying && before?.copied !== v.copied) store.followChanges(0); // their tracks' "copied" marks
-    this.#schedule(copying ? 3000 : 60_000);
+    // (Copies on but not started yet, as right after the server starts: soon again.)
+    const starting = v.status === 'off' && v.mode && v.mode !== 'off';
+    this.#schedule(this.#watching ? 1500 : copying ? 3000 : starting ? 5000 : 60_000);
   }
 
   #schedule(ms) {

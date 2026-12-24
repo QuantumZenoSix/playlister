@@ -471,24 +471,27 @@
     </div>
   </nav>
 
-  <button class="footer" onclick={openSettings} title="Settings">
-    <span class="line" title="Library data folder: {store.info.dataPath}">
-      <Icon name="library" /><span class="path">{store.info.dataDir ? `${store.info.dataDir}/` : '…'}</span>
-    </span>
-    <span class="line" title="Local music folder: {store.info.musicDir}">
-      <Icon name="folder" /><span class="path">{store.info.musicDir || '…'}</span>
-    </span>
+  <div class="foot">
+    <button class={['footer', { 'with-copies': copies.on }]} onclick={openSettings} title="Settings">
+      <span class="line" title="Library data folder: {store.info.dataPath}">
+        <Icon name="library" /><span class="path">{store.info.dataDir ? `${store.info.dataDir}/` : '…'}</span>
+      </span>
+      <span class="line" title="Local music folder: {store.info.musicDir}">
+        <Icon name="folder" /><span class="path">{store.info.musicDir || '…'}</span>
+      </span>
+      <span class="gear"><Icon name="settings" /></span>
+    </button>
     {#if copies.on}
-      {@render copyLine(copies.view)}
+      <!-- (Its own button: what's being copied, and what's next.) -->
+      <button class="copies-btn" onclick={() => (ui.copies = true)}>{@render copyLine(copies.view)}</button>
     {/if}
-    <span class="gear"><Icon name="settings" /></span>
-  </button>
+  </div>
 </aside>
 
 {#snippet copyLine(v)}
   <span
     class={['line', 'copies', v.status]}
-    title="Your music folder is on a network share: Playlister keeps a copy of each file your tracks use on this computer, so they start instantly and play without the share. Click for details."
+    title="Your music folder is on a network share: Playlister keeps a copy of each file your tracks use on this computer, so they start instantly and play without the share. Click to see what's being copied, and what's next."
   >
     <Icon name={v.status === 'done' ? 'check' : v.status === 'full' ? 'alert' : 'download'} />
     <span class="text">
@@ -761,12 +764,15 @@
     color: var(--text);
   }
 
+  .foot {
+    display: grid;
+    border-top: 1px solid var(--border);
+  }
   .footer {
     position: relative;
     display: grid;
     gap: 6px;
     padding: 14px 48px 18px 20px;
-    border-top: 1px solid var(--border);
     color: var(--text-3);
     font-size: 12px;
     text-align: left;
@@ -775,6 +781,23 @@
       color 0.15s;
   }
   .footer:hover {
+    background: var(--hover);
+    color: var(--text-2);
+  }
+  .footer.with-copies {
+    padding-bottom: 6px;
+  }
+  .copies-btn {
+    display: grid;
+    padding: 6px 48px 16px 20px;
+    color: var(--text-3);
+    font-size: 12px;
+    text-align: left;
+    transition:
+      background 0.15s,
+      color 0.15s;
+  }
+  .copies-btn:hover {
     background: var(--hover);
     color: var(--text-2);
   }
