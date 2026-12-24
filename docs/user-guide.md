@@ -57,6 +57,11 @@ for it, and why:
    fill in as it goes;
 3. still nothing clear (a tie, or an artist nobody knows): **you choose**.
 
+**Several at once:** tick tracks (the box above the list ticks them all, or none; Shift-click a box
+to tick a run of them), then **Put these into…** gives all the ticked ones the same playlist: the
+ones suggested for them come first, with how many of them each fits. **Leave them out** does that
+for all the ticked ones. **Add** then adds every ticked track that has a playlist.
+
 **Never suggested:** a playlist that holds a bit of everything (a catch-all like *Listening now*)
 would win the artist count too often. Keep it out of suggestions with the **✕** beside it among the
 suggested playlists, or *Never suggested → Choose playlists…* at the top of the window; ✕ on its

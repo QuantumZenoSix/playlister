@@ -13,7 +13,9 @@
    * The inbox window: tracks from your Spotify playlist named "Playlister" that aren't in any of
    * your playlists yet. Each comes with a suggested playlist (the one with the most tracks by
    * its artist, else the one whose genres fit best; see server/inbox.js), which you can change;
-   * ticked ones are added together. "Leave out" keeps a track from coming back (and can be undone).
+   * ticked ones are added together. Several ticked can be put into one playlist at once (or left
+   * out), and Shift-click ticks a run of them. "Leave out" keeps a track from coming back (and can
+   * be undone).
    * Playlists can be kept out of suggestions ("Never suggested": catch-alls that hold a bit of
    * everything), here or with the ✕ beside a suggested playlist in the picker.
    */
@@ -86,6 +88,58 @@
     ticked = { ...ticked, [id]: on };
   }
 
+  // ── Several at once ─────────────────────────────────────────────────────
+  const selected = $derived(tasks.filter((t) => ticked[t.id]));
+  const noPlaylist = $derived(selected.length - ready.length);
+  let lastTick = null; // (the last tick box clicked: Shift-click ticks the run from there)
+  function tickClick(e, i, task) {
+    const on = e.currentTarget.checked;
+    if (e.shiftKey && lastTick != null && lastTick !== i) {
+      const next = { ...ticked };
+      for (const t of tasks.slice(Math.min(lastTick, i), Math.max(lastTick, i) + 1)) {
+        touched.add(t.id);
+        next[t.id] = on;
+      }
+      ticked = next;
+    } else toggle(task.id, on);
+    lastTick = i;
+  }
+  function tickAll(on) {
+    for (const t of tasks) touched.add(t.id);
+    ticked = Object.fromEntries(tasks.map((t) => [t.id, on]));
+    lastTick = null;
+  }
+  /** The ticked tracks all go into `playlistId`. */
+  function chooseMany(ids, playlistId) {
+    const next = { ...choice };
+    for (const id of ids) {
+      touched.add(id);
+      next[id] = playlistId;
+    }
+    choice = next;
+  }
+  /** A playlist for the ticked ones: first those suggested for them (the most of them first), then all. */
+  function openBulkPicker(e) {
+    const r = e.currentTarget.getBoundingClientRect();
+    const ids = selected.map((t) => t.id);
+    const counts = new Map();
+    for (const t of selected) {
+      const fits = new Set([t.suggestion, ...t.options].filter((o) => o && store.listById.has(o.playlistId)).map((o) => o.playlistId));
+      for (const id of fits) counts.set(id, (counts.get(id) ?? 0) + 1);
+    }
+    const items = [];
+    if (counts.size) {
+      items.push({ heading: `Suggested for ${ids.length === 1 ? 'it' : 'these'}` });
+      for (const [id, n] of [...counts].sort((a, b) => b[1] - a[1] || nameOf(a[0]).localeCompare(nameOf(b[0])))) {
+        items.push({ label: nameOf(id), cover: id, hint: ids.length > 1 ? (n === ids.length ? `for all ${n}` : `for ${n} of ${ids.length}`) : undefined, run: () => chooseMany(ids, id) });
+      }
+      items.push('-');
+    }
+    items.push({ heading: 'All playlists' });
+    for (const l of store.lists) items.push({ label: l.name, cover: l.id, run: () => chooseMany(ids, l.id) });
+    picker = picker?.id === 'bulk' ? null : { id: 'bulk', at: { anchor: r }, items };
+  }
+
   function openPicker(e, task) {
     const r = e.currentTarget.getBoundingClientRect();
     picker = picker?.id === task.id ? null : { id: task.id, at: { anchor: r }, items: pickerItems(task) };
@@ -138,7 +192,7 @@
     item.run?.();
   }
   function onwindowdown(e) {
-    if (picker && !e.target.closest?.('.menu') && !e.target.closest?.('.target, .skip-add')) picker = null;
+    if (picker && !e.target.closest?.('.menu') && !e.target.closest?.('.target, .skip-add, .bulk-put')) picker = null;
   }
   function oncancel(e) {
     if (picker) {
@@ -200,8 +254,8 @@
             {#if view?.summary.found}
               From <a href={view.summary.playlistUrl} target="_blank" rel="noopener noreferrer">{view.summary.name || 'Playlister'}</a> on Spotify.
             {/if}
-            Each is suggested the playlist with the most tracks by its artist, or else the one whose genres fit best. Change any, then add the ticked
-            ones.
+            Each is suggested the playlist with the most tracks by its artist, or else the one whose genres fit best. Change any (or tick several and
+            put them into one playlist together), then add the ticked ones.
           </p>
         </div>
         <button class="icon-btn" aria-label="Close" onclick={close}><Icon name="x" /></button>
@@ -227,10 +281,42 @@
             <p class="note"><span class="spinner sm" aria-hidden="true"></span>Learning your playlists’ genres ({fmtCount(view.genres.done)} of {fmtCount(view.genres.total)} artists): suggestions fill in as it goes.</p>
           {/if}
           {#if tasks.length}
+            <!-- Several at once: tick them (Shift-click for a run), then one playlist for them all, or leave them out. -->
+            <div class="bulk">
+              <label class="all" title={selected.length === tasks.length ? 'Untick them all' : 'Tick them all'}>
+                <input
+                  type="checkbox"
+                  checked={selected.length === tasks.length}
+                  indeterminate={selected.length > 0 && selected.length < tasks.length}
+                  onchange={(e) => tickAll(e.currentTarget.checked)}
+                />
+                <span>{selected.length ? `${fmtCount(selected.length)} of ${fmtCount(tasks.length)} ticked` : 'Tick them all'}</span>
+              </label>
+              <span class="grow"></span>
+              <button
+                type="button"
+                class="btn ghost sm bulk-put"
+                disabled={!selected.length || busy}
+                title="Put every ticked track into one playlist"
+                aria-haspopup="menu"
+                onclick={openBulkPicker}
+              >
+                <Icon name="list-plus" />{selected.length > 1 ? `Put these ${fmtCount(selected.length)} into…` : 'Put it into…'}
+              </button>
+              <button
+                type="button"
+                class="btn ghost sm"
+                disabled={!selected.length || busy}
+                title="Leave out every ticked track (they won’t come back; you can bring them back below)"
+                onclick={() => leaveOut(selected.map((t) => t.id))}
+              >
+                <Icon name="x" />Leave {selected.length > 1 ? 'them' : 'it'} out
+              </button>
+            </div>
             <ul class="tasks">
-              {#each tasks as t (t.id)}
+              {#each tasks as t, i (t.id)}
                 <li class={{ off: !ticked[t.id] }}>
-                  <input type="checkbox" aria-label="Add {t.title}" checked={Boolean(ticked[t.id])} disabled={!choice[t.id]} onchange={(e) => toggle(t.id, e.currentTarget.checked)} />
+                  <input type="checkbox" aria-label="Tick {t.title}" checked={Boolean(ticked[t.id])} onclick={(e) => tickClick(e, i, t)} />
                   {#if t.art}<img class="art" src={t.art} alt="" loading="lazy" referrerpolicy="no-referrer" />{:else}<span class="art ph"><Icon name="note" /></span>{/if}
                   <span class="what">
                     <b title={t.title}>{t.title}</b>
@@ -290,7 +376,11 @@
       </div>
 
       <footer>
-        <span class="count">{tasks.length ? `${fmtCount(ready.length)} of ${plural(tasks.length, 'track')} ready` : ''}</span>
+        <span class="count"
+          >{tasks.length ? `${fmtCount(ready.length)} of ${plural(tasks.length, 'track')} ready` : ''}{noPlaylist > 0
+            ? ` · ${fmtCount(noPlaylist)} ticked without a playlist yet`
+            : ''}</span
+        >
         <span class="grow"></span>
         <button class="btn ghost" onclick={close}>{tasks.length ? 'Later' : 'Close'}</button>
         {#if tasks.length}
@@ -420,6 +510,28 @@
     margin: 6px 0 10px;
     color: var(--text-3);
     font-size: 12.5px;
+  }
+  /* Several at once */
+  .bulk {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 8px;
+    margin: 0 0 6px;
+    padding: 6px 8px;
+    border-radius: 10px;
+    background: var(--panel-2);
+  }
+  .all {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    color: var(--text-2);
+    font-size: 12.5px;
+    cursor: pointer;
+  }
+  .bulk .grow {
+    flex: 1;
   }
   .tasks,
   .left {
