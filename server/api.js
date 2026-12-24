@@ -10,6 +10,9 @@
  *   POST   /api/local-copies                 { mode?: auto|always|off, paused?, remove?, removeSpares? }
  *   POST   /api/local-copies/prioritize      { trackIds, priority }: copy these first (playing, coming up, on screen)
  *   GET    /api/art/:key                     a local album folder's cover art (folder image or embedded; cached)
+ *   POST   /api/artists/art                  { artists: [{ name, title? }] } → { art: { [name]: url | null } }: artists'
+ *                                             pictures (artist.jpg, Spotify, Deezer; downloaded once, see artistart.js)
+ *   GET    /api/artist-art/:key              one of those pictures
  *   POST   /api/plays                        { plays: [{ id, played_at, seconds, source, track_id, title, artist, album,
  *                                             playlist_id, playlist }] }: what you listened to (for Stats) → { saved }
  *   GET    /api/stats?period=&tz=            listening over week|month|year|all (in time zone tz), storage use, and the
@@ -83,7 +86,7 @@
  *   GET    /api/browse?scope=&path=&show=    folder listing for the picker
  *   GET    /api/local-files?q=               search the music folder
  *
- * Every request except audio streaming, cover art and the Spotify redirects must send `X-Playlister: 1`. Browsers can't add custom
+ * Every request except audio streaming, cover art, artist pictures and the Spotify redirects must send `X-Playlister: 1`. Browsers can't add custom
  * headers to cross-site requests without a CORS preflight, so other websites can't read your
  * folders or change your library.
  */
@@ -134,6 +137,7 @@ export function createApi(options) {
     ['POST', 'tracks/youtube-check', ({ json }) => json().then(library.checkYouTube)],
     ['GET', 'local-copies', () => library.localCopies()],
     ['POST', 'plays', ({ json }) => json().then(library.recordPlays)],
+    ['POST', 'artists/art', ({ json }) => json().then(library.artistPictures)],
     ['GET', 'stats', ({ q }) => library.stats({ period: q.get('period') ?? 'month', tz: q.get('tz') ?? '' })],
     ['GET', 'plays/spotify', () => library.spotifyHistory()],
     ['POST', 'plays/spotify/preview', ({ json }) => json().then(library.previewSpotifyHistory)],
@@ -209,7 +213,8 @@ export function createApi(options) {
 
     // <audio> and <img> elements can't send headers; these only serve what tracks point to.
     if (parts[0] === 'local' && parts.length === 2 && reading) return streamLocal(req, res, parts[1]);
-    if (parts[0] === 'art' && parts.length === 2 && reading) return sendArt(req, res, parts[1]);
+    if (parts[0] === 'art' && parts.length === 2 && reading) return sendArt(req, res, await library.localArt(parts[1]));
+    if (parts[0] === 'artist-art' && parts.length === 2 && reading) return sendArt(req, res, await library.artistArt(parts[1]));
     // Links in the page (artist/album names) open these: they redirect to Spotify.
     if (parts[0] === 'go' && parts[1] === 'spotify' && /^(artist|album)$/.test(parts[2] ?? '') && parts.length === 4 && reading) {
       const url = await library.spotifyPageUrl(parts[3], parts[2]);
@@ -235,12 +240,11 @@ export function createApi(options) {
     res.end(Buffer.from(zip.buffer, zip.byteOffset, zip.byteLength));
   }
 
-  /** A local file's cover art (images can't send the X-Playlister header either). */
-  async function sendArt(req, res, key) {
-    const art = await library.localArt(key);
-    if (!art) throw new HttpError(404, 'No cover art for this track');
+  /** A local file's cover art, or an artist's picture (images can't send the X-Playlister header either). */
+  async function sendArt(req, res, art) {
+    if (!art) throw new HttpError(404, 'No picture here');
     const body = await fsp.readFile(art.file).catch(() => null);
-    if (!body) throw new HttpError(404, 'No cover art for this track');
+    if (!body) throw new HttpError(404, 'No picture here');
     res.writeHead(200, { 'Content-Type': art.type, 'Content-Length': body.length, 'Cache-Control': 'private, max-age=604800' });
     res.end(req.method === 'HEAD' ? undefined : body);
   }

@@ -3,6 +3,7 @@
   import Icon from './Icon.svelte';
   import TrackArt from './TrackArt.svelte';
   import Cover from './Cover.svelte';
+  import ArtistArt from './ArtistArt.svelte';
   import { player, canPlayFrom } from '../lib/player.svelte.js';
   import { store } from '../lib/store.svelte.js';
   import { ui } from '../lib/ui.svelte.js';
@@ -75,7 +76,7 @@
       {/if}
       <div class="what">
         <b class="title">{track.title}</b>
-        {#if track.artist}<span>{track.artist}</span>{/if}
+        {#if track.artist}<span class="by"><ArtistArt name={track.artist} title={track.title} size="mini" />{track.artist}</span>{/if}
         {#if track.album}<span class="dim">{track.album}</span>{/if}
         <span class="dim small">
           {Number(track.duration) > 0 ? fmtTime(Number(track.duration)) : ''}{track.added_at ? `${Number(track.duration) > 0 ? ' · ' : ''}added ${track.added_at}` : ''}
@@ -304,5 +305,11 @@
     padding-top: 10px;
     border-top: 1px solid var(--border);
     margin-top: 8px;
+  }
+  .by {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
   }
 </style>

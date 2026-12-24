@@ -299,7 +299,8 @@ export function summarize(plays, { period = 'month', tz = '', now = Date.now(), 
     totals: totals(inPeriod),
     previous: previous ? totals(previous) : null,
     tracks: top(trackKey, (p) => ({ ...trackInfo(p) })),
-    artists: top((p) => p.artist.toLowerCase(), (p) => ({ name: tracks.get(p.track_id)?.artist || p.artist })),
+    // (track: one of theirs, to tell artists of the same name apart when finding their picture)
+    artists: top((p) => p.artist.toLowerCase(), (p) => ({ name: tracks.get(p.track_id)?.artist || p.artist, track: tracks.get(p.track_id)?.title || p.title })),
     albums: top(
       (p) => (p.album ? `${p.album.toLowerCase()}\n${p.artist.toLowerCase()}` : ''),
       (p) => ({ name: p.album, artist: p.artist, trackId: tracks.has(p.track_id) ? p.track_id : null }),

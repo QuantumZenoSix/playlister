@@ -69,6 +69,7 @@ server/             Node side (runs inside Vite)
   spotifyhistory.js your Spotify listening history (a data download's zip or JSON) as plays, without duplicates
   files.js          the local music folder: browsing, index, tags, matching, dropped files
   art.js            local covers (folder image or embedded), cached per album folder
+  artistart.js      artists' pictures: artist.jpg, else Spotify (artist page → oEmbed), else Deezer; downloaded once
   util.js           small helpers (HttpError, atomic writes, paths)
 src/                the page (Svelte 5)
   App.svelte        layout, keyboard shortcuts, dialogs

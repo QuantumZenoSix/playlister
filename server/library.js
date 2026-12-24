@@ -28,6 +28,7 @@ import { appleCovers, bandcampCovers, spotifyCovers } from './coversearch.js';
 import { createLocalCopies, detectShare } from './localcopies.js';
 import { clean as cleanPlay, createPlays, summarize } from './plays.js';
 import { IMPORTED, historyPlays, planHistory, readSpotifyHistory } from './spotifyhistory.js';
+import { createArtistArt } from './artistart.js';
 import { bestSpotifyMatch, checkCredentials, findOnSpotify, searchSpotify } from './spotifyapi.js';
 import { judgeVideos, pickVideo, searchYouTube, videoId, watchUrl, youtubeEmbeddable, youtubeLength } from './youtube.js';
 import { judgeBandcamp, pickBandcamp, rankBandcamp, searchBandcamp } from './bandcamp.js';
@@ -499,7 +500,7 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, spotif
       sizeOf(plays.file),
       sizeOf(path.join(dataDir, 'settings.json')),
       folderUse(path.join(dataDir, 'local-copies', 'files')),
-      folderUse(path.join(cacheDir, 'art')),
+      Promise.all([folderUse(path.join(cacheDir, 'art')), folderUse(path.join(cacheDir, 'artist-art'))]).then(([a, b]) => ({ files: a.files + b.files, bytes: a.bytes + b.bytes })),
       folderUse(cacheDir),
       folderUse(backupsDir),
       fsp.statfs(dataDir).catch(() => null),
@@ -512,7 +513,7 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, spotif
       plays: history,
       copies: copied,
       covers,
-      cache: { files: cache.files - covers.files, bytes: cache.bytes - covers.bytes }, // (besides covers)
+      cache: { files: cache.files - covers.files, bytes: cache.bytes - covers.bytes }, // (besides covers and artist pictures)
       backups,
       free: st ? st.bavail * st.bsize : null,
       disk: st ? st.blocks * st.bsize : null,
@@ -718,6 +719,12 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, spotif
   const reviewFile = path.join(dataDir, '.cache', 'autolink-review.json');
   keepLimitsIn(path.join(dataDir, '.cache', 'limits.json')); // waits services asked for survive restarts
   const covers = createArtCache(path.join(dataDir, '.cache', 'art')); // local files' cover art
+  const artists = createArtistArt({
+    dir: path.join(dataDir, '.cache', 'artist-art'),
+    tracks: async () => (await db.load())?.tracks.rows ?? [],
+    musicDir: async () => (await config()).musicDir,
+    trackPage: (sid) => trackPage(sid),
+  });
   let job = null;
   const counts = (list) => {
     const c = { clear: 0, veryclose: 0, close: 0, weak: 0 };
@@ -2330,6 +2337,15 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, spotif
      */
     async localArt(key) {
       return /^[0-9a-f]{20}$/.test(String(key)) ? covers.byKey(String(key)) : null;
+    },
+
+    /** Pictures for artists: { artists: [{ name, title? }] } → { art: { [name]: url | null } } (see artistart.js) */
+    async artistPictures(input) {
+      return { art: await artists.pictures(input?.artists) };
+    },
+    /** A downloaded artist picture ({ file, type }) or null. */
+    artistArt(key) {
+      return artists.file(key);
     },
 
     /** The file to play for a track: its copy on this computer if there is one. → { file, key, copy } | null */

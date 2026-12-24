@@ -32,6 +32,7 @@ Everything lives in `data/` (or wherever `DATA_DIR` points).
 | `.cache/fill-tried.json` | Length and cover lookups that found nothing (not retried) |
 | `.cache/limits.json` | Waits a service asked for that outlast a restart |
 | `.cache/art/` | Local files' covers, one per album folder |
+| `.cache/artist-art/` | Artists' pictures (`artist.jpg`, or downloaded from Spotify or Deezer), and which artists have none (asked again after 30 days) |
 | `.cache/spotify-pages.json` | Spotify artist/album pages looked up for the clickable names |
 
 A few things live in the browser instead (per browser, not in backups unless noted): the sidebar's
@@ -95,13 +96,14 @@ to a service when a feature needs it, and only sends what that feature needs:
 
 | Service | When | What's sent |
 | --- | --- | --- |
-| **Spotify** (open.spotify.com) | Playing a Spotify track; checking whether Spotify plays a link, its length and cover; filling in an album; opening an artist or album name | The Spotify track ID |
+| **Spotify** (open.spotify.com, and its image server) | Playing a Spotify track; checking whether Spotify plays a link, its length and cover; filling in an album; opening an artist or album name; an artist's picture (once per artist) | The Spotify track ID; the artist's Spotify ID |
 | **Spotify Web API** (api.spotify.com, accounts.spotify.com) | Only with your API key: searching Spotify, *Auto-link Spotify*, cover search; with your account connected: *Add what you're playing* | Search words (artist, title, album); your app's key; your account's sign-in |
 | **YouTube** (youtube.com, youtube-nocookie.com) | Playing a YouTube track; searching YouTube (the Find window, quiet linking, *Auto-link YouTube*); looking up a video's length or a pasted link; checking whether a linked video may play outside YouTube | Search words (artist and title); the video ID |
 | **`yt-dlp`** (if installed) | When YouTube's search page doesn't answer | The same search words, to YouTube |
 | **Bandcamp** | Playing a Bandcamp track; searching Bandcamp; reading a pasted link or a track's page | Search words; the Bandcamp link |
 | **Apple Music** (itunes.apple.com) | Only when you open *Choose cover…* | The artist and album name |
-| **Cover images** | Showing covers | Your browser loads them from Spotify's, Bandcamp's, YouTube's or Apple's image servers, or from a link you pasted |
+| **Deezer** (api.deezer.com, and its image server) | An artist's picture, once per artist, when they have no `artist.jpg` and no Spotify picture | The artist's name and one of their track titles |
+| **Cover images** | Showing covers | Your browser loads them from Spotify's, Bandcamp's, YouTube's or Apple's image servers, or from a link you pasted. (Artist pictures are downloaded by Playlister once and shown from this computer.) |
 
 Your music files, your local file paths, your playlists as a whole and the CSV files are never
 sent anywhere. TuneMyMusic only gets a file if you upload one yourself.

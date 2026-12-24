@@ -163,6 +163,22 @@ export async function spotifyTrackPage(id) {
   return page;
 }
 
+/**
+ * The picture Spotify shows for an artist, from their page's link (open.spotify.com/artist/…):
+ * the thumbnail its oEmbed endpoint gives (320 px; no key needed). → an image URL, or ''
+ */
+export async function spotifyArtistPicture(artistUrl) {
+  const id = /artist\/([0-9A-Za-z]{22})/.exec(String(artistUrl))?.[1];
+  if (!id) return '';
+  const text = await spotifyHtml(`https://open.spotify.com/oembed?url=${encodeURIComponent(`https://open.spotify.com/artist/${id}`)}`);
+  try {
+    const url = JSON.parse(text).thumbnail_url;
+    return /^https:\/\//.test(url ?? '') ? url : '';
+  } catch {
+    return '';
+  }
+}
+
 export async function spotifyDetails(value) {
   const ref = spotifyRef(value);
   if (!ref) throw new HttpError(400, 'That doesn’t look like a Spotify track, album or playlist link');

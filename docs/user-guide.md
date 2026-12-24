@@ -148,6 +148,13 @@ link, a Spotify search for them).
   address), the link is shown for you to copy. On a phone, the mute button makes room for it:
   phones have their own volume buttons.
 
+**Artist pictures** (in Stats and the panel about the playing track) come from, in order: an
+`artist.jpg` (or `.png`, `.webp`) in the artist's folder of your music folder (the folder that holds
+their album folders), so you can choose one yourself; the artist's picture on Spotify, for artists
+with Spotify tracks; or Deezer, matched by one of their tracks so a shared name doesn't bring the
+wrong face. Each is downloaded once and kept on this computer. Until there's one (or if there's
+none), the artist's initials show.
+
 ## The queue
 
 Like Spotify's: right-click tracks (or a playlist's ⋯) → **Add to queue**, or **Play next** to put
@@ -174,7 +181,7 @@ play first, then the list you started from carries on, whatever service each tra
   - what you played recently.
 
   Click a top track to play it, a playlist to open it, or an artist or album to find it in your
-  library.
+  library. Artists show their picture (see below).
 - **Your library:** tracks, playlists, artists, albums and their total length; how many tracks can
   play from each source (and how many have nothing to play from); tracks added over time; the
   artists with the most tracks; and your biggest playlists.

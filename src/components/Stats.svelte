@@ -4,6 +4,7 @@
   import TrackArt from './TrackArt.svelte';
   import PlaylistCover from './PlaylistCover.svelte';
   import Cover from './Cover.svelte';
+  import ArtistArt from './ArtistArt.svelte';
   import Card from './charts/Card.svelte';
   import Scope from './charts/Scope.svelte';
   import Columns from './charts/Columns.svelte';
@@ -205,7 +206,16 @@
     }),
   );
   const topArtists = $derived(
-    (L?.artists ?? []).map((a) => ({ key: a.name, name: a.name, sub: dur(a.seconds), value: a.plays, figure: count(a.plays, 'play'), run: () => searchLibrary(a.name), title: `Find ${a.name} in your library` })),
+    (L?.artists ?? []).map((a) => ({
+      key: a.name,
+      name: a.name,
+      sample: a.track,
+      sub: dur(a.seconds),
+      value: a.plays,
+      figure: count(a.plays, 'play'),
+      run: () => searchLibrary(a.name),
+      title: `Find ${a.name} in your library`,
+    })),
   );
   const topAlbums = $derived(
     (L?.albums ?? []).map((a, i) => ({
@@ -330,7 +340,7 @@
       ? [
           { key: 'copies', label: 'Local copies', value: S.copies.bytes },
           { key: 'backups', label: 'Backups', value: S.backups.bytes },
-          { key: 'covers', label: 'Local covers', value: S.covers.bytes },
+          { key: 'covers', label: 'Local covers and artist pictures', value: S.covers.bytes },
           { key: 'cache', label: 'Scans and search results', value: S.cache.bytes },
           { key: 'library', label: 'Library and play history', value: S.library + S.plays },
         ].map((p, i) => ({ ...p, color: STORAGE_COLORS[i], amount: bytes(p.value) }))
@@ -586,7 +596,7 @@
   <TrackArt track={r.track} size={32} />
 {/snippet}
 {#snippet nameArt(r)}
-  <span class="round"><Cover name={r.name} size="xs" /></span>
+  <ArtistArt name={r.name} title={r.sample ?? ''} />
 {/snippet}
 {#snippet listArt(r)}
   {#if r.id}<PlaylistCover id={r.id} name={r.name} size="xs" />{:else}<Cover name={r.name} size="xs" />{/if}
@@ -877,9 +887,6 @@
   .m-fig small {
     color: var(--text-3);
     font-size: 11.5px;
-  }
-  .round :global(.cover) {
-    border-radius: 50%;
   }
   .small-note {
     margin: 0;
