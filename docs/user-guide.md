@@ -176,6 +176,12 @@ play first, then the list you started from carries on, whatever service each tra
 Charts show their numbers when you point at them (or move to them with Tab and the arrow keys), and
 **Table** shows them as a table.
 
+Each tile and chart says what it counts: **Playlister only** (what you played here, or your library
+here), **Playlister + Spotify** (also what you played on Spotify, once you've [added your Spotify
+history](#adding-your-spotify-listening-history)), or **This computer** (disk space and files).
+Point at the label for more. *Top playlists* stays Playlister only: Spotify's history doesn't say
+which playlist a track played from.
+
 **What counts as a play:** a track you heard for 30 seconds (or half of a shorter track), from any
 source, in Playlister. Only time actually heard counts: skipping ahead or pausing doesn't. Listening
 in the Spotify app itself isn't counted (but see below). Counting starts the first time you play

@@ -2386,8 +2386,8 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, spotif
       return addSpotifyHistory(input);
     },
     /** Takes the plays added from Spotify's history out again. → { removed } */
-    removeSpotifyHistory() {
-      return plays.rewrite((current) => {
+    async removeSpotifyHistory() {
+      const { removed } = await plays.rewrite((current) => {
         let removed = 0;
         for (const id of current.keys()) {
           if (!IMPORTED.test(id)) continue;
@@ -2396,6 +2396,7 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, spotif
         }
         return { changed: removed > 0, removed };
       });
+      return { removed };
     },
 
     /** { mode?: 'auto' | 'always' | 'off', paused?: boolean, remove?: true } → localCopies() */

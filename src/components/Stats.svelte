@@ -5,6 +5,7 @@
   import PlaylistCover from './PlaylistCover.svelte';
   import Cover from './Cover.svelte';
   import Card from './charts/Card.svelte';
+  import Scope from './charts/Scope.svelte';
   import Columns from './charts/Columns.svelte';
   import Heatmap from './charts/Heatmap.svelte';
   import Segmented from './charts/Segmented.svelte';
@@ -126,6 +127,20 @@
   const L = $derived(data?.listening ?? null);
   const S = $derived(data?.storage ?? null);
   const fromSpotify = $derived(data?.imported?.plays ?? 0); // plays added from Spotify's history
+  /** What each tile and card counts (Scope.svelte): plays (with the Spotify history, once it's added), Playlister alone, or this computer. */
+  const SCOPE = $derived({
+    plays: fromSpotify
+      ? { kind: 'spotify', icon: 'spotify', label: 'Playlister + Spotify', title: 'What you played in Playlister, and on Spotify (from the Spotify history you added)' }
+      : { kind: 'here', icon: 'wave', label: 'Playlister only', title: 'What you played in Playlister. Add your Spotify history (at the top) to count what you played on Spotify too' },
+    lists: {
+      kind: 'here',
+      icon: 'wave',
+      label: 'Playlister only',
+      title: fromSpotify ? 'Plays started from your playlists in Playlister: Spotify’s history doesn’t say which playlist a track played from' : 'Plays started from your playlists in Playlister',
+    },
+    library: { kind: 'here', icon: 'wave', label: 'Playlister only', title: 'Your library in Playlister' },
+    disk: { kind: 'disk', icon: 'drive', label: 'This computer', title: 'What’s on this computer' },
+  });
   const fromSpotifyYears = $derived.by(() => {
     const [a, b] = [data?.imported?.first, data?.imported?.last].map((x) => (x ? new Date(x).getFullYear() : null));
     return a === b ? String(a ?? '') : `${a}–${b}`;
@@ -391,50 +406,50 @@
       </div>
     {:else if L}
       <div class="tiles">
-        {@render tile('Listening time', dur(L.totals.seconds), change(L.totals.seconds, L.previous?.seconds, periodInfo?.before), true)}
-        {@render tile('Plays', fmtCount(L.totals.plays), change(L.totals.plays, L.previous?.plays, periodInfo?.before))}
-        {@render tile('Different tracks', fmtCount(L.totals.tracks), change(L.totals.tracks, L.previous?.tracks, periodInfo?.before))}
-        {@render tile('Artists', fmtCount(L.totals.artists), change(L.totals.artists, L.previous?.artists, periodInfo?.before))}
-        {@render tile('Days in a row', fmtCount(L.streak), null, false, L.streak ? 'with something played, up to today' : 'play something today to start one')}
+        {@render tile('Listening time', dur(L.totals.seconds), change(L.totals.seconds, L.previous?.seconds, periodInfo?.before), true, '', SCOPE.plays)}
+        {@render tile('Plays', fmtCount(L.totals.plays), change(L.totals.plays, L.previous?.plays, periodInfo?.before), false, '', SCOPE.plays)}
+        {@render tile('Different tracks', fmtCount(L.totals.tracks), change(L.totals.tracks, L.previous?.tracks, periodInfo?.before), false, '', SCOPE.plays)}
+        {@render tile('Artists', fmtCount(L.totals.artists), change(L.totals.artists, L.previous?.artists, periodInfo?.before), false, '', SCOPE.plays)}
+        {@render tile('Days in a row', fmtCount(L.streak), null, false, L.streak ? 'with something played, up to today' : 'play something today to start one', SCOPE.plays)}
       </div>
 
       {#if nothingNow}
         <p class="quiet">Nothing played in the {periodInfo.label.toLowerCase()}. Pick a longer period to see more.</p>
       {:else}
         <div class="grid">
-          <Card title="Listening time" sub={periodInfo.key === 'all' ? 'Since your first play' : periodInfo.label} tableable wide>
+          <Card title="Listening time" sub={periodInfo.key === 'all' ? 'Since your first play' : periodInfo.label} tableable wide scope={SCOPE.plays}>
             {#snippet children(table)}
               <Columns points={timeline.points} format={timeline.format} name="Listening time" {table} />
             {/snippet}
           </Card>
 
-          <Card title="Top tracks" sub="By plays">
+          <Card title="Top tracks" sub="By plays" scope={SCOPE.plays}>
             {#snippet children()}
               <Ranked rows={topTracks} art={trackArt} />
             {/snippet}
           </Card>
-          <Card title="Top artists" sub="By plays">
+          <Card title="Top artists" sub="By plays" scope={SCOPE.plays}>
             {#snippet children()}
               <Ranked rows={topArtists} art={nameArt} />
             {/snippet}
           </Card>
-          <Card title="Top albums" sub="By plays">
+          <Card title="Top albums" sub="By plays" scope={SCOPE.plays}>
             {#snippet children()}
               <Ranked rows={topAlbums} art={trackArt} empty="No albums yet" />
             {/snippet}
           </Card>
-          <Card title="Top playlists" sub="By plays started from them">
+          <Card title="Top playlists" sub="By plays started from them" scope={SCOPE.lists}>
             {#snippet children()}
               <Ranked rows={topLists} art={listArt} empty="Nothing played from a playlist yet" />
             {/snippet}
           </Card>
 
-          <Card title="Where you listened" sub="Listening time by source" tableable>
+          <Card title="Where you listened" sub="Listening time by source" tableable scope={SCOPE.plays}>
             {#snippet children(table)}
               <Segmented parts={sourceParts} name="Listening time" {table} />
             {/snippet}
           </Card>
-          <Card title="When you listen" sub="Listening time by weekday and hour" tableable>
+          <Card title="When you listen" sub="Listening time by weekday and hour" tableable scope={SCOPE.plays}>
             {#snippet children(table)}
               <Heatmap rows={heat} format={dur} {table} />
             {/snippet}
@@ -444,7 +459,7 @@
 
       {#if L.recent.length}
         <div class="grid">
-          <Card title="Recently played" wide>
+          <Card title="Recently played" wide scope={SCOPE.plays}>
             {#snippet children()}
               <ul class="recent">
                 {#each L.recent as r, i (i)}
@@ -472,14 +487,14 @@
   <section class="block">
     <div class="block-head"><h2>Your library</h2></div>
     <div class="tiles">
-      {@render tile('Tracks', fmtCount(lib.tracks), null, false, `${dur(lib.length)} of music`)}
-      {@render tile('Playlists', fmtCount(store.lists.length), null, false, store.folders.length ? `in ${count(store.folders.length, 'folder')}` : '')}
-      {@render tile('Artists', fmtCount(lib.artists.size))}
-      {@render tile('Albums', fmtCount(lib.albums))}
-      {@render tile('Nothing to play', fmtCount(lib.none), null, false, lib.none ? 'tracks without a source that plays here' : 'every track can play')}
+      {@render tile('Tracks', fmtCount(lib.tracks), null, false, `${dur(lib.length)} of music`, SCOPE.library)}
+      {@render tile('Playlists', fmtCount(store.lists.length), null, false, store.folders.length ? `in ${count(store.folders.length, 'folder')}` : '', SCOPE.library)}
+      {@render tile('Artists', fmtCount(lib.artists.size), null, false, '', SCOPE.library)}
+      {@render tile('Albums', fmtCount(lib.albums), null, false, '', SCOPE.library)}
+      {@render tile('Nothing to play', fmtCount(lib.none), null, false, lib.none ? 'tracks without a source that plays here' : 'every track can play', SCOPE.library)}
     </div>
     <div class="grid">
-      <Card title="Where your tracks can play from" sub="Tracks with each source (one track can have several)">
+      <Card title="Where your tracks can play from" sub="Tracks with each source (one track can have several)" scope={SCOPE.library}>
         {#snippet children()}
           <ul class="meters">
             {#each coverage as c (c.key)}
@@ -496,17 +511,17 @@
           </ul>
         {/snippet}
       </Card>
-      <Card title="Tracks added" sub={addedChart.length && !addedChart[0].short ? 'By year' : 'By month'} tableable>
+      <Card title="Tracks added" sub={addedChart.length && !addedChart[0].short ? 'By year' : 'By month'} tableable scope={SCOPE.library}>
         {#snippet children(table)}
           <Columns points={addedChart} format={(v) => fmtCount(v)} name="Tracks added" height={150} {table} />
         {/snippet}
       </Card>
-      <Card title="Most tracks by" sub="Artists with the most tracks in your library">
+      <Card title="Most tracks by" sub="Artists with the most tracks in your library" scope={SCOPE.library}>
         {#snippet children()}
           <Ranked rows={libArtists} art={nameArt} />
         {/snippet}
       </Card>
-      <Card title="Biggest playlists" sub="By tracks">
+      <Card title="Biggest playlists" sub="By tracks" scope={SCOPE.library}>
         {#snippet children()}
           <Ranked rows={bigLists} art={listArt} empty="No playlists yet" />
         {/snippet}
@@ -519,25 +534,33 @@
     <div class="block-head"><h2>Files and storage</h2></div>
     {#if S}
       <div class="tiles">
-        {@render tile('Tracks with a local file', fmtCount(lib.local), null, false, lib.localMissing ? `${fmtCount(lib.localMissing)} not found right now` : lib.local ? 'all found' : '')}
+        {@render tile('Tracks with a local file', fmtCount(lib.local), null, false, lib.localMissing ? `${fmtCount(lib.localMissing)} not found right now` : lib.local ? 'all found' : '', SCOPE.library)}
         {@render tile(
           'Files in your music folder',
           S.music.files == null ? '—' : fmtCount(S.music.files),
           null,
           false,
           !S.music.found ? 'the folder isn’t there right now' : S.music.scannedAt ? `last looked ${ago(S.music.scannedAt)}` : 'not looked through yet',
+          SCOPE.disk,
         )}
-        {@render tile('Copied to this computer', bytes(S.copies.bytes), null, false, S.copies.files
+        {@render tile(
+          'Copied to this computer',
+          bytes(S.copies.bytes),
+          null,
+          false,
+          S.copies.files
             ? count(S.copies.files, 'file')
             : !S.music.remote
               ? 'not needed: the music folder is on this computer'
               : copies.view?.status === 'off'
                 ? 'copying is off (Settings → Local music folder)'
-                : 'nothing yet')}
-        {@render tile('Free space', S.free == null ? '—' : bytes(S.free), null, false, S.disk ? `of ${bytes(S.disk)} where Playlister keeps its data` : '')}
+                : 'nothing yet',
+          SCOPE.disk,
+        )}
+        {@render tile('Free space', S.free == null ? '—' : bytes(S.free), null, false, S.disk ? `of ${bytes(S.disk)} where Playlister keeps its data` : '', SCOPE.disk)}
       </div>
       <div class="grid">
-        <Card title="Playlister’s data folder" sub="{bytes(dataTotal)} in {S.dataPath}" tableable wide>
+        <Card title="Playlister’s data folder" sub="{bytes(dataTotal)} in {S.dataPath}" tableable wide scope={SCOPE.disk}>
           {#snippet children(table)}
             <Segmented parts={storageParts} name="Size" {table} />
             <p class="small-note">Your music folder: {S.music.path}. Backups are saved before anything big (Start over, restoring) and from Settings.</p>
@@ -550,7 +573,7 @@
   </section>
 </div>
 
-{#snippet tile(label, value, delta = null, hero = false, note = '')}
+{#snippet tile(label, value, delta = null, hero = false, note = '', scope = null)}
   <div class={['tile', { hero }]}>
     <span class="t-label">{label}</span>
     <b class="t-value">{value}</b>
@@ -561,6 +584,7 @@
     {:else if note}
       <span class="t-note">{note}</span>
     {/if}
+    {#if scope}<span class="t-scope"><Scope {scope} /></span>{/if}
   </div>
 {/snippet}
 
@@ -695,8 +719,8 @@
     transition: opacity 0.2s;
   }
   .tile {
-    display: grid;
-    align-content: start;
+    display: flex;
+    flex-direction: column;
     gap: 4px;
     min-width: 0;
     padding: 14px 16px;
@@ -728,6 +752,12 @@
     gap: 3px;
     color: var(--text-3);
     font-size: 12px;
+  }
+  /* (At the bottom, so the labels line up along a row of tiles.) */
+  .t-scope {
+    display: flex;
+    margin-top: auto;
+    padding-top: 8px;
   }
   .grid {
     display: grid;

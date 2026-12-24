@@ -90,7 +90,7 @@ src/                the page (Svelte 5)
     selection, dnd, undo, toast, ticker, api, icons, util
   components/       Sidebar, Hero (playlist header), TrackList/TrackRow, SearchBox, Player,
                     PlayerDock, QueuePanel, SelectionBar, JobStatus, Stats, and the dialogs
-    charts/         Stats' charts: Columns, Heatmap, Segmented (one whole in parts), Ranked, Card
+    charts/         Stats' charts: Columns, Heatmap, Segmented (one whole in parts), Ranked, Card, Scope (what a tile counts)
 ```
 
 ## How it fits together
