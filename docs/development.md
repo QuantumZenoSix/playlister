@@ -94,7 +94,9 @@ src/                the page (Svelte 5)
     sources.js          source names, colors, link parsing
     selection, dnd, undo, toast, ticker, api, icons, util
   components/       Sidebar, Hero (playlist header), TrackList/TrackRow, SearchBox, Player,
-                    PlayerDock, QueuePanel, SelectionBar, JobStatus, Stats, and the dialogs
+                    SeekBar (glides between position reports; hover time, drag, keys),
+                    FullPlayer (phones), MenuSheet (menus on phones), PlayerDock, QueuePanel,
+                    SelectionBar, JobStatus, Stats, and the dialogs
     charts/         Stats' charts: Columns, Heatmap, Segmented (one whole in parts), Ranked, Card, Scope (what a tile counts)
 Dockerfile          the server in a container (vite preview on 4173; /data and /music mounted)
 compose.yaml        the same with Docker Compose (PLAYLISTER_PASSWORD, volumes)

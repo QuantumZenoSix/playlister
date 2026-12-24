@@ -3,6 +3,7 @@
   import Cover from './Cover.svelte';
   import TrackArt from './TrackArt.svelte';
   import FullPlayer from './FullPlayer.svelte';
+  import SeekBar from './SeekBar.svelte';
   import { player } from '../lib/player.svelte.js';
   import { ui, openFullPlayer } from '../lib/ui.svelte.js';
   import { sourceMeta } from '../lib/sources.js';
@@ -14,7 +15,6 @@
 
   const track = $derived(player.current);
   const shown = $derived(scrub ?? player.time);
-  const pct = $derived(player.duration ? (shown / player.duration) * 100 : 0);
   const vol = $derived(player.muted ? 0 : player.volume);
   const via = $derived(player.source ? sourceMeta(player.source) : null);
   const docked = $derived(!player.parked && (player.source === 'youtube' || player.source === 'spotify'));
@@ -100,20 +100,12 @@
       </div>
       <div class="progress">
         <span class="time">{fmtTime(shown)}</span>
-        <input
-          type="range"
-          class="range"
-          min="0"
-          max={player.duration || 0}
-          step="0.1"
-          value={shown}
-          style:--p="{pct}%"
-          aria-label="Seek"
-          oninput={(e) => (scrub = Number(e.currentTarget.value))}
-          onchange={(e) => {
-            player.seek(Number(e.currentTarget.value));
-            scrub = null;
-          }}
+        <SeekBar
+          time={player.time}
+          duration={player.duration}
+          playing={!player.paused && !player.loading && !player.parked}
+          onseek={(s) => player.seek(s)}
+          bind:scrub
         />
         <span class="time">{fmtTime(player.duration)}</span>
       </div>
@@ -456,9 +448,16 @@
       z-index: 2;
       pointer-events: none;
     }
-    .progress .range {
+    .progress :global(.seek) {
+      --rail: 3px;
       height: 3px;
+    }
+    .progress :global(.seek .rail) {
       border-radius: 0;
+    }
+    .progress :global(.seek .thumb),
+    .progress :global(.seek .tip) {
+      display: none;
     }
   }
 </style>

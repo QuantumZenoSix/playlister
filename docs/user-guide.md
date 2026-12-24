@@ -197,6 +197,9 @@ link, a Spotify search for them).
   their tracks in your library), the artist and album on Spotify, *Choose cover…* and *Details…*.
   A click outside or Esc closes it.
 - **The cover** shows it large. Esc or a click closes it.
+- **The seek bar** shows the time under the pointer; drag it (with a finger, in the full-screen
+  player on a phone) and it shows where you'll land. Focused (Tab), ← and → skip 5 seconds,
+  Page Up / Page Down 30, Home and End go to the start or the end.
 - **The small player button** (only for Spotify and YouTube) shows or hides that service's own
   player, bottom right; it keeps playing either way.
 - **Windows** (Settings, choosing a file, and the rest) keep clear of the player, and it stays

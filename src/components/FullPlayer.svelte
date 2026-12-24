@@ -3,6 +3,7 @@
   import { fly } from 'svelte/transition';
   import Icon from './Icon.svelte';
   import TrackArt from './TrackArt.svelte';
+  import SeekBar from './SeekBar.svelte';
   import { player, playableSources, spotifyPlayback } from '../lib/player.svelte.js';
   import { store } from '../lib/store.svelte.js';
   import { ui, openMenu, closeFullPlayer, anyDialogOpen } from '../lib/ui.svelte.js';
@@ -25,7 +26,6 @@
 
   let scrub = $state(null); // seconds, while dragging the seek bar
   const shown = $derived(scrub ?? player.time);
-  const pct = $derived(player.duration ? (shown / player.duration) * 100 : 0);
 
   // (Nothing playing any more, or a window opening: it closes.)
   $effect(() => {
@@ -194,23 +194,16 @@
       </button>
     </div>
 
-    <div class="seek">
-      <input
-        type="range"
-        class="range"
-        min="0"
-        max={player.duration || 0}
-        step="0.1"
-        value={shown}
-        style:--p="{pct}%"
-        aria-label="Seek"
-        oninput={(e) => (scrub = Number(e.currentTarget.value))}
-        onchange={(e) => {
-          player.seek(Number(e.currentTarget.value));
-          scrub = null;
-        }}
+    <div class="seek-wrap">
+      <SeekBar
+        size="lg"
+        time={player.time}
+        duration={player.duration}
+        playing={!player.paused && !player.loading && !player.parked}
+        onseek={(s) => player.seek(s)}
+        bind:scrub
       />
-      <div class="times"><span>{fmtTime(shown)}</span><span>{fmtTime(player.duration)}</span></div>
+      <div class={['times', { scrubbing: scrub != null }]}><span>{fmtTime(shown)}</span><span>{fmtTime(player.duration)}</span></div>
     </div>
 
     <div class="controls">
@@ -349,40 +342,21 @@
     height: 44px;
     font-size: 20px;
   }
-  .seek {
+  .seek-wrap {
     display: grid;
-    gap: 6px;
-  }
-  .range {
-    --p: 0%;
-    width: 100%;
-    height: 4px;
-    margin: 10px 0;
-    border-radius: 4px;
-    appearance: none;
-    background: linear-gradient(90deg, var(--text) var(--p), rgb(255 255 255 / 0.2) var(--p));
-  }
-  .range::-webkit-slider-thumb {
-    width: 14px;
-    height: 14px;
-    border-radius: 50%;
-    appearance: none;
-    background: #fff;
-  }
-  .range::-moz-range-thumb {
-    width: 14px;
-    height: 14px;
-    border: 0;
-    border-radius: 50%;
-    background: #fff;
+    gap: 2px;
   }
   .times {
     display: flex;
     justify-content: space-between;
-    margin-top: -8px;
+    margin-top: -4px;
     color: var(--text-2);
     font-size: 12px;
     font-variant-numeric: tabular-nums;
+  }
+  .times.scrubbing span:first-child {
+    color: var(--text);
+    font-weight: 600;
   }
   .controls {
     display: flex;
