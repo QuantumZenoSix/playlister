@@ -105,5 +105,19 @@
       left: 8px;
       width: auto;
     }
+    /* The full-screen player is open: shown where its artwork is (FullPlayer sets --fp-art-*),
+       over it. (Moved on screen only: moving the iframe itself would reload it.) */
+    :global(.fp-open) .dock {
+      top: calc(var(--fp-art-top) + (var(--fp-art-size) - var(--dock-h)) / 2);
+      right: auto;
+      bottom: auto;
+      left: var(--fp-art-left);
+      z-index: 47;
+      width: var(--fp-art-size);
+      --dock-h: calc(34px + var(--fp-art-size) * 9 / 16);
+    }
+    :global(.fp-open) .dock.spotify {
+      --dock-h: 114px;
+    }
   }
 </style>

@@ -237,6 +237,13 @@ in; YouTube's `start` / `startSeconds`; Spotify's `loadUri(uri, false, startAt)`
 the track loads, and with full tracks it then starts from 0:00. If it still begins well before
 `at`, one seek once its position moves).
 
+On a phone (≤ 760 px), the player bar is a mini player; a tap on it opens `FullPlayer.svelte`
+(`ui.fullPlayer`, via `openFullPlayer` / `closeFullPlayer`, which add and drop a history step so
+the phone's Back button closes it). The dock's YouTube or Spotify player can't move in the DOM
+(an iframe reloads when moved), so while the full player is open it's moved on screen, by CSS,
+onto the artwork: `FullPlayer` sets `--fp-art-*` and `.fp-open` on `<html>`, `PlayerDock` reads
+them.
+
 ### The API
 
 Routes are in `server/api.js`, and its header comment lists them all. Every request needs the header
@@ -270,6 +277,10 @@ To measure, profile in a browser against a scratch copy of a real library (see
 - **Say what's happening.** If something is slow, paused or skipped, the page says why, in plain
   words. Toasts live in the top layer (a `popover`, raised again whenever a window opens), so
   they show over open windows too.
+- **Touch is its own input.** `input.js`: `touchInput()` (the last press was a finger: a tap on a
+  track plays it, a long press opens its menu), `smallScreen()` (menus become `MenuSheet`s), and
+  `swallowNextClick()`: a press that closes a pop-up (menu, panel) must not also act on what's
+  under it, so call it from that press's `pointerdown`.
 - **Windows keep clear of the player.** Size a dialog from `var(--room)` (the screen height, less
   the player while it shows), not `100dvh`. The player and what it opens (queue, track panel,
   cover view, menus) sit in `display: contents` wrappers with `{@attach followWindows}`

@@ -629,4 +629,59 @@
       transform: none;
     }
   }
+  /* Phones: playlists as compact tiles, two across (a tap opens one), like Spotify's home. */
+  @media (max-width: 520px) {
+    .lists {
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+    }
+    .list {
+      grid-template-columns: 56px minmax(0, 1fr);
+      align-items: center;
+      column-gap: 10px;
+      height: 56px;
+      padding-right: 8px;
+      overflow: hidden;
+      border-radius: 8px;
+      background: rgb(255 255 255 / 0.07);
+    }
+    .list.playing {
+      background: rgb(139 123 255 / 0.16);
+    }
+    .art {
+      display: contents;
+    }
+    .art-link {
+      grid-column: 1;
+      border-radius: 0;
+      box-shadow: none;
+    }
+    .art-link :global(.mosaic),
+    .art-link :global(.cover) {
+      width: 56px;
+      height: 56px;
+      border-radius: 0;
+      font-size: 18px;
+    }
+    .name {
+      display: -webkit-box;
+      grid-column: 2;
+      font-size: 12.5px;
+      line-height: 1.25;
+      white-space: normal;
+      -webkit-box-orient: vertical;
+      -webkit-line-clamp: 2;
+      line-clamp: 2;
+    }
+    /* (The whole tile opens it.) */
+    .name::after {
+      content: '';
+      position: absolute;
+      inset: 0;
+    }
+    .sub,
+    .play {
+      display: none;
+    }
+  }
 </style>

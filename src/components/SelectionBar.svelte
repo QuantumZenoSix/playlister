@@ -3,7 +3,8 @@
   import Icon from './Icon.svelte';
   import { store } from '../lib/store.svelte.js';
   import { selection } from '../lib/selection.svelte.js';
-  import { openAddToPlaylistMenu, openTrackMenu, removeAt } from '../lib/actions.js';
+  import { openAddToPlaylistMenu, openTrackMenu, playTracks, removeAt } from '../lib/actions.js';
+  import { isPlayable } from '../lib/player.svelte.js';
   import { fmtCount } from '../lib/util.js';
 
   const rows = $derived(selection.rows(store.visible));
@@ -14,17 +15,27 @@
 {#if rows.length}
   <div class="bar" role="toolbar" aria-label="Selected tracks" transition:fly={{ y: 20, duration: 180 }}>
     <span class="count" title="{fmtCount(rows.length)} of the {fmtCount(store.visible.length)} tracks shown are selected"
-      ><b>{fmtCount(rows.length)}</b>/{fmtCount(store.visible.length)} selected</span
+      ><b>{fmtCount(rows.length)}</b><span class="of">/{fmtCount(store.visible.length)}</span> selected</span
     >
-    <button class="btn ghost sm" onclick={(e) => openAddToPlaylistMenu(e.currentTarget, rows)}>
-      <Icon name="list-plus" />Add to playlist
-    </button>
-    {#if here}
-      <button class="btn ghost sm" title="Remove from this playlist (Delete)" onclick={() => removeAt(here, rows.map((r) => r.pos - 1))}>
-        <Icon name="x" />Remove
+    {#if rows.some((r) => isPlayable(r.t))}
+      <button class="btn ghost sm" aria-label="Play the selected tracks" title="Play them (Enter)" onclick={() => playTracks(rows.map((r) => r.t))}>
+        <Icon name="play" /><span class="t">Play</span>
       </button>
     {/if}
-    <button class="btn ghost sm" onclick={(e) => openTrackMenu(e.currentTarget, rows)}><Icon name="more" />More</button>
+    <button class="btn ghost sm" aria-label="Add to playlist" onclick={(e) => openAddToPlaylistMenu(e.currentTarget, rows)}>
+      <Icon name="list-plus" /><span class="t">Add to playlist</span>
+    </button>
+    {#if here}
+      <button
+        class="btn ghost sm"
+        aria-label="Remove from this playlist"
+        title="Remove from this playlist (Delete)"
+        onclick={() => removeAt(here, rows.map((r) => r.pos - 1))}
+      >
+        <Icon name="list-minus" /><span class="t">Remove</span>
+      </button>
+    {/if}
+    <button class="btn ghost sm" aria-label="More" onclick={(e) => openTrackMenu(e.currentTarget, rows)}><Icon name="more" /><span class="t">More</span></button>
     <span class="hint">{mod}+A all · Esc clear</span>
     <button class="icon-btn sm" aria-label="Clear selection" title="Clear selection (Esc)" onclick={() => selection.clear()}>
       <Icon name="x" />
@@ -82,6 +93,40 @@
     }
     .bar :global(.btn) {
       padding: 0 10px;
+    }
+  }
+  /* Phones: across the screen, buttons as icons. */
+  @media (max-width: 520px) {
+    .bar {
+      right: 8px;
+      left: 8px;
+      justify-content: space-between;
+      max-width: none;
+      padding: 6px 6px 6px 14px;
+      border-radius: 16px;
+      transform: none;
+    }
+    .of,
+    .t {
+      display: none;
+    }
+    .count {
+      flex: 1;
+    }
+    /* (Clearing first, as in a phone's selection bar.) */
+    .bar > :global(.icon-btn:last-child) {
+      order: -1;
+      margin-left: -8px;
+    }
+    .bar :global(.btn) {
+      width: 40px;
+      height: 40px;
+      padding: 0;
+      justify-content: center;
+    }
+    .bar :global(.btn svg) {
+      margin: 0;
+      font-size: 18px;
     }
   }
 </style>

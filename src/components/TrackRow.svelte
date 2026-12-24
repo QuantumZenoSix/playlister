@@ -4,7 +4,8 @@
   import TrackArt from './TrackArt.svelte';
   import { store } from '../lib/store.svelte.js';
   import { player, isPlayable } from '../lib/player.svelte.js';
-  import { sourceHref, sourceMeta } from '../lib/sources.js';
+  import { sourceHref, sourceMeta, spotifyBlocked, youtubeBlocked } from '../lib/sources.js';
+  import { mouseDevice, touchInput } from '../lib/input.js';
   import { fmtTime, playlistHref } from '../lib/util.js';
   import PlaylistCover from './PlaylistCover.svelte';
 
@@ -54,7 +55,29 @@
     return null;
   });
 
+  /**
+   * On a phone the Sources column gives way to small icons by the artist: the sources this track
+   * has (dimmed when one won't play here; a missing local file in red). The one playing is lit.
+   */
+  const mini = $derived(
+    store.sources
+      .filter((s) => track[s])
+      .map((s) => ({
+        s,
+        meta: sourceMeta(s),
+        state:
+          s === 'local'
+            ? track.local_status === 'ok'
+              ? 'ok'
+              : 'bad'
+            : (s === 'spotify' && spotifyBlocked(track)) || (s === 'youtube' && youtubeBlocked(track))
+              ? 'off'
+              : 'ok',
+      })),
+  );
+
   function ondblclick(e) {
+    if (touchInput()) return; // (touch: a single tap plays; see TrackList)
     if (e.target.closest('a, button')) return;
     if (playable) player.toggle(track);
     else chooseLocalFile(track);
@@ -68,7 +91,7 @@
   class={['row', { current, selected, dragging, 'drop-before': mark === 'before', 'drop-after': mark === 'after' }]}
   data-pos={pos}
   data-id={track.id}
-  draggable="true"
+  draggable={mouseDevice ? 'true' : 'false'}
   aria-selected={selected}
   {ondblclick}
 >
@@ -92,14 +115,28 @@
   <div class="c-title">
     <TrackArt {track} size={40} />
     <div class="names">
-      <span class="title">{#if track.title}{@render marked(track.title, hits?.title)}{:else}Untitled{/if}</span>
-      {#if track.artist}
-        <a class="artist link" href={spotifyPage('artist')} {...linkProps} title="{track.artist} on Spotify"
-          >{@render marked(track.artist, hits?.artist)}</a
-        >
-      {:else}
-        <span class="artist">Unknown artist</span>
-      {/if}
+      <span class="title"
+        >{#if current}<span class="eq mini-eq" aria-hidden="true"><i></i><i></i><i></i></span>{/if}{#if track.title}{@render marked(
+            track.title,
+            hits?.title,
+          )}{:else}Untitled{/if}</span
+      >
+      <span class="sub">
+        {#if mini.length}
+          <span class="mini-src" aria-hidden="true">
+            {#each mini as m (m.s)}<span class={['ms', m.state, { live: current && player.source === m.s }]} style:--c={m.meta.color}
+                ><Icon name={m.meta.icon} /></span
+              >{/each}
+          </span>
+        {/if}
+        {#if track.artist}
+          <a class="artist link" href={spotifyPage('artist')} {...linkProps} title="{track.artist} on Spotify"
+            >{@render marked(track.artist, hits?.artist)}</a
+          >
+        {:else}
+          <span class="artist">Unknown artist</span>
+        {/if}
+      </span>
     </div>
   </div>
 
@@ -156,6 +193,24 @@
   }
   .row {
     user-select: none;
+    -webkit-touch-callout: none; /* (a long press opens the track's menu, not the browser's) */
+    -webkit-tap-highlight-color: transparent;
+  }
+  /* Touch: the artist and album are part of the row (a tap plays it), not links to Spotify. */
+  @media (hover: none) {
+    .row .link {
+      pointer-events: none;
+    }
+  }
+  .sub {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+  }
+  .mini-src,
+  .eq.mini-eq {
+    display: none;
   }
   .row.selected {
     background: rgb(139 123 255 / 0.16);
@@ -209,7 +264,7 @@
     opacity: 1;
   }
   .row:hover .num,
-  .row:hover .eq {
+  .row:hover .c-idx .eq {
     opacity: 0;
   }
 
@@ -337,6 +392,69 @@
   @media (hover: none) {
     .c-act {
       opacity: 1;
+    }
+  }
+  .sub .artist {
+    min-width: 0;
+  }
+  /* Touch, picking several: a check over the artwork of each picked track. */
+  @media (hover: none) {
+    .c-title {
+      position: relative;
+    }
+    .row.selected .c-title::before {
+      content: '✓';
+      position: absolute;
+      left: 0;
+      top: 50%;
+      z-index: 1;
+      display: grid;
+      place-items: center;
+      width: 40px;
+      height: 40px;
+      border-radius: 8px;
+      background: rgb(139 123 255 / 0.82);
+      color: #fff;
+      font-size: 20px;
+      font-weight: 700;
+      transform: translateY(-50%);
+    }
+  }
+
+  /* Phones: the sources as small icons by the artist (the column is hidden: app.css), and the
+     playing track marked by its title. */
+  @media (max-width: 520px) {
+    .mini-src {
+      display: inline-flex;
+      flex: none;
+      gap: 4px;
+    }
+    .ms {
+      display: grid;
+      place-items: center;
+      color: var(--c);
+      font-size: 12px;
+    }
+    .ms.off {
+      opacity: 0.35;
+    }
+    .ms.bad {
+      color: var(--danger);
+    }
+    .ms.live {
+      filter: drop-shadow(0 0 4px var(--c));
+    }
+    .eq.mini-eq {
+      display: inline-flex;
+      height: 11px;
+      margin-right: 7px;
+      vertical-align: -1px;
+    }
+    .mini-eq i {
+      width: 2px;
+    }
+    .title {
+      font-size: 15px;
     }
   }
 </style>

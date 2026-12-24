@@ -4,9 +4,12 @@
   import TrackRow from './TrackRow.svelte';
   import { store } from '../lib/store.svelte.js';
   import { selection } from '../lib/selection.svelte.js';
+  import { player, isPlayable } from '../lib/player.svelte.js';
+  import { swallowNextClick, touchInput } from '../lib/input.js';
+  import { openMenu } from '../lib/ui.svelte.js';
   import { drag, startDrag, endDrag } from '../lib/dnd.svelte.js';
   import { checkSpotify } from '../lib/spotifycheck.js';
-  import { addFromLink, addFromLocal, moveTo, newTrack, openTrackMenu, promptNewPlaylist } from '../lib/actions.js';
+  import { addFromLink, addFromLocal, moveTo, newTrack, openTrackMenu, promptNewPlaylist, trackMenuItems } from '../lib/actions.js';
 
   // Only the rows near the viewport are rendered — libraries run to thousands of tracks.
   const ROW_H = 60; // keep in sync with .row height in TrackRow
@@ -72,18 +75,87 @@
   function onclick(e) {
     const row = rowEl(e);
     if (!row) return;
+    if (press?.fired) return void (press = null); // (the end of a long press: its menu is open)
+    press = null;
     if (interactive(e)) return;
-    selection.click(Number(row.dataset.pos), e, rows);
+    const pos = Number(row.dataset.pos);
+    if (touchInput()) {
+      if (selection.size) selection.toggle(pos); // (picking several: a tap adds or removes one)
+      else tapToPlay(pos, row);
+      return;
+    }
+    selection.click(pos, e, rows);
   }
 
   function oncontextmenu(e) {
     const row = rowEl(e);
     if (!row || e.target.closest('input')) return;
+    if (touchInput()) return void e.preventDefault(); // (touch: the long press handles it)
     focusRow(Number(row.dataset.pos));
     openTrackMenu(e, selection.rows(rows));
   }
 
+  // ── Touch: a tap plays a track; a long press opens its menu (where "Select" starts picking
+  //    several); while some are picked, taps add or remove tracks. (A mouse: click selects,
+  //    double-click plays.)
+  function tapToPlay(pos, row) {
+    const i = rows.findIndex((r) => r.pos === pos);
+    const t = rows[i]?.t;
+    if (!t) return;
+    if (!isPlayable(t)) return touchMenu([rows[i]], row); // (nothing to play: its menu, with "Choose local file…")
+    if (player.currentId === t.id && player.context.ids[player.context.index] === t.id) {
+      if (player.paused) player.toggle(); // (the one playing: carry on, never restart)
+      return;
+    }
+    player.play(t, rows.map((r) => r.t), { index: i });
+  }
+
+  /** The menu for `picked` rows, from a long press: with "Select" to start picking several. */
+  function touchMenu(picked, row) {
+    const head = picked.length === 1 ? { track: picked[0].t } : { label: `${picked.length} tracks` };
+    const select =
+      selection.size === 0
+        ? [{ label: 'Select tracks', icon: 'check', hint: 'tap others to add them', run: () => selection.set(picked.map((r) => r.pos)) }, '-']
+        : [{ label: 'Clear selection', icon: 'x', run: () => selection.clear() }, '-'];
+    openMenu(row?.querySelector('.c-act button') ?? row, [...select, ...trackMenuItems(picked)], { head });
+  }
+
+  const LONG_PRESS = 480;
+  let press = null; // { id, x, y, pos, timer, fired }
+  function onpointerdown(e) {
+    if (e.pointerType === 'mouse' || e.button > 0) return;
+    const row = rowEl(e);
+    if (!row || interactive(e)) return;
+    clearTimeout(press?.timer);
+    const p = { id: e.pointerId, x: e.clientX, y: e.clientY, pos: Number(row.dataset.pos), timer: 0, fired: false };
+    p.timer = setTimeout(() => {
+      p.fired = true;
+      navigator.vibrate?.(8);
+      swallowNextClick(); // (lifting the finger mustn't tap the menu that just opened under it)
+      const picked = selection.has(p.pos) ? selection.rows(rows) : rows.filter((r) => r.pos === p.pos);
+      if (picked.length) touchMenu(picked, row);
+    }, LONG_PRESS);
+    press = p;
+  }
+  function onpointermove(e) {
+    if (press && !press.fired && e.pointerId === press.id && Math.hypot(e.clientX - press.x, e.clientY - press.y) > 10) {
+      clearTimeout(press.timer); // (scrolling, not pressing)
+      press = null;
+    }
+  }
+  function onpointerend(e) {
+    if (press && !press.fired && e.pointerId === press.id) {
+      clearTimeout(press.timer);
+      if (e.type === 'pointercancel') press = null;
+    }
+  }
+
   function onmenu(anchor, pos) {
+    if (touchInput()) {
+      // (Touch: the ⋯ of a row that isn't picked is about that row alone, and doesn't pick it.)
+      const picked = selection.has(pos) ? selection.rows(rows) : rows.filter((r) => r.pos === pos);
+      return touchMenu(picked, anchor.closest('.row'));
+    }
     focusRow(pos);
     openTrackMenu(anchor, selection.rows(rows));
   }
@@ -220,6 +292,10 @@
       style:height="{rows.length * ROW_H}px"
       {onclick}
       {oncontextmenu}
+      {onpointerdown}
+      {onpointermove}
+      onpointerup={onpointerend}
+      onpointercancel={onpointerend}
       {ondragstart}
       {ondragover}
       {ondrop}
@@ -243,6 +319,7 @@
       Click to select · Shift/{navigator.platform.startsWith('Mac') ? '⌘' : 'Ctrl'}-click for more · right-click for options ·
       drag onto a playlist in the sidebar{store.canReorder ? ', or up and down to reorder' : ''}
     </p>
+    <p class="tip touch">Tap to play · press and hold for options, and to select several</p>
   {:else if store.loaded}
     <div class="empty">
       {#if store.hasFilters}
@@ -335,9 +412,15 @@
     color: var(--text-3);
     font-size: 12px;
   }
+  .tip.touch {
+    display: none;
+  }
   @media (hover: none) {
     .tip {
       display: none;
+    }
+    .tip.touch {
+      display: block;
     }
   }
 

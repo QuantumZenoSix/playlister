@@ -41,6 +41,7 @@ export const ui = $state({
   history: false, // adding your Spotify listening history to Stats (SpotifyHistoryDialog)
   shortcuts: false, // the keyboard shortcuts (ShortcutsDialog; ? from anywhere)
   copies: false, // what's being copied to this computer, and what's next (CopiesDialog)
+  fullPlayer: false, // the full-screen player (phones: FullPlayer; openFullPlayer / closeFullPlayer)
   inbox: false, // the inbox window: tracks from your Spotify playlist named "Playlister" (InboxDialog)
   coverPicker: null, // { trackId }: choosing a track's (or its album's) cover
 });
@@ -104,8 +105,12 @@ export function searchLinks(source, options) {
 export const searchOnYouTube = (options) => searchLinks('youtube', options);
 export const searchOnBandcamp = (options) => searchLinks('bandcamp', options);
 
-export function openMenu(anchor, items, { search = false } = {}) {
-  ui.menu = anchor instanceof Element && ui.menu?.anchor === anchor ? null : { anchor, items, search };
+/**
+ * Opens a menu below `anchor` (an element, or a point). `head`, for the sheet a menu becomes on a
+ * phone: { track } or { label }, what it's about.
+ */
+export function openMenu(anchor, items, { search = false, head = null } = {}) {
+  ui.menu = anchor instanceof Element && ui.menu?.anchor === anchor ? null : { anchor, items, search, head };
 }
 
 /** Right-click helper: opens `items()` at the pointer. */
@@ -113,6 +118,34 @@ export function contextMenu(e, items) {
   e.preventDefault();
   e.stopPropagation();
   ui.menu = { anchor: { x: e.clientX, y: e.clientY }, items: typeof items === 'function' ? items() : items };
+}
+
+// ── The full-screen player (phones) ──────────────────────────────────────
+// Opening it adds a step to the browser's history, so the phone's Back button closes it (instead
+// of leaving the page).
+export function openFullPlayer() {
+  if (ui.fullPlayer) return;
+  ui.fullPlayer = true;
+  try {
+    history.pushState({ ...(history.state ?? {}), fullPlayer: true }, '');
+  } catch {}
+}
+
+/** Closes it; `leaving`: you're going elsewhere (to a playlist), so its step is just dropped. */
+export function closeFullPlayer({ leaving = false } = {}) {
+  if (!ui.fullPlayer) return;
+  ui.fullPlayer = false;
+  try {
+    if (!history.state?.fullPlayer) return;
+    if (leaving) history.replaceState({ ...history.state, fullPlayer: false }, '');
+    else history.back();
+  } catch {}
+}
+
+if (typeof window !== 'undefined') {
+  window.addEventListener('popstate', () => {
+    if (ui.fullPlayer && !history.state?.fullPlayer) ui.fullPlayer = false; // (Back)
+  });
 }
 
 export function closeMenu() {

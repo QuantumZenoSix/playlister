@@ -85,7 +85,7 @@
   <aside
     bind:this={panel}
     class={['queue', { over }]}
-    style:bottom={player.currentId ? 'var(--player-h)' : '0'}
+    style:bottom={player.currentId && !ui.fullPlayer ? 'var(--player-h)' : '0'}
     aria-label="Queue"
     transition:fly={{ x: 40, duration: 180 }}
     ondragover={panelDragOver}
@@ -140,7 +140,9 @@
         </ol>
       {:else}
         <p class="empty">
-          Right-click tracks → <b>Add to queue</b> or <b>Play next</b>, or drag them here. Queued tracks play before the list carries on.
+          <span class="mouse">Right-click tracks → <b>Add to queue</b> or <b>Play next</b>, or drag them here.</span><span class="touch"
+            >Press and hold a track → <b>Add to queue</b> or <b>Play next</b>.</span
+          > Queued tracks play before the list carries on.
         </p>
       {/if}
 
@@ -170,12 +172,23 @@
 {/if}
 
 <style>
+  .touch {
+    display: none;
+  }
+  @media (hover: none) {
+    .mouse {
+      display: none;
+    }
+    .touch {
+      display: inline;
+    }
+  }
   .queue {
     position: fixed;
     top: 0;
     right: 0;
     bottom: 0;
-    z-index: 46; /* over the selection bar and job chip; under menus (50+) and toasts (60) */
+    z-index: 48; /* over the selection bar, job chip and full-screen player; under menus (50+) and toasts (60) */
     display: flex;
     flex-direction: column;
     width: min(380px, 100vw);
@@ -320,6 +333,12 @@
   @media (hover: none) {
     .x {
       opacity: 1;
+    }
+  }
+  @media (max-width: 520px) {
+    .queue {
+      width: 100vw;
+      border-left: 0;
     }
   }
   .empty,

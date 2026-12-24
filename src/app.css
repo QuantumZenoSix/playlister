@@ -406,10 +406,12 @@ button.src.blocked:hover {
 @media (max-width: 520px) {
   .tracks,
   .tracks.show-lists {
-    --cols: minmax(0, 1fr) var(--src-w) 32px;
+    --cols: minmax(0, 1fr) 36px;
   }
+  /* (The sources show as small icons by the artist instead: TrackRow.) */
   .tracks .c-idx,
-  .tracks .c-len {
+  .tracks .c-len,
+  .tracks .c-src {
     display: none !important;
   }
   .tracks .list-head,

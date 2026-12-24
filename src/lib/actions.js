@@ -739,7 +739,7 @@ function linkItems(target) {
 
 export const openAutoLink = (trackIds, title) => (ui.autoLink = { trackIds, title });
 
-function playTracks(tracks, context = {}) {
+export function playTracks(tracks, context = {}) {
   const first = tracks.find(isPlayable);
   if (first) player.play(first, tracks, { index: tracks.indexOf(first), ...context });
   else toast('None of these have anything to play: add local files or links', 'error');
@@ -830,7 +830,7 @@ function removeLinkItems(tracks) {
 }
 
 /** "Add to playlist" submenu: folders as submenus, plus search. */
-function playlistTargets(onPick, { checked = new Set(), exclude = null } = {}) {
+export function playlistTargets(onPick, { checked = new Set(), exclude = null } = {}) {
   const build = (nodes) =>
     nodes.map((n) =>
       n.kind === 'folder'
@@ -1072,6 +1072,9 @@ export function trackMenuItems(rows) {
 
   if (rows.length === 1) {
     const t = tracks[0];
+    // (Their tracks across the library; on a phone, where the artist's name isn't a link, the way there.)
+    const artist = String(t.artist ?? '').split(/\s*(?:,|;|&|\sfeat\.?\s|\sft\.?\s)\s*/i)[0];
+    if (artist) items.push({ label: `More by ${artist}`, icon: 'search', run: () => store.searchEverywhere(artist) }, '-');
     items.push({ label: t.local ? 'Change local file…' : 'Choose local file…', icon: 'folder', run: () => chooseLocalFile(t) });
     items.push({ label: t.locked ? 'Links & local file…' : 'Edit details…', icon: 'edit', run: () => editTrack(t) });
     items.push({ label: 'Choose cover…', icon: 'image', run: () => (ui.coverPicker = { trackId: t.id }) });

@@ -13,6 +13,7 @@
   import PlaylistCover from './PlaylistCover.svelte';
   import { editTrack } from '../lib/actions.js';
   import { copies } from '../lib/copies.svelte.js';
+  import { swallowNextClick } from '../lib/input.js';
 
   /**
    * More about the playing track (the player's artist, album or "via"): its details, every source
@@ -56,8 +57,12 @@
     if (track?.cover) ui.coverView = { src: bigCover(track.cover), small: track.cover, title: track.title, sub: [track.artist, track.album].filter(Boolean).join(' · ') };
   }
 
-  function onwindowclick(e) {
-    if (ui.nowPlaying && panel && !panel.contains(e.target) && !e.target.closest?.('.menu')) close();
+  // A press outside closes it, and does only that (it doesn't play the track under it, say).
+  function onwindowdown(e) {
+    if (ui.nowPlaying && panel && !panel.contains(e.target) && !e.target.closest?.('.menu')) {
+      close();
+      swallowNextClick();
+    }
   }
   function onkeydown(e) {
     if (e.key === 'Escape' && ui.nowPlaying && !ui.coverView && !ui.menu) {
@@ -67,7 +72,7 @@
   }
 </script>
 
-<svelte:window onclick={onwindowclick} {onkeydown} />
+<svelte:window onpointerdown={onwindowdown} {onkeydown} />
 
 {#if ui.nowPlaying && track}
   <div class="panel" bind:this={panel} role="dialog" aria-label="About the playing track" transition:fly={{ y: 12, duration: 160 }}>
@@ -147,7 +152,7 @@
     position: fixed;
     left: 12px;
     bottom: calc(var(--player-h) + 10px);
-    z-index: 48; /* over the job chip and selection bar; under menus (50+) and toasts */
+    z-index: 49; /* over the job chip, selection bar, full-screen player and queue; under menus (50+) and toasts */
     display: grid;
     gap: 4px;
     width: min(400px, calc(100vw - 24px));

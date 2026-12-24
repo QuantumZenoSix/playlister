@@ -2,8 +2,9 @@
   import Icon from './Icon.svelte';
   import Cover from './Cover.svelte';
   import TrackArt from './TrackArt.svelte';
+  import FullPlayer from './FullPlayer.svelte';
   import { player } from '../lib/player.svelte.js';
-  import { ui } from '../lib/ui.svelte.js';
+  import { ui, openFullPlayer } from '../lib/ui.svelte.js';
   import { sourceMeta } from '../lib/sources.js';
   import { shareTrack, trackLinks } from '../lib/actions.js';
   import { bigCover } from '../lib/covers.js';
@@ -36,6 +37,8 @@
 
 <footer class={['player', { show: player.currentId }]} aria-label="Player">
   {#if track}
+    <!-- Phones: a tap on what's playing opens the full-screen player (FullPlayer). -->
+    <button class="open-full" aria-label="Open the player: {track.title}" onclick={openFullPlayer}></button>
     <div class="np">
       <!-- The cover: shown large. -->
       {#if track.cover}
@@ -165,8 +168,12 @@
     </div>
   {/if}
 </footer>
+<FullPlayer />
 
 <style>
+  .open-full {
+    display: none;
+  }
   .queue-btn {
     position: relative;
   }
@@ -418,15 +425,40 @@
       inset: -2px 0 auto 0;
       max-width: none;
     }
-    /* (Phones have their own volume buttons.) */
+    /* (Phones have their own volume buttons; the rest is in the full-screen player.) */
     .time,
     .vol,
     .mute-btn,
-    .queue-btn {
+    .queue-btn,
+    .share-btn,
+    .dock-btn,
+    .controls button[aria-label='Previous'],
+    .right button[aria-label='Close player'] {
       display: none;
     }
     .controls {
       gap: 4px;
+    }
+    /* What's playing (cover, title, artist): one big button to the full-screen player. */
+    .open-full {
+      position: absolute;
+      inset: 0;
+      z-index: 1;
+      display: block;
+    }
+    .controls,
+    .right {
+      position: relative;
+      z-index: 2;
+    }
+    /* (The thin bar on top only shows how far in: seek in the full-screen player.) */
+    .progress {
+      z-index: 2;
+      pointer-events: none;
+    }
+    .progress .range {
+      height: 3px;
+      border-radius: 0;
     }
   }
 </style>

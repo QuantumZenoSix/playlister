@@ -72,7 +72,8 @@
       saving = false;
       looking = false;
       if (!dialog.open) dialog.showModal();
-      if (!(r.mode === 'edit' && r.track.locked)) titleInput?.focus();
+      // (Not on a touch screen: the keyboard would pop up over the form before you've looked at it.)
+      if (!(r.mode === 'edit' && r.track.locked) && matchMedia('(pointer: fine)').matches) titleInput?.focus();
     });
   });
 

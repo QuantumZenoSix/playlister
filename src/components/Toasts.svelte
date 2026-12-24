@@ -81,13 +81,17 @@
     background: transparent;
     color: inherit;
     bottom: 24px;
-    left: 50%;
+    /* (Centred across the whole width: from the middle, they'd only have half of it to wrap in.) */
+    right: 0;
+    left: 0;
+    margin-inline: auto;
+    width: max-content;
+    max-width: calc(100vw - 24px);
     z-index: 60;
     display: flex;
     flex-direction: column;
     align-items: center;
     gap: 8px;
-    transform: translateX(-50%);
     pointer-events: none;
     transition: bottom 0.3s;
   }
@@ -121,7 +125,7 @@
     display: flex;
     align-items: center;
     gap: 10px;
-    max-width: min(520px, calc(100vw - 32px));
+    max-width: min(520px, calc(100vw - 24px));
     padding: 10px 16px 10px 12px;
     border-radius: 12px;
     background: #f2f2f5;

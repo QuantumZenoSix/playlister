@@ -513,4 +513,68 @@
       margin: 8px 0 10px;
     }
   }
+  /* Phones: the cover beside the title, smaller, and the source filters in one row that scrolls
+     sideways, so the tracks start well up the screen. */
+  @media (max-width: 520px) {
+    .hero {
+      padding: calc(var(--topbar-h) + 2px) 16px 12px;
+    }
+    .top {
+      flex-direction: row;
+      align-items: flex-end;
+      gap: 14px;
+    }
+    .top > :global(.cover.lg),
+    .top > :global(.mosaic.lg),
+    .skel-cover {
+      width: 104px;
+      height: 104px;
+      border-radius: 12px;
+      font-size: 34px;
+    }
+    .top > :global(.cover.lg svg) {
+      font-size: 40px;
+    }
+    .info {
+      padding-bottom: 0;
+    }
+    .eyebrow {
+      font-size: 10.5px;
+    }
+    h1 {
+      display: -webkit-box;
+      margin: 4px 0 6px;
+      overflow: hidden;
+      font-size: 27px;
+      letter-spacing: -0.03em;
+      line-height: 1.1;
+      -webkit-box-orient: vertical;
+      -webkit-line-clamp: 2;
+      line-clamp: 2;
+    }
+    .meta {
+      font-size: 12.5px;
+    }
+    .actionbar {
+      gap: 10px 12px;
+      margin-top: 14px;
+    }
+    .play {
+      width: 48px;
+      height: 48px;
+    }
+    .stats {
+      flex-wrap: nowrap;
+      margin: 0 -16px;
+      padding: 0 16px 2px;
+      overflow-x: auto;
+      scrollbar-width: none;
+    }
+    .stats::-webkit-scrollbar {
+      display: none;
+    }
+    .stat {
+      flex: none;
+    }
+  }
 </style>

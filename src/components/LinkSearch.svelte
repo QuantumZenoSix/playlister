@@ -52,7 +52,7 @@
       searched = '';
       result = null;
       if (!dialog.open) dialog.showModal();
-      input?.focus(); // (not the close button)
+      if (matchMedia('(pointer: fine)').matches) input?.focus(); // (not the close button; not on touch: it searches by itself)
       if (query.trim()) search();
     });
   });

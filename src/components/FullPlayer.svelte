@@ -1,0 +1,482 @@
+<script>
+  import { untrack } from 'svelte';
+  import { fly } from 'svelte/transition';
+  import Icon from './Icon.svelte';
+  import TrackArt from './TrackArt.svelte';
+  import { player, playableSources, spotifyPlayback } from '../lib/player.svelte.js';
+  import { store } from '../lib/store.svelte.js';
+  import { ui, openMenu, closeFullPlayer, anyDialogOpen } from '../lib/ui.svelte.js';
+  import { sourceMeta } from '../lib/sources.js';
+  import { addTracks, editTrack, playlistTargets, promptNewPlaylist, shareTrack, trackLinks } from '../lib/actions.js';
+  import { fmtTime, hue, playlistHref } from '../lib/util.js';
+
+  /**
+   * The full-screen player (phones; the mini player opens it, like Spotify's): big artwork (or the
+   * YouTube video, when it shows), seek, the controls, and what's playing from where. Swipe down,
+   * the ⌄ button, Esc or the phone's Back button close it.
+   */
+  const track = $derived(player.current);
+  const open = $derived(ui.fullPlayer && Boolean(track));
+  const via = $derived(player.source ? sourceMeta(player.source) : null);
+  const docked = $derived(player.source === 'youtube' || player.source === 'spotify');
+  const links = $derived(trackLinks(track, player.source));
+  const from = $derived(player.context.playlistId ? store.listById.get(player.context.playlistId) : null);
+  const tint = $derived(hue(track?.album || track?.title || ''));
+
+  let scrub = $state(null); // seconds, while dragging the seek bar
+  const shown = $derived(scrub ?? player.time);
+  const pct = $derived(player.duration ? (shown / player.duration) * 100 : 0);
+
+  // (Nothing playing any more, or a window opening: it closes.)
+  $effect(() => {
+    if (ui.fullPlayer && (!player.currentId || anyDialogOpen())) untrack(() => closeFullPlayer());
+  });
+
+  function close() {
+    closeFullPlayer();
+  }
+  function goTo(href) {
+    closeFullPlayer({ leaving: true });
+    location.hash = href;
+  }
+  const mainArtist = (t) => String(t?.artist ?? '').split(/\s*(?:,|;|&|\sfeat\.?\s|\sft\.?\s)\s*/i)[0];
+
+  function menu(e) {
+    const t = track;
+    if (!t) return;
+    const sources = playableSources(t);
+    openMenu(
+      e.currentTarget,
+      [
+        ...(sources.length > 1
+          ? [
+              {
+                label: 'Play from',
+                icon: 'wave',
+                items: sources.map((s) => ({
+                  label: sourceMeta(s).label,
+                  icon: sourceMeta(s).icon,
+                  hint: s === 'spotify' && spotifyPlayback.previews ? 'Only a preview here' : undefined,
+                  checked: player.source === s,
+                  run: () => player.toggle(t, s),
+                })),
+              },
+            ]
+          : []),
+        {
+          label: 'Add to playlist',
+          icon: 'list-plus',
+          search: true,
+          items: () =>
+            playlistTargets((target) => (target ? addTracks(target, [t.id]) : promptNewPlaylist({ trackIds: [t.id] })), {
+              checked: new Set(t.playlists ?? []),
+            }),
+        },
+        { label: 'About this track', icon: 'help', run: () => (ui.nowPlaying = true) },
+        ...(from ? [{ label: `Go to ${from.name}`, icon: 'library', run: () => goTo(playlistHref(from.id)) }] : []),
+        ...(mainArtist(t) ? [{ label: `More by ${mainArtist(t)}`, icon: 'search', run: () => (closeFullPlayer({ leaving: true }), store.searchEverywhere(mainArtist(t))) }] : []),
+        '-',
+        { label: 'Edit details…', icon: 'edit', run: () => editTrack(t) },
+        { label: 'Choose cover…', icon: 'image', run: () => (ui.coverPicker = { trackId: t.id }) },
+        '-',
+        { label: 'Close player', icon: 'x', run: () => player.close() },
+      ],
+      { head: { track: t } },
+    );
+  }
+
+  function onkeydown(e) {
+    if (e.key !== 'Escape' || !open || e.defaultPrevented || ui.menu || ui.nowPlaying || ui.queueOpen) return;
+    e.preventDefault();
+    close();
+  }
+
+  // ── Swipe down (on the artwork or the top bar) to close ──────────────────
+  let dy = $state(0);
+  let swipe = null; // { id, y, t }
+  function onswipestart(e) {
+    if (e.button > 0 || e.target.closest('button, a, input')) return;
+    swipe = { id: e.pointerId, y: e.clientY, t: performance.now() };
+    e.currentTarget.setPointerCapture(e.pointerId);
+  }
+  function onswipemove(e) {
+    if (swipe && e.pointerId === swipe.id) dy = Math.max(0, e.clientY - swipe.y);
+  }
+  function onswipeend(e) {
+    if (!swipe || e.pointerId !== swipe.id) return;
+    const fast = dy / Math.max(1, performance.now() - swipe.t) > 0.6; // (a flick)
+    swipe = null;
+    if (dy > 120 || (fast && dy > 40)) close();
+    dy = 0;
+  }
+
+  // ── The YouTube / Spotify player, shown over the artwork ─────────────────
+  // (It stays where it lives, in the dock: moving an iframe reloads it. The dock moves on screen,
+  // by CSS, to where the artwork is: PlayerDock reads --fp-art-*.)
+  let art = $state();
+  function place() {
+    if (!art) return;
+    const root = document.documentElement;
+    const r = art.getBoundingClientRect();
+    root.style.setProperty('--fp-art-top', `${r.top}px`);
+    root.style.setProperty('--fp-art-left', `${r.left}px`);
+    root.style.setProperty('--fp-art-size', `${r.width}px`);
+    root.classList.toggle('fp-open', r.width > 0); // (no artwork shown, a phone on its side: the dock stays put)
+  }
+  $effect(() => {
+    if (!open || !art) return;
+    place();
+    const ro = new ResizeObserver(place);
+    ro.observe(art);
+    const scroller = art.parentElement;
+    scroller.addEventListener('scroll', place, { passive: true });
+    addEventListener('resize', place);
+    return () => {
+      ro.disconnect();
+      scroller.removeEventListener('scroll', place);
+      removeEventListener('resize', place);
+      document.documentElement.classList.remove('fp-open');
+    };
+  });
+  // (It follows the artwork while you swipe the player down, too.)
+  $effect(() => {
+    void dy;
+    if (open) requestAnimationFrame(place);
+  });
+</script>
+
+<svelte:window {onkeydown} />
+
+{#if open}
+  <div
+    class={['fp', { moving: dy > 0 }]}
+    role="dialog"
+    aria-label="Now playing"
+    style:--h={tint}
+    style:transform={dy ? `translateY(${dy}px)` : null}
+    transition:fly={{ y: 600, duration: 280, opacity: 1 }}
+    onintroend={place}
+  >
+    <!-- svelte-ignore a11y_no_static_element_interactions -->
+    <header onpointerdown={onswipestart} onpointermove={onswipemove} onpointerup={onswipeend} onpointercancel={onswipeend}>
+      <button class="icon-btn" aria-label="Close the player view" title="Close" onclick={close}><Icon name="chevron-down" /></button>
+      <div class="from">
+        {#if player.context.label}
+          <small>{from ? 'Playing from playlist' : player.from === 'queue' ? 'Playing from your queue' : 'Playing from'}</small>
+          {#if from}
+            <button class="from-name" onclick={() => goTo(playlistHref(from.id))}>{from.name}</button>
+          {:else}
+            <span class="from-name">{player.context.label}</span>
+          {/if}
+        {/if}
+      </div>
+      <button class="icon-btn" aria-label="More" title="More" onclick={menu}><Icon name="more" /></button>
+    </header>
+
+    <!-- svelte-ignore a11y_no_static_element_interactions -->
+    <div class="art-area" bind:this={art} onpointerdown={onswipestart} onpointermove={onswipemove} onpointerup={onswipeend} onpointercancel={onswipeend}>
+      <TrackArt {track} size={480} />
+    </div>
+
+    <div class="meta">
+      <button class="names" title="About this track" onclick={() => (ui.nowPlaying = true)}>
+        <b>{track.title || 'Untitled'}</b>
+        <span>{[track.artist || 'Unknown artist', track.album].filter(Boolean).join(' · ')}</span>
+      </button>
+      <button
+        class="icon-btn"
+        aria-label="Share"
+        title={links.length ? 'Copy a link to share' : 'Nothing to share: only a local file'}
+        disabled={!links.length}
+        onclick={(e) => shareTrack(e.currentTarget, track, player.source)}
+      >
+        <Icon name="share" />
+      </button>
+    </div>
+
+    <div class="seek">
+      <input
+        type="range"
+        class="range"
+        min="0"
+        max={player.duration || 0}
+        step="0.1"
+        value={shown}
+        style:--p="{pct}%"
+        aria-label="Seek"
+        oninput={(e) => (scrub = Number(e.currentTarget.value))}
+        onchange={(e) => {
+          player.seek(Number(e.currentTarget.value));
+          scrub = null;
+        }}
+      />
+      <div class="times"><span>{fmtTime(shown)}</span><span>{fmtTime(player.duration)}</span></div>
+    </div>
+
+    <div class="controls">
+      <button class="icon-btn big" aria-label="Previous" onclick={() => player.prev()}><Icon name="prev" /></button>
+      <button class="play" aria-label={player.paused ? 'Play' : 'Pause'} onclick={() => player.toggle()}>
+        <Icon name={player.paused ? 'play' : 'pause'} />
+      </button>
+      <button class="icon-btn big" aria-label="Next" disabled={!player.hasNext} onclick={() => player.next()}><Icon name="next" /></button>
+    </div>
+
+    <div class="bottom">
+      {#if via}
+        <button class={['via', { loading: player.loading }]} style:--c={via.color} onclick={() => (ui.nowPlaying = true)}>
+          <Icon name={via.icon} />{player.loading ? `Loading from ${via.label}…` : player.parked ? `Where you left off · ${via.label}` : `via ${via.label}`}
+        </button>
+      {/if}
+      <span class="grow"></span>
+      {#if docked && !player.parked}
+        <button
+          class={['icon-btn', { on: !player.dockHidden }]}
+          aria-pressed={!player.dockHidden}
+          aria-label={player.dockHidden ? `Show ${via.label}’s player` : `Hide ${via.label}’s player`}
+          title={player.dockHidden ? `Show ${via.label}’s player` : `Hide ${via.label}’s player`}
+          onclick={() => player.toggleDock()}
+        >
+          <Icon name="pip" />
+        </button>
+      {/if}
+      <button class={['icon-btn queue', { on: ui.queueOpen }]} aria-label="Queue" title="Queue" onclick={() => (ui.queueOpen = true)}>
+        <Icon name="queue" />
+        {#if player.upNext.length}<span class="badge">{player.upNext.length}</span>{/if}
+      </button>
+    </div>
+  </div>
+{/if}
+
+<style>
+  .fp {
+    position: fixed;
+    inset: 0;
+    z-index: 46; /* over the player bar, the selection bar and the job chip; under the queue (48), the panel about the track (49), menus */
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding: max(10px, env(safe-area-inset-top)) 22px max(18px, env(safe-area-inset-bottom));
+    background:
+      linear-gradient(180deg, hsl(var(--h) 42% 24%) 0%, hsl(var(--h) 30% 12%) 45%, #0b0b0e 85%),
+      #0b0b0e;
+    transition: transform 0.22s ease;
+  }
+  .fp.moving {
+    transition: none;
+  }
+  header {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: 8px;
+    margin: 0 -10px;
+    touch-action: none; /* (a swipe down here closes it) */
+  }
+  header .icon-btn {
+    width: 44px;
+    height: 44px;
+    font-size: 22px;
+  }
+  .from {
+    display: grid;
+    flex: 1;
+    justify-items: center;
+    min-width: 0;
+    text-align: center;
+  }
+  .from small {
+    color: var(--text-2);
+    font-size: 10.5px;
+    font-weight: 600;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+  }
+  .from-name {
+    max-width: 100%;
+    overflow: hidden;
+    color: var(--text);
+    font-size: 13.5px;
+    font-weight: 600;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .art-area {
+    flex: none;
+    width: min(100%, calc(100dvh - 400px), 520px);
+    aspect-ratio: 1;
+    margin: auto; /* (in the middle of the room left) */
+    touch-action: none; /* (a swipe down here closes it) */
+  }
+  .art-area :global(.art) {
+    width: 100%;
+    height: 100%;
+    border-radius: 14px;
+    box-shadow: 0 30px 70px -20px rgb(0 0 0 / 0.8);
+  }
+  .art-area :global(.art svg) {
+    font-size: 30%;
+  }
+  .meta {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+  .names {
+    display: grid;
+    flex: 1;
+    min-width: 0;
+    text-align: left;
+  }
+  .names b,
+  .names span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .names b {
+    font-size: 21px;
+    font-weight: 700;
+    letter-spacing: -0.01em;
+  }
+  .names span {
+    color: var(--text-2);
+    font-size: 14.5px;
+  }
+  .meta .icon-btn {
+    width: 44px;
+    height: 44px;
+    font-size: 20px;
+  }
+  .seek {
+    display: grid;
+    gap: 6px;
+  }
+  .range {
+    --p: 0%;
+    width: 100%;
+    height: 4px;
+    margin: 10px 0;
+    border-radius: 4px;
+    appearance: none;
+    background: linear-gradient(90deg, var(--text) var(--p), rgb(255 255 255 / 0.2) var(--p));
+  }
+  .range::-webkit-slider-thumb {
+    width: 14px;
+    height: 14px;
+    border-radius: 50%;
+    appearance: none;
+    background: #fff;
+  }
+  .range::-moz-range-thumb {
+    width: 14px;
+    height: 14px;
+    border: 0;
+    border-radius: 50%;
+    background: #fff;
+  }
+  .times {
+    display: flex;
+    justify-content: space-between;
+    margin-top: -8px;
+    color: var(--text-2);
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+  }
+  .controls {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 28px;
+  }
+  .icon-btn.big {
+    width: 56px;
+    height: 56px;
+    font-size: 28px;
+  }
+  .play {
+    display: grid;
+    place-items: center;
+    width: 72px;
+    height: 72px;
+    border-radius: 50%;
+    background: #f2f2f5;
+    color: #0b0b0e;
+    font-size: 28px;
+  }
+  .play:active {
+    transform: scale(0.96);
+  }
+  .bottom {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 44px;
+  }
+  .bottom .icon-btn {
+    position: relative;
+    width: 44px;
+    height: 44px;
+    font-size: 20px;
+  }
+  .bottom .icon-btn.on {
+    color: var(--accent-2);
+  }
+  .via {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+    overflow: hidden;
+    color: var(--text-2);
+    font-size: 12.5px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .via :global(svg) {
+    flex: none;
+    color: var(--c);
+  }
+  .via.loading {
+    animation: blink 1.2s ease-in-out infinite;
+  }
+  @keyframes blink {
+    50% {
+      opacity: 0.45;
+    }
+  }
+  .grow {
+    flex: 1;
+  }
+  .badge {
+    position: absolute;
+    top: 4px;
+    right: 2px;
+    min-width: 16px;
+    height: 16px;
+    padding: 0 4px;
+    border-radius: 8px;
+    background: var(--accent);
+    color: #fff;
+    font-size: 10px;
+    font-weight: 700;
+    line-height: 16px;
+    text-align: center;
+  }
+  /* A phone on its side: no room for the artwork. */
+  @media (max-height: 520px) {
+    .art-area {
+      display: none;
+    }
+    .fp {
+      justify-content: center;
+    }
+  }
+  /* (Only on phone-sized screens: the player bar has it all on larger ones.) */
+  @media (min-width: 761px) {
+    .fp {
+      display: none;
+    }
+  }
+</style>

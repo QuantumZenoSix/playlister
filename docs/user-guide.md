@@ -12,6 +12,7 @@ sources and how playback works is in [Sources and playback](sources-and-playback
 - [Lengths](#lengths)
 - [The player](#the-player)
 - [The queue](#the-queue)
+- [On a phone](#on-a-phone)
 - [Stats](#stats)
 - [Importing a newer Spotify export](#importing-a-newer-spotify-export)
 - [Backups and starting over](#backups-and-starting-over)
@@ -233,6 +234,26 @@ play first, then the list you started from carries on, whatever service each tra
 - **Previous** goes back through what actually played (a queued track you go back from is queued
   again); a few seconds into a track, it restarts it instead.
 - Starting a new list keeps your queue; closing the player clears it.
+
+## On a phone
+
+Playlister works on a phone (or a tablet) in its browser; touch works like a music app's:
+
+- **Tap a track to play it.** Tapping the one playing carries on (it doesn't restart).
+- **Press and hold a track** (or tap its ⋯) for its options, in a sheet from the bottom of the screen:
+  add to the queue or a playlist, edit, and the rest. *Select tracks* there starts picking several:
+  each tap then adds or removes one (a check marks them), and the bar at the bottom plays them,
+  adds them to a playlist, removes them, or (⋯) does anything else; ✕ ends it.
+- **A tap outside a menu or panel just closes it**: it doesn't also play or open what's under it.
+  (The same goes for a click with a mouse.) A sheet also closes with a swipe down from its top.
+- **The player**: a tap on what's playing (bottom of the screen) opens it full screen, with big
+  artwork (or the YouTube video), seek, previous / play / next, share, the queue, and ⋯ for the
+  track (add to a playlist, play from another source, go to its playlist, edit). A tap on the
+  title shows more about the track. Swipe it down, tap ⌄, or use the phone's Back button to close it.
+- **Smaller layout**: each track shows small icons for the sources it has by the artist (the one
+  playing is lit; a missing local file is red), and the source filters scroll sideways. A track's
+  artist and album aren't links to Spotify on a phone (they'd be too easy to tap by mistake): use
+  *More by …* in the menu or the player.
 
 ## Stats
 

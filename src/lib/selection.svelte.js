@@ -48,6 +48,13 @@ class Selection {
     this.anchor = pos;
   }
 
+  /** Adds or removes one row (touch, while selecting). */
+  toggle(pos) {
+    if (this.keys.has(pos)) this.keys.delete(pos);
+    else this.keys.add(pos);
+    this.anchor = pos;
+  }
+
   /** Selected rows among `visible`, in display order. */
   rows(visible) {
     return this.keys.size ? visible.filter((r) => this.keys.has(r.pos)) : [];
