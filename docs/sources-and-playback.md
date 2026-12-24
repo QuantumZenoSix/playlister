@@ -52,7 +52,8 @@ platform).
 - **Fallback:** if a source fails (a pulled Spotify track, a removed video, a missing file), the
   next one is tried, with a note saying why. A link that's known not to play here (struck through)
   is skipped altogether, so the next source *is* the track's source until you fix the link.
-- **Choosing yourself:** click a colored source icon, or right-click a track → *Play from ▸*.
+- **Choosing yourself:** click a colored source icon, or right-click a track → *Play from ▸* (on a
+  touch screen, press and hold the track; in the full-screen player, its ⋯).
 - **Spotify only gives previews here?** (No Premium, or not logged in to Spotify in this browser.)
   Spotify's player doesn't say, but the length it reports does: half a minute or less for a track
   that's minutes long. Playlister notices, the track carries on from its YouTube, Bandcamp or local
@@ -230,7 +231,7 @@ Good to know:
 
 ## Removing a link
 
-Right-click a source icon → *Remove … link* (or *Unlink local file*), or right-click tracks →
+Right-click (or press and hold) a source icon → *Remove … link* (or *Unlink local file*), or right-click tracks →
 *Remove link ▸* for several at once (with Undo). This works for the Spotify link of a track imported
 from Spotify too.
 

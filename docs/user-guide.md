@@ -96,7 +96,9 @@ out of it on Spotify changes nothing here. What became of each track is kept in
   remove, Ctrl/⌘+A for everything shown. A bar appears with how many are selected of those shown
   ("5/123 selected"), *Add to playlist*, *Remove* and more.
 - **Right-click** anything for its options: tracks (one or a selection), playlists and folders in
-  the sidebar, the sidebar's empty space, or the playlist header.
+  the sidebar, the sidebar's empty space, or the playlist header. On a touch screen, **press and
+  hold** a track, a playlist or folder, or a source icon instead; the header's options are on its
+  ⋯, the sidebar's on its buttons (see [On a phone](#on-a-phone)).
 - **Filter by source:** the pills under a playlist's title (Spotify, YouTube, Bandcamp, Local)
   cycle through *has it* → *missing it* → *all*.
 - **Sort** by clicking a column header; click again to reverse, a third time to go back to the
@@ -104,7 +106,8 @@ out of it on Spotify changes nothing here. What became of each track is kept in
 
 ## Organizing
 
-- **Drag and drop:**
+- **Drag and drop** (with a mouse; on a touch screen, a press and hold gives much the same in its
+  menu: *Add to playlist*, *Move to top* / *bottom*, *Move to folder*):
   - tracks onto a playlist in the sidebar to add them (or onto the empty space below the list to
     make a new playlist with them);
   - tracks up and down to reorder a playlist (when it isn't sorted or filtered);

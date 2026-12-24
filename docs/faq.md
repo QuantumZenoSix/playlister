@@ -80,8 +80,9 @@ export](user-guide.md#importing-a-newer-spotify-export): it only adds.
 
 ### Can I use it on my phone?
 
-Yes. On a phone it works like a music app: tap a track to play it, open the player full screen,
-and long-press a track for its options ([On a phone](user-guide.md#on-a-phone)). Playlister itself
+Yes. On a phone it works like a music app: tap a track to play it, open the player full screen
+and swipe its cover for the next or previous track, and press and hold a track, a playlist or a
+folder for its options ([On a phone](user-guide.md#on-a-phone)). Playlister itself
 runs on a computer (yours, a home server or a NAS) and, until it has a **password**, only answers
 that computer. Set one (*Settings → Password*), then open it from your phone on your network, or
 from anywhere over a private network like Tailscale: [Running Playlister in Docker](docker.md)
