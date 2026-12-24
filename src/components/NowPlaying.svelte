@@ -103,9 +103,10 @@
               {src.meta.label}
               {#if src.playing}<em>playing now</em>{:else if !src.can}<em title={src.why}>won’t play: {src.why}</em>{/if}
               {#if src.s === 'local'}
-                <small title={track.local}>
-                  {track.local}{track.local_copy ? ' · copy on this computer' : copies.on ? ' · on the network share' : ''}
-                </small>
+                <small class="path">{track.local}</small>
+                {#if track.local_copy || copies.on}
+                  <small class="where">{track.local_copy ? 'Plays from its copy on this computer' : 'Plays from the network share (being copied here)'}</small>
+                {/if}
               {/if}
             </span>
             {#if src.can && !src.playing}
@@ -129,7 +130,7 @@
           <h4>In {lists.length === 1 ? 'a playlist' : `${lists.length} playlists`}</h4>
           <p class="tags">
             {#each lists.slice(0, 8) as l (l.id)}
-              <a class="tag" href={playlistHref(l.id)} onclick={close}><PlaylistCover id={l.id} name={l.name} size="tiny" />{l.name}</a>
+              <a class="tag" href={playlistHref(l.id)} title={l.name} onclick={close}><PlaylistCover id={l.id} name={l.name} size="tiny" /><span>{l.name}</span></a>
             {/each}
             {#if lists.length > 8}<span class="dim small">and {lists.length - 8} more</span>{/if}
           </p>
@@ -138,7 +139,7 @@
     {/if}
 
     <footer>
-      {#if mainArtist}<button class="btn ghost sm" onclick={moreByArtist}><Icon name="search" />More by {mainArtist}</button>{/if}
+      {#if mainArtist}<button class="btn ghost sm" title="More by {mainArtist}" onclick={moreByArtist}><Icon name="search" /><span class="t">More by {mainArtist}</span></button>{/if}
       {#if track.artist}<a class="btn ghost sm" href={spotifyPage('artist')} target="_blank" rel="noopener noreferrer"><Icon name="spotify" />Artist</a>{/if}
       {#if track.album}<a class="btn ghost sm" href={spotifyPage('album')} target="_blank" rel="noopener noreferrer"><Icon name="spotify" />Album</a>{/if}
       <button class="btn ghost sm" onclick={() => (close(), (ui.coverPicker = { trackId: track.id }))}><Icon name="image" />Choose cover…</button>
@@ -154,8 +155,9 @@
     bottom: calc(var(--player-h) + 10px);
     z-index: 49; /* over the job chip, selection bar, full-screen player and queue; under menus (50+) and toasts */
     display: grid;
+    grid-template-columns: minmax(0, 1fr); /* (never wider than itself: a long name wraps or is cut, it doesn't widen it) */
     gap: 4px;
-    width: min(400px, calc(100vw - 24px));
+    width: min(480px, calc(100vw - 24px));
     max-height: calc(100dvh - var(--player-h) - 30px);
     overflow-y: auto;
     padding: 14px 14px 12px;
@@ -186,10 +188,9 @@
     padding-top: 2px;
     font-size: 13px;
   }
+  /* (Long titles and names wrap rather than being cut off.) */
   .what > * {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    overflow-wrap: anywhere;
   }
   .title {
     font-size: 15px;
@@ -230,8 +231,9 @@
   }
   .sources li {
     display: flex;
+    flex-wrap: wrap; /* (its buttons go under the name when there isn't room beside it) */
     align-items: center;
-    gap: 10px;
+    gap: 4px 10px;
     min-height: 34px;
     padding: 2px 4px 2px 6px;
     border-radius: 8px;
@@ -251,9 +253,12 @@
   }
   .name {
     display: flex;
-    flex: 1;
+    flex: 1 1 200px;
     flex-direction: column;
     min-width: 0;
+  }
+  .sources li > :global(.btn) {
+    margin-left: auto;
   }
   .name em {
     color: var(--text-3);
@@ -267,12 +272,15 @@
     color: var(--warn);
   }
   .name small {
-    overflow: hidden;
     color: var(--text-3);
     font-size: 11px;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+  }
+  /* The file's path, all of it: it wraps (at any character: paths have few spaces). */
+  .name .path {
+    margin-top: 2px;
+    overflow-wrap: anywhere;
     font-family: ui-monospace, 'JetBrains Mono', 'SF Mono', Menlo, monospace;
+    line-height: 1.45;
   }
   .list {
     color: var(--text);
@@ -291,6 +299,7 @@
     align-items: center;
     gap: 5px;
     flex: none;
+    max-width: 100%;
     padding: 2px 8px 2px 2px;
     border: 1px solid var(--border);
     border-radius: 6px;
@@ -306,6 +315,10 @@
     background: rgb(255 255 255 / 0.1);
     color: var(--text);
   }
+  .tag span {
+    min-width: 0;
+    overflow-wrap: anywhere; /* (a long name wraps, rather than being cut) */
+  }
   footer {
     display: flex;
     flex-wrap: wrap;
@@ -313,6 +326,19 @@
     padding-top: 10px;
     border-top: 1px solid var(--border);
     margin-top: 8px;
+  }
+  /* (A button with a long name, "More by …": as wide as the panel at most, its name wrapping.) */
+  footer :global(.btn) {
+    max-width: 100%;
+    height: auto;
+    min-height: 32px;
+    padding-block: 6px;
+  }
+  footer .t {
+    min-width: 0;
+    overflow-wrap: anywhere;
+    text-align: left;
+    white-space: normal;
   }
   .by {
     display: flex;
