@@ -94,7 +94,12 @@ src/                the page (Svelte 5)
     sources.js          source names, colors, link parsing
     selection, dnd, undo, toast, ticker, api, icons, util
   components/       Sidebar, Hero (playlist header), TrackList/TrackRow, SearchBox, Player,
-                    SeekBar (glides between position reports; hover time, drag, keys),
+                    SeekBar (glides between position reports; the track's colour, loaded
+                    band, hover time, drag, keys; engines' loaded() feeds player.loaded; opens
+                    into a waveform: lib/waveform.svelte.js decodes a local file at 8 kHz in
+                    an OfflineAudioContext and keeps 288 loudness/peak points per track in
+                    localStorage; other sources get a seeded stylised wave; `shape` draws about a
+                    bar per 2.8 px, contrast-stretched and tapered at both ends),
                     FullPlayer (phones), MenuSheet (menus on phones), PlayerDock, QueuePanel,
                     SelectionBar, JobStatus, Stats, and the dialogs
     charts/         Stats' charts: Columns, Heatmap, Segmented (one whole in parts), Ranked, Card, Scope (what a tile counts)
@@ -136,7 +141,8 @@ compose.yaml        the same with Docker Compose (PLAYLISTER_PASSWORD, volumes)
   for review (`.cache/autolink-review.json`). Every search result is remembered for 30 days
   (`.cache/autolink-memory.json`, merged on save so a restarting server never loses results).
 - **Local copies** (`localcopies.js`), for a music folder on a network share: one copier per data
-  folder (a lock file), small reads one file at a time (a slow share holds one of Node's 4 file
+  folder (a lock file); a whole-file read of an uncopied file is saved as it streams, one read per
+  file at a time (two would share the partial file), small reads one file at a time (a slow share holds one of Node's 4 file
   threads per read), paused while a track streams from the share, and stopped by `dispose()` when
   the dev server reloads. The queue is sorted by priority (3 playing, 2 coming up, 1 the open
   playlist), and each item keeps a `why` for the copying window (`CopiesDialog.svelte`), which asks

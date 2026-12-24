@@ -40,8 +40,9 @@ Everything lives in `data/` (or wherever `DATA_DIR` points).
 
 A few things live in the browser instead (per browser, not in backups unless noted): the sidebar's
 width and whether it's hidden, open folders, volume, which embedded players are shown, whether
-Spotify gives full tracks or previews there, and what was playing (the track, how far in, the list
-it played from and the queue), so a reload brings the player back.
+Spotify gives full tracks or previews there, what was playing (the track, how far in, the list
+it played from and the queue), so a reload brings the player back, and the waveforms of local files
+you've played (measured in the browser, for the seek bar).
 
 ## The CSV files
 

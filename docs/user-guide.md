@@ -197,9 +197,16 @@ link, a Spotify search for them).
   their tracks in your library), the artist and album on Spotify, *Choose cover…* and *Details…*.
   A click outside or Esc closes it.
 - **The cover** shows it large. Esc or a click closes it.
-- **The seek bar** shows the time under the pointer; drag it (with a finger, in the full-screen
-  player on a phone) and it shows where you'll land. Focused (Tab), ← and → skip 5 seconds,
-  Page Up / Page Down 30, Home and End go to the start or the end.
+- **The seek bar** takes each track's colour, glows softly where it's at, and shows how much of the
+  track has loaded ahead (local files, Bandcamp, YouTube). **Point at it** and it opens into the
+  track's waveform (the full-screen player on a phone always shows it). For a local file it's the
+  real thing: how loud each part of the file is, measured once in your browser and kept there.
+  Spotify, YouTube and Bandcamp play in their own players, whose sound Playlister can't read, so
+  their tracks get a stylised wave (always the same for a track), not their actual sound. It shows the
+  time under the pointer; drag it (with a finger, in the full-screen player on a phone) and it
+  shows where you'll land. Focused (Tab), ← and → skip 5 seconds, Page Up / Page Down 30, Home
+  and End go to the start or the end. **Click the length** on its right to see the time left
+  instead (and back); it's remembered.
 - **The small player button** (only for Spotify and YouTube) shows or hides that service's own
   player, bottom right; it keeps playing either way.
 - **Windows** (Settings, choosing a file, and the rest) keep clear of the player, and it stays

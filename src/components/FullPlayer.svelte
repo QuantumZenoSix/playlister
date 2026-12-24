@@ -4,9 +4,10 @@
   import Icon from './Icon.svelte';
   import TrackArt from './TrackArt.svelte';
   import SeekBar from './SeekBar.svelte';
+  import { waves } from '../lib/waveform.svelte.js';
   import { player, playableSources, spotifyPlayback } from '../lib/player.svelte.js';
   import { store } from '../lib/store.svelte.js';
-  import { ui, openMenu, closeFullPlayer, anyDialogOpen } from '../lib/ui.svelte.js';
+  import { ui, openMenu, closeFullPlayer, anyDialogOpen, toggleTimeLeft } from '../lib/ui.svelte.js';
   import { sourceMeta } from '../lib/sources.js';
   import { addTracks, editTrack, playlistTargets, promptNewPlaylist, shareTrack, trackLinks } from '../lib/actions.js';
   import { fmtTime, hue, playlistHref } from '../lib/util.js';
@@ -26,6 +27,11 @@
 
   let scrub = $state(null); // seconds, while dragging the seek bar
   const shown = $derived(scrub ?? player.time);
+
+  // (Its seek bar shows the waveform: a local file's is measured now, if it hasn't been.)
+  $effect(() => {
+    if (open && track) untrack(() => waves.want(track));
+  });
 
   // (Nothing playing any more, or a window opening: it closes.)
   $effect(() => {
@@ -201,9 +207,20 @@
         duration={player.duration}
         playing={!player.paused && !player.loading && !player.parked}
         onseek={(s) => player.seek(s)}
+        loaded={player.loaded}
+        hue={tint}
+        wave={waves.of(track)}
         bind:scrub
       />
-      <div class={['times', { scrubbing: scrub != null }]}><span>{fmtTime(shown)}</span><span>{fmtTime(player.duration)}</span></div>
+      <div class={['times', { scrubbing: scrub != null }]}>
+        <span>{fmtTime(shown)}</span>
+        <button
+          class="length"
+          aria-label={ui.timeLeft ? 'Time left: show the length instead' : 'Length: show the time left instead'}
+          onclick={toggleTimeLeft}
+          >{ui.timeLeft && player.duration ? `-${fmtTime(Math.max(0, player.duration - shown))}` : fmtTime(player.duration)}</button
+        >
+      </div>
     </div>
 
     <div class="controls">
@@ -348,11 +365,18 @@
   }
   .times {
     display: flex;
+    align-items: baseline;
     justify-content: space-between;
     margin-top: -4px;
     color: var(--text-2);
     font-size: 12px;
     font-variant-numeric: tabular-nums;
+  }
+  .length {
+    padding: 0 0 0 16px; /* (a bigger target for a thumb) */
+    color: inherit;
+    font: inherit;
+    line-height: inherit;
   }
   .times.scrubbing span:first-child {
     color: var(--text);

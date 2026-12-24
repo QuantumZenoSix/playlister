@@ -18,7 +18,25 @@ function stored(key) {
 }
 
 /** Transient UI state: open dialogs, the context menu, the mobile sidebar. */
+const TIME_LEFT = 'playlister:time-left';
+const savedTimeLeft = () => {
+  try {
+    return localStorage.getItem(TIME_LEFT) === '1';
+  } catch {
+    return false;
+  }
+};
+
+/** The player's time on the right: the track's length, or (clicked) the time left: -0:42. */
+export function toggleTimeLeft() {
+  ui.timeLeft = !ui.timeLeft;
+  try {
+    localStorage.setItem(TIME_LEFT, ui.timeLeft ? '1' : '0');
+  } catch {}
+}
+
 export const ui = $state({
+  timeLeft: savedTimeLeft(), // (toggleTimeLeft)
   sidebarHidden: stored(SIDEBAR_HIDDEN) === '1', // the sidebar is put away (wide screens; remembered)
   sidebarSort: SIDEBAR_SORTS[stored(SIDEBAR_SORT)] ? stored(SIDEBAR_SORT) : 'custom', // see SIDEBAR_SORTS
   renaming: null, // { kind: 'playlist' | 'folder', id, where: 'sidebar' | 'hero' }: a name being edited in place

@@ -140,6 +140,7 @@ export function createLocalCopies({ dir, onCopied = () => {}, busy = () => false
     streaming: 0, // tracks playing from the share right now
     fromShare: new Map(), // key → how many plays of it from the share are under way (for the page)
     holdUntil: 0, // copying steps aside until then (see holdFor)
+    saving: new Set(), // keys being saved as they stream (one at a time each: they'd share a file)
     dropped: null, // the key of the file under way when the copies were removed: its copy stops
     working: false,
     stopped: false, // this copier was shut down (the server reloaded): it does nothing more
@@ -425,7 +426,9 @@ export function createLocalCopies({ dir, onCopied = () => {}, busy = () => false
       else state.fromShare.delete(key);
       if (!state.streaming) work();
     };
-    if (!whole || !state.on || state.stopped || has(key) || state.current?.key === key) return { write() {}, end: finish };
+    // (Already being saved by another read of it, say a second tab, or the waveform: that one does it.)
+    if (!whole || !state.on || state.stopped || has(key) || state.current?.key === key || state.saving.has(key)) return { write() {}, end: finish };
+    state.saving.add(key);
     const to = copyPath(key);
     const part = `${to}.${me}.stream.part`;
     let out = null;
@@ -443,6 +446,7 @@ export function createLocalCopies({ dir, onCopied = () => {}, busy = () => false
       end(ok) {
         finish();
         out.end(async () => {
+          state.saving.delete(key);
           if (ok && !failed && written === st.size && !has(key) && !state.stopped) {
             await fsp.rename(part, to).catch(() => (failed = true));
             if (!failed) {

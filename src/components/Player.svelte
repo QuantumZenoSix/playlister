@@ -4,16 +4,29 @@
   import TrackArt from './TrackArt.svelte';
   import FullPlayer from './FullPlayer.svelte';
   import SeekBar from './SeekBar.svelte';
+  import { waves } from '../lib/waveform.svelte.js';
+  import { copies } from '../lib/copies.svelte.js';
   import { player } from '../lib/player.svelte.js';
-  import { ui, openFullPlayer } from '../lib/ui.svelte.js';
+  import { ui, openFullPlayer, toggleTimeLeft } from '../lib/ui.svelte.js';
   import { sourceMeta } from '../lib/sources.js';
   import { shareTrack, trackLinks } from '../lib/actions.js';
   import { bigCover } from '../lib/covers.js';
-  import { fmtTime, playlistHref } from '../lib/util.js';
+  import { fmtTime, hue, playlistHref } from '../lib/util.js';
 
   let scrub = $state(null); // seconds, while dragging the seek bar
 
   const track = $derived(player.current);
+
+  // A local file's waveform is measured shortly after it starts, when reading it is cheap (a copy
+  // on this computer, or a music folder that isn't on a network share); otherwise when it's
+  // first shown (SeekBar's onwant).
+  $effect(() => {
+    const t = player.current;
+    if (!t?.local || t.local_status !== 'ok' || player.parked || player.paused) return;
+    if (!t.local_copy && copies.on) return;
+    const timer = setTimeout(() => waves.want(t), 1500);
+    return () => clearTimeout(timer);
+  });
   const shown = $derived(scrub ?? player.time);
   const vol = $derived(player.muted ? 0 : player.volume);
   const via = $derived(player.source ? sourceMeta(player.source) : null);
@@ -105,9 +118,19 @@
           duration={player.duration}
           playing={!player.paused && !player.loading && !player.parked}
           onseek={(s) => player.seek(s)}
+          loaded={player.loaded}
+          hue={track ? hue(track.album || track.title || '') : null}
+          wave={track ? waves.of(track) : null}
+          onwant={() => track && waves.want(track)}
           bind:scrub
         />
-        <span class="time">{fmtTime(player.duration)}</span>
+        <button
+          class="time length"
+          title={ui.timeLeft ? 'Time left (click for the length)' : 'Length (click for the time left)'}
+          aria-label={ui.timeLeft ? 'Time left: show the length instead' : 'Length: show the time left instead'}
+          onclick={toggleTimeLeft}
+          >{ui.timeLeft && player.duration ? `-${fmtTime(Math.max(0, player.duration - shown))}` : fmtTime(player.duration)}</button
+        >
       </div>
     </div>
 
@@ -351,6 +374,13 @@
     font-variant-numeric: tabular-nums;
     text-align: center;
   }
+  .time.length {
+    padding: 0;
+    border-radius: 4px;
+  }
+  .time.length:hover {
+    color: var(--text);
+  }
 
   .right {
     display: flex;
@@ -456,7 +486,8 @@
       border-radius: 0;
     }
     .progress :global(.seek .thumb),
-    .progress :global(.seek .tip) {
+    .progress :global(.seek .tip),
+    .progress :global(.seek .glow) {
       display: none;
     }
   }

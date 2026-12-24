@@ -165,6 +165,7 @@ class Player {
   loading = $state(false);
   time = $state(0);
   duration = $state(0);
+  loaded = $state(0); // how far in the track has loaded (seconds; 0: can't tell), for the seek bar
   volume = $state(savedVolume());
   muted = $state(false);
   dockShown = $state(savedDock()); // { spotify, youtube }: the embedded player window, per source
@@ -342,6 +343,7 @@ class Player {
         // (Starting partway in: the engine may say 0 for a few moments before it gets there.)
         if (t < self.#startAt - 1 && performance.now() - self.#startedAt < 8000) return;
         self.time = t;
+        self.loaded = engine.loaded?.() ?? 0;
         listening.tick(t, !self.paused);
         if (d) self.duration = d;
         if (Date.now() - self.#keptAt > 5000) self.#keepPosition();
@@ -543,6 +545,7 @@ class Player {
     this.#history = [];
     this.time = 0;
     this.duration = 0;
+    this.loaded = 0;
     this.paused = true;
     this.loading = false;
     this.parked = false;
@@ -564,6 +567,7 @@ class Player {
     this.#snapshot = { id: track.id, title: track.title, artist: track.artist, album: track.album, playlists: [...(track.playlists ?? [])] };
     this.time = at;
     this.duration = Number(track.duration) || 0;
+    this.loaded = 0;
     this.loading = true;
     this.paused = false;
     this.#explicit = explicit;

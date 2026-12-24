@@ -1,5 +1,7 @@
 <script>
+  import { untrack } from 'svelte';
   import { fmtTime } from '../lib/util.js';
+  import { shape } from '../lib/waveform.svelte.js';
 
   /**
    * The seek bar (the player bar's, and the full-screen player's). It glides while playing (the
@@ -8,10 +10,31 @@
    * that time in a bubble, and follows a drag (or a finger) with the time it would jump to.
    * Keys: ←/→ 5 s, PageUp/PageDown 30 s, Home/End.
    *
+   * It takes the track's colour (`hue`, as its artwork's placeholder and the full-screen player
+   * have it), glows at the point it's at (a slow pulse while playing), has a sheen running along
+   * it while playing, shows how far in the track has loaded (`loaded`, seconds), and a ripple where
+   * you click or tap.
+   *
+   * Under the pointer (or a drag), it opens up into the track's waveform (`wave`: { peaks, real },
+   * see waveform.svelte.js; `onwant` when it's about to show); the full-screen player's always
+   * shows it.
+   *
    * time, duration: seconds; playing: moving on now; onseek(seconds); scrub (bindable): the time
    * being dragged to, or null; size: 'md' (the bar) or 'lg' (the full-screen player).
    */
-  let { time = 0, duration = 0, playing = false, onseek, scrub = $bindable(null), size = 'md', label = 'Seek' } = $props();
+  let {
+    time = 0,
+    duration = 0,
+    loaded = 0,
+    hue = null,
+    wave = null,
+    onwant,
+    playing = false,
+    onseek,
+    scrub = $bindable(null),
+    size = 'md',
+    label = 'Seek',
+  } = $props();
 
   let el = $state();
   let rail = $state();
@@ -42,6 +65,54 @@
   const frac = $derived(duration > 0 ? Math.min(1, Math.max(0, shown / duration)) : 0);
   const tipAt = $derived(scrub != null ? frac : hover);
   const disabled = $derived(!(duration > 0));
+  const loadedFrac = $derived(duration > 0 ? Math.min(1, Math.max(0, loaded / duration)) : 0);
+
+  // A new track's colour fades in the short way round the colour wheel (350° → 10°: through red,
+  // not through every other colour): the same hue, plus or minus whole turns.
+  let tint = $state(null);
+  $effect(() => {
+    const h = hue ?? 252;
+    const was = untrack(() => tint);
+    tint = was == null ? h : h + 360 * Math.round((was - h) / 360);
+  });
+
+  // ── The waveform: bars of loudness, as a mask over the bar's own layers ──
+  // (As many bars as fit, about one every 2.8 px: ~180–220 on a desktop, ~120 on a phone.)
+  let width = $state(0);
+  const count = $derived(width ? Math.max(48, Math.min(245, Math.round(width / 2.8))) : 140);
+  const mask = $derived.by(() => {
+    if (!wave?.peaks?.length) return null;
+    const bars = shape(wave.peaks, count);
+    const n = bars.length;
+    let d = '';
+    for (let i = 0; i < n; i++) {
+      const h = Math.max(3, bars[i] * 100);
+      d += `M${(i + 0.19).toFixed(2)} ${((100 - h) / 2).toFixed(1)}h0.62v${h.toFixed(1)}h-0.62z`;
+    }
+    const svg = `<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 ${n} 100' preserveAspectRatio='none'><path d='${d}'/></svg>`;
+    return `url("data:image/svg+xml,${encodeURIComponent(svg)}")`;
+  });
+  const waving = $derived(Boolean(mask) && !disabled && (size === 'lg' || hover != null || scrub != null));
+  let wanted = false;
+  $effect(() => {
+    void wave;
+    wanted = false; // (a new track: ask again)
+  });
+  function onpointerenter() {
+    if (!wanted && !disabled) {
+      wanted = true;
+      onwant?.();
+    }
+  }
+
+  // A ring spreading from where you click or tap.
+  let ripples = $state([]);
+  let rippleId = 0;
+  function ripple(f) {
+    const id = ++rippleId;
+    ripples = [...ripples, { id, f }];
+    setTimeout(() => (ripples = ripples.filter((r) => r.id !== id)), 650);
+  }
 
   const at = (e) => {
     const r = rail.getBoundingClientRect();
@@ -50,7 +121,7 @@
   function onpointerdown(e) {
     if (disabled || e.button > 0) return;
     e.preventDefault();
-    el.focus({ preventScroll: true });
+    if (e.pointerType === 'mouse') el.focus({ preventScroll: true }); // (then the keys work; not for a finger)
     el.setPointerCapture(e.pointerId);
     dragId = e.pointerId;
     scrub = at(e) * duration;
@@ -64,7 +135,10 @@
     dragId = null;
     const to = scrub;
     scrub = null;
-    if (to != null) onseek?.(to);
+    if (to != null) {
+      ripple(to / duration);
+      onseek?.(to);
+    }
   }
   function onpointercancel(e) {
     if (e.pointerId !== dragId) return;
@@ -88,7 +162,8 @@
 <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
 <div
   bind:this={el}
-  class={['seek', size, { dragging: scrub != null, hovering: hover != null, disabled }]}
+  bind:clientWidth={width}
+  class={['seek', size, { dragging: scrub != null, hovering: hover != null, playing: playing && scrub == null, waving, disabled }]}
   role="slider"
   tabindex={disabled ? -1 : 0}
   aria-label={label}
@@ -99,17 +174,30 @@
   aria-disabled={disabled}
   style:--f={frac}
   style:--h={hover ?? 0}
+  style:--l={loadedFrac}
+  style:--seek-h={tint ?? hue ?? 252}
   {onpointerdown}
   {onpointermove}
   {onpointerup}
   {onpointercancel}
+  {onpointerenter}
   onpointerleave={() => (hover = null)}
   {onkeydown}
 >
   <div class="rail" bind:this={rail}>
+    {#if loadedFrac > frac}<div class="loaded"></div>{/if}
     {#if hover != null}<div class="ahead"></div>{/if}
     <div class="fill"></div>
   </div>
+  {#if mask}
+    <div class={['wave', { real: wave?.real }]} style:--mask={mask} aria-hidden="true">
+      <div class="w-loaded"></div>
+      {#if hover != null}<div class="w-ahead"></div>{/if}
+      <div class="w-fill"></div>
+    </div>
+  {/if}
+  {#if !disabled}<div class="glow" aria-hidden="true"></div>{/if}
+  {#each ripples as r (r.id)}<span class="ripple" style:--x={r.f} aria-hidden="true"></span>{/each}
   <div class="thumb"></div>
   {#if tipAt != null}
     <div class="tip" style:--x={tipAt}>{fmtTime(tipAt * duration)}</div>
@@ -117,9 +205,20 @@
 </div>
 
 <style>
+  /* (Registered, so a new track's colour fades in rather than jumps.) */
+  @property --seek-h {
+    syntax: '<number>';
+    inherits: true;
+    initial-value: 252; /* (any number: hsl() takes it round the wheel) */
+  }
   .seek {
     --rail: 4px;
     --thumb: 12px;
+    --c1: hsl(calc(var(--seek-h) - 18) 82% 56%);
+    --c2: hsl(var(--seek-h) 88% 66%);
+    --c3: hsl(calc(var(--seek-h) + 22) 100% 84%);
+    --glow: hsl(var(--seek-h) 92% 66%);
+    transition: --seek-h 0.9s ease;
     position: relative;
     display: flex;
     align-items: center;
@@ -132,6 +231,12 @@
   }
   .seek:focus {
     outline: none;
+  }
+  /* (A little more to hover over than the bar: the waveform is taller.) */
+  .seek::before {
+    content: '';
+    position: absolute;
+    inset: -4px 0;
   }
   .seek.disabled {
     cursor: default;
@@ -150,6 +255,15 @@
   .seek:focus-visible .rail {
     --rail: 6px;
   }
+  /* How far in the track has loaded */
+  .loaded {
+    position: absolute;
+    inset: 0 auto 0 0;
+    width: calc(var(--l) * 100%);
+    border-radius: inherit;
+    background: rgb(255 255 255 / 0.1);
+    transition: width 0.4s ease;
+  }
   /* Up to where a click would go */
   .ahead {
     position: absolute;
@@ -162,13 +276,142 @@
     position: absolute;
     inset: 0 auto 0 0;
     width: calc(var(--f) * 100%);
+    overflow: hidden;
     border-radius: inherit;
-    background: linear-gradient(90deg, #6f5cff, var(--accent) 45%, #c9b8ff);
-    box-shadow: 0 0 10px rgb(139 123 255 / 0.45);
+    background: linear-gradient(90deg, var(--c1), var(--c2) 55%, var(--c3));
+    box-shadow: 0 0 6px color-mix(in srgb, var(--glow) 22%, transparent);
+    transition: filter 0.4s;
+  }
+  .seek:not(.playing):not(.dragging) .fill {
+    filter: saturate(0.55) brightness(0.9); /* (paused: calmer) */
   }
   .seek.hovering .fill,
   .seek.dragging .fill {
-    box-shadow: 0 0 14px rgb(139 123 255 / 0.75);
+    box-shadow: 0 0 8px color-mix(in srgb, var(--glow) 35%, transparent);
+  }
+  /* While playing: a sheen running along it */
+  .seek.playing .fill::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(90deg, transparent, rgb(255 255 255 / 0.32), transparent) no-repeat;
+    background-size: 56px 100%;
+    animation: sheen 2.6s ease-in-out infinite;
+  }
+  @keyframes sheen {
+    from {
+      background-position: -56px 0;
+    }
+    to {
+      background-position: calc(100% + 56px) 0;
+    }
+  }
+  /* A glow where it's at: pulsing slowly while playing */
+  .glow {
+    position: absolute;
+    top: 50%;
+    left: calc(var(--f) * 100%);
+    width: 18px;
+    height: 18px;
+    border-radius: 50%;
+    background: radial-gradient(circle, color-mix(in srgb, var(--c3) 70%, transparent), color-mix(in srgb, var(--glow) 18%, transparent) 40%, transparent 70%);
+    opacity: 0.2;
+    pointer-events: none;
+    transform: translate(-50%, -50%);
+    transition: opacity 0.3s;
+  }
+  .seek.playing .glow {
+    opacity: 0.5;
+    animation: pulse 2.2s ease-in-out infinite;
+  }
+  .seek.waving .glow {
+    opacity: 0;
+    animation: none;
+  }
+  @keyframes pulse {
+    50% {
+      transform: translate(-50%, -50%) scale(1.15);
+      opacity: 0.32;
+    }
+  }
+  /* The waveform: the bar's layers again, tall, cut into bars by the mask; it opens up from the
+     line (and the line fades) under the pointer. */
+  .wave {
+    position: absolute;
+    top: 50%;
+    right: 0;
+    left: 0;
+    height: 4px;
+    background: rgb(255 255 255 / 0.3);
+    opacity: 0;
+    pointer-events: none;
+    transform: translateY(-50%);
+    /* (Its height grows, rather than a scale: drawn on every frame, it can't be left half-open.) */
+    transition:
+      height 0.28s cubic-bezier(0.2, 0.9, 0.3, 1.15),
+      opacity 0.18s;
+    -webkit-mask: var(--mask) 0 0 / 100% 100% no-repeat;
+    mask: var(--mask) 0 0 / 100% 100% no-repeat;
+  }
+  .seek.waving .wave {
+    height: var(--wave-h, 26px);
+    opacity: 1;
+  }
+  .rail {
+    transition:
+      height 0.15s ease,
+      opacity 0.18s;
+  }
+  .seek.waving .rail {
+    opacity: 0;
+  }
+  .w-loaded,
+  .w-ahead,
+  .w-fill {
+    position: absolute;
+    inset: 0 auto 0 0;
+  }
+  .w-loaded {
+    width: calc(var(--l) * 100%);
+    background: rgb(255 255 255 / 0.12);
+  }
+  .w-ahead {
+    width: calc(var(--h) * 100%);
+    background: rgb(255 255 255 / 0.3);
+  }
+  .w-fill {
+    width: calc(var(--f) * 100%);
+    background: linear-gradient(90deg, var(--c1), var(--c2) 55%, var(--c3));
+  }
+  .seek:not(.playing):not(.dragging) .w-fill {
+    filter: saturate(0.55) brightness(0.9);
+  }
+  /* (Waving, the knob gives way to a thin line where it's at, on the bar's own width.) */
+  .seek.waving.md .thumb {
+    width: 2px;
+    height: calc(var(--wave-h, 26px) + 4px);
+    border-radius: 1px;
+    box-shadow: 0 0 6px rgb(0 0 0 / 0.6);
+    transform: translate(-50%, -50%) scale(1);
+  }
+  /* A ring where you clicked */
+  .ripple {
+    position: absolute;
+    top: 50%;
+    left: calc(var(--x) * 100%);
+    width: 22px;
+    height: 22px;
+    border: 2px solid var(--c3);
+    border-radius: 50%;
+    pointer-events: none;
+    transform: translate(-50%, -50%) scale(0.3);
+    animation: ripple 0.6s ease-out forwards;
+  }
+  @keyframes ripple {
+    to {
+      transform: translate(-50%, -50%) scale(2.4);
+      opacity: 0;
+    }
   }
   .thumb {
     position: absolute;
@@ -179,7 +422,7 @@
     border-radius: 50%;
     background: #fff;
     box-shadow:
-      0 0 0 4px rgb(139 123 255 / 0.28),
+      0 0 0 4px color-mix(in srgb, var(--glow) 30%, transparent),
       0 2px 8px rgb(0 0 0 / 0.5);
     pointer-events: none;
     transform: translate(-50%, -50%) scale(0);
@@ -192,12 +435,12 @@
   .seek.dragging .thumb {
     transform: translate(-50%, -50%) scale(1.35);
     box-shadow:
-      0 0 0 6px rgb(139 123 255 / 0.35),
-      0 0 18px rgb(139 123 255 / 0.8);
+      0 0 0 5px color-mix(in srgb, var(--glow) 30%, transparent),
+      0 0 10px color-mix(in srgb, var(--glow) 40%, transparent);
   }
   .seek:focus-visible .thumb {
     box-shadow:
-      0 0 0 3px var(--accent),
+      0 0 0 3px var(--c2),
       0 2px 8px rgb(0 0 0 / 0.5);
   }
   /* The time under the pointer (or being dragged to) */
@@ -231,7 +474,8 @@
   .lg {
     --rail: 5px;
     --thumb: 15px;
-    height: 30px;
+    --wave-h: 44px;
+    height: 50px;
   }
   .lg.dragging .rail,
   .lg:focus-visible .rail {
@@ -243,15 +487,33 @@
   .lg.dragging .thumb {
     transform: translate(-50%, -50%) scale(1.45);
   }
+  .seek.waving.md .tip {
+    bottom: calc(100% + 10px);
+  }
+  .lg .glow {
+    width: 34px;
+    height: 34px;
+  }
   .lg .tip {
     bottom: calc(100% + 10px);
     padding: 5px 10px;
     font-size: 13px;
   }
   @media (prefers-reduced-motion: reduce) {
+    .seek,
     .rail,
-    .thumb {
+    .thumb,
+    .loaded,
+    .wave {
       transition: none;
+    }
+    .seek.playing .fill::after,
+    .seek.playing .glow,
+    .ripple {
+      animation: none;
+    }
+    .ripple {
+      display: none;
     }
   }
 </style>

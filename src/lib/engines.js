@@ -1,7 +1,8 @@
 /**
  * Playback engines behind the player. Each one has:
  *   load(target, { at }) → Promise   start playing `target`, `at` seconds in (resolves once it's loading/playing)
- *   play(), pause(), seek(seconds), setVolume(0–1), setMuted(bool), stop()
+ *   play(), pause(), seek(seconds), setVolume(0–1), setMuted(bool), stop(),
+ *   loaded() → how far in it has loaded (seconds; 0: can't tell)
  * and reports through the `on` callbacks it's given:
  *   on.state(paused), on.time(seconds, duration), on.ended(), on.error(message)
  *
@@ -56,6 +57,11 @@ export class AudioEngine {
   }
   seek(s) {
     this.a.currentTime = s;
+  }
+  loaded() {
+    const { buffered: b, currentTime: t } = this.a;
+    for (let i = 0; i < b.length; i++) if (b.start(i) <= t + 0.5 && t <= b.end(i)) return b.end(i);
+    return 0;
   }
   setVolume(v) {
     this.a.volume = v;
@@ -181,6 +187,10 @@ export class YouTubeEngine {
   seek(s) {
     this.p?.seekTo?.(s, true);
   }
+  loaded() {
+    const f = this.p?.getVideoLoadedFraction?.() ?? 0;
+    return f * (this.p?.getDuration?.() || 0);
+  }
   setVolume(v) {
     this.p?.setVolume?.(Math.round(v * 100));
   }
@@ -287,6 +297,9 @@ export class SpotifyEngine {
   }
   setVolume() {}
   setMuted() {}
+  loaded() {
+    return 0; // (Spotify's player doesn't say)
+  }
   stop() {
     clearTimeout(this.endTimer);
     this.c?.pause();
