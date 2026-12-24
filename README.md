@@ -9,6 +9,8 @@ at once, and you choose where it plays from. One playlist can mix all of them.
 It runs on your computer, keeps your library in plain CSV files, and plays everything through each
 service's own player (or straight from your disk).
 
+![A playlist in Playlister: each track shows its Spotify, YouTube, Bandcamp and local-file sources, and the player's seek bar has opened into the playing track's waveform](docs/images/playlist.webp)
+
 ## Who it's for
 
 Playlister is for people who **know exactly what they want to listen to**: you have your
@@ -67,16 +69,44 @@ your subscription's audio quality. Playlister is where the playlists you already
   when you open a playlist.
 - **Organize** with folders, drag and drop, multi-select, fuzzy search, a Spotify-style queue,
   covers and lengths for everything.
-- **Play** from any source, with automatic fallback, media keys and a queue that works across
-  services.
+- **Play** from any source, in the order you choose (say local files first), with automatic
+  fallback, media keys and a queue that works across services. The seek bar opens into the track's
+  waveform, and a reload brings the player back where you left off.
+- **Use it on your phone** like a music app: tap to play, a full-screen player, menus that slide up
+  from the bottom (run it on a server with a password to reach it from anywhere).
 - **Start at Home**: this week's listening, the playlists you played lately, and an inbox: add
   tracks to a Spotify playlist named *Playlister* from anywhere, and Playlister suggests which of
-  your playlists each fits (by artist, then genre) for you to confirm.
+  your playlists each fits (by artist, then genre) for you to confirm, one by one or several at
+  once.
 - **See your stats**: what you listen to most (tracks, artists, albums, playlists) over a week, a
   month, a year or all time, when and from where you listen, and what's in your library and on disk.
   Optionally add your Spotify listening history, back to when you joined.
 - **Keep it** with full backups, imports of newer Spotify exports that only add, and exports to
   other services.
+
+## A look around
+
+*The screenshots show a made-up library: the artists, albums and covers are invented.*
+
+**Home:** tracks waiting in your Spotify inbox, this week's listening, and the playlists you played
+lately.
+
+![Home: six tracks from Spotify waiting to be put into playlists; this week's listening time, plays, most played artist and days in a row; and the playlists played lately](docs/images/home.webp)
+
+**The inbox:** each track you added on Spotify comes with a suggested playlist, and why. Change any,
+or tick several and put them into one playlist together.
+
+![The inbox window: each track with its suggested playlist and the reason for it, all six ticked, with "Put these 6 into…" and "Leave them out" above the list](docs/images/inbox.webp)
+
+**Stats:** how much you listen, and what you listen to most.
+
+![Stats for the past month: the listening figures, listening time per day, and the top tracks and artists](docs/images/stats.webp)
+
+**On a phone:** tap a track to play it, and open the player full screen.
+
+<p align="center">
+  <img src="docs/images/phone.webp" width="520" alt="On a phone: a playlist with the mini player at the bottom, and the full-screen player with the cover, the waveform seek bar and the controls">
+</p>
 
 ## Quick start
 
@@ -128,8 +158,8 @@ without Docker, and troubleshooting.
 
 | Guide | What's in it |
 | --- | --- |
-| [User guide](docs/user-guide.md) | Finding, selecting and organizing tracks; adding them; covers, lengths and the queue; importing a newer Spotify export; backups; moving playlists to another service; keyboard shortcuts |
-| [Sources and playback](docs/sources-and-playback.md) | The core idea: one track, many sources. How each service plays (and its limits), how a source is chosen, and every way of linking tracks: local files, in-page search, quiet linking, auto-link |
+| [User guide](docs/user-guide.md) | Home and the inbox; finding, selecting and organizing tracks; adding them; covers, lengths, the player and the queue; using it on a phone; stats; importing a newer Spotify export; backups; moving playlists to another service; keyboard shortcuts |
+| [Sources and playback](docs/sources-and-playback.md) | The core idea: one track, many sources. How each service plays (and its limits), how a source is chosen (and the play order you set), copies of a network music folder, and every way of linking tracks: local files, in-page search, quiet linking, auto-link |
 | [Spotify](docs/spotify.md) | Full tracks vs previews, the optional Spotify API key and account connection, and Spotify's rate limits |
 | [Running Playlister in Docker](docs/docker.md) | Running it on a server or NAS with Docker (or as a service): the password, folders, other devices, HTTPS, updating, troubleshooting |
 | [Your data and privacy](docs/data-and-privacy.md) | Where everything is stored, the CSV format (hand edits welcome), what leaves your computer, security, configuration |
