@@ -379,6 +379,13 @@
       </span>
     </div>
 
+    {#if !store.loaded}
+      <div class="skel-tree" aria-hidden="true">
+        {#each Array.from({ length: 7 }, (_, i) => i) as i (i)}
+          <div class="skel-item" style:opacity={1 - i * 0.12}><span class="skel skel-ico"></span><span class="skel" style:width="{62 - (i % 3) * 12}%"></span></div>
+        {/each}
+      </div>
+    {/if}
     <div class="tree" role="tree" aria-multiselectable="true">
       {#each rows as row (row.key)}
         {#if row.kind === 'folder'}
@@ -447,9 +454,9 @@
           </a>
         {/if}
       {:else}
-        <p class="none">
-          {#if store.loaded}No playlists yet. <button class="new" onclick={() => promptNewPlaylist()}>Create one</button>{:else}Loading…{/if}
-        </p>
+        {#if store.loaded}
+          <p class="none">No playlists yet. <button class="new" onclick={() => promptNewPlaylist()}>Create one</button></p>
+        {/if}
       {/each}
     </div>
 
@@ -574,6 +581,27 @@
     min-height: 0;
     overflow-y: auto;
     padding: 4px 12px 8px;
+  }
+  .skel-tree {
+    display: grid;
+    gap: 2px;
+    padding: 2px 0;
+  }
+  .skel-item {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    height: 40px;
+    padding: 0 10px;
+  }
+  .skel-item .skel {
+    height: 11px;
+  }
+  .skel-item .skel-ico {
+    flex: none;
+    width: 32px;
+    height: 32px;
+    border-radius: 8px;
   }
   .item {
     position: relative;

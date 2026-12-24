@@ -137,7 +137,7 @@ class Store {
   viewTitle = $derived(
     this.view.kind === 'playlist' ? (this.currentList?.name ?? 'Playlist') : ({ stats: 'Stats', home: 'Home' }[this.view.kind] ?? 'All tracks'),
   );
-  viewHue = $derived(this.view.kind === 'playlist' ? hue(this.currentList?.name ?? '') : 258);
+  viewHue = $derived(this.view.kind === 'playlist' && this.currentList ? hue(this.currentList.name) : 258); // (the accent until it's known)
   hasFilters = $derived(this.query.trim() !== '' || Object.keys(this.filters).length > 0);
   /** Drag-and-drop reordering only makes sense on an unsorted, unfiltered playlist. */
   canReorder = $derived(this.view.kind === 'playlist' && !this.sort && !this.hasFilters);

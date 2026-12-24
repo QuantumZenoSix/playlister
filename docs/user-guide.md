@@ -353,5 +353,6 @@ you added in Playlister, aren't stuck here.
 | F2 | Rename the selected playlist or folder in the sidebar |
 | Double-click a row | Play it (or choose its file, if it has nothing to play) |
 | Shift-click | Select a range (in review windows: tick or untick everything since the last row) |
+| `?` | Show these shortcuts (also in Settings) |
 
 Media keys (play/pause, next, previous) work too.

@@ -99,7 +99,7 @@
     <div class="eyebrow">{today}</div>
     <h1>{greeting}</h1>
     <p class="lead">
-      {fmtCount(store.tracks.length)} tracks in {fmtCount(store.lists.length)} playlists.
+      {#if store.loaded}{fmtCount(store.tracks.length)} tracks in {fmtCount(store.lists.length)} playlists.{/if}
       <a href="#/stats">See all your stats</a>
     </p>
   </header>
@@ -110,7 +110,14 @@
 
   {#if I && waiting}{@render inboxBlock()}{/if}
 
-  {#if W}
+  {#if !W && !failed}
+    <section class="block" aria-busy="true" aria-label="Loading this week">
+      <div class="block-head"><h2>This week</h2></div>
+      <div class="tiles">
+        {#each [true, false, false, false] as hero, i (i)}<div class={['tile', 'skel-tile', { hero }]}><span class="skel"></span><span class="skel"></span></div>{/each}
+      </div>
+    </section>
+  {:else if W}
     <section class="block">
       <div class="block-head">
         <h2>This week</h2>
@@ -119,8 +126,13 @@
       <div class="tiles">
         <div class="tile hero">
           <span class="t-label">Listening time</span>
-          <b class="t-value">{fmtSpan(W.totals.seconds)}</b>
-          <span class="t-note">{change(W.totals.seconds, W.previous?.seconds) || 'today and the 6 days before'}</span>
+          {#if W.totals.plays}
+            <b class="t-value">{fmtSpan(W.totals.seconds)}</b>
+            <span class="t-note">{change(W.totals.seconds, W.previous?.seconds) || 'today and the 6 days before'}</span>
+          {:else}
+            <b class="t-value quiet">Nothing yet</b>
+            <span class="t-note">Play something: a track counts once you’ve heard 30 seconds of it</span>
+          {/if}
           <span class="t-scope"><Scope {scope} /></span>
         </div>
         <div class="tile">
@@ -386,6 +398,22 @@
   .t-note {
     color: var(--text-3);
     font-size: 12px;
+  }
+  .t-value.quiet {
+    color: var(--text-2);
+    font-size: 30px;
+  }
+  .skel-tile {
+    min-height: 128px;
+    gap: 12px;
+  }
+  .skel-tile .skel:first-child {
+    width: 40%;
+    height: 12px;
+  }
+  .skel-tile .skel:last-child {
+    width: 70%;
+    height: 30px;
   }
   .t-scope {
     display: flex;

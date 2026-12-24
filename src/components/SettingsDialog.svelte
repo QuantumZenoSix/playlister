@@ -305,6 +305,8 @@
       </div>
 
       <footer>
+        <button type="button" class="keys" onclick={() => (close(), (ui.shortcuts = true))}>Keyboard shortcuts <kbd>?</kbd></button>
+        <span class="grow"></span>
         <button type="button" class="btn ghost" onclick={close}>Cancel</button>
         <button type="submit" class="btn primary" disabled={saving}>Save</button>
       </footer>
@@ -495,6 +497,7 @@
     gap: 8px;
     color: var(--text-2);
     font-size: 12.5px;
+    white-space: nowrap;
   }
   .mode select {
     width: auto;
@@ -504,6 +507,10 @@
   }
   .note.ok {
     color: #7fe0a6;
+  }
+  h3 {
+    flex-wrap: wrap;
+    row-gap: 2px;
   }
   h3 small {
     color: var(--text-3);
@@ -582,6 +589,21 @@
     .pair {
       grid-template-columns: 1fr;
     }
+    /* (Its label above it: a narrow window has no room beside it.) */
+    .mode {
+      flex-direction: column;
+      align-items: stretch;
+      gap: 6px;
+      width: 100%;
+    }
+    .mode select {
+      width: 100%;
+      height: 36px;
+    }
+    h3 small {
+      flex-basis: 100%;
+      padding-left: 23px;
+    }
   }
   .error {
     display: flex;
@@ -596,10 +618,33 @@
   }
   footer {
     display: flex;
+    align-items: center;
     justify-content: flex-end;
     gap: 8px;
     padding: 16px 24px 20px;
     border-top: 1px solid var(--border);
+  }
+  .grow {
+    flex: 1;
+  }
+  .keys {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    color: var(--text-3);
+    font-size: 12.5px;
+  }
+  .keys:hover {
+    color: var(--text);
+  }
+  .keys kbd {
+    padding: 0 6px;
+    border-radius: 5px;
+    background: var(--panel-2);
+    box-shadow: inset 0 0 0 1px var(--border-2);
+    color: var(--text-2);
+    font-family: inherit;
+    font-size: 11.5px;
   }
 
   @media (max-width: 560px) {

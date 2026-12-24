@@ -178,7 +178,16 @@
 {/snippet}
 
 <section class={['tracks', { 'show-lists': showLists }]} style:--src-cols={Math.max(1, store.sources.length)}>
-  {#if store.error && !store.tracks.length}
+  {#if !store.loaded && !store.error}
+    <div class="loading-rows" aria-busy="true" aria-label="Loading tracks">
+      {#each Array.from({ length: 8 }, (_, i) => i) as i (i)}
+        <div class="skel-row" style:opacity={1 - i * 0.1}>
+          <span class="skel skel-art"></span>
+          <span class="skel-lines"><span class="skel" style:width="{46 - (i % 3) * 8}%"></span><span class="skel" style:width="{28 - (i % 2) * 6}%"></span></span>
+        </div>
+      {/each}
+    </div>
+  {:else if store.error && !store.tracks.length}
     <div class="empty">
       <div class="empty-icon error"><Icon name="alert" /></div>
       <h3>Couldn’t load your library</h3>
@@ -332,6 +341,31 @@
     }
   }
 
+  .loading-rows {
+    display: grid;
+    gap: 4px;
+    padding: 12px 24px;
+  }
+  .skel-row {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    height: 56px;
+    padding: 0 12px;
+  }
+  .skel-art {
+    flex: none;
+    width: 40px;
+    height: 40px;
+  }
+  .skel-lines {
+    display: grid;
+    flex: 1;
+    gap: 8px;
+  }
+  .skel-lines .skel {
+    height: 11px;
+  }
   .empty {
     display: flex;
     flex-direction: column;

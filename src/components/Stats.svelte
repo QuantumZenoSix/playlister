@@ -472,6 +472,7 @@
   <!-- Library -->
   <section class="block">
     <div class="block-head"><h2>Your library</h2></div>
+    {#if store.loaded}
     <div class="tiles">
       {@render tile('Tracks', fmtCount(lib.tracks), null, false, `${dur(lib.length)} of music`, SCOPE.library)}
       {@render tile('Playlists', fmtCount(store.lists.length), null, false, store.folders.length ? `in ${count(store.folders.length, 'folder')}` : '', SCOPE.library)}
@@ -513,6 +514,9 @@
         {/snippet}
       </Card>
     </div>
+    {:else}
+      <p class="quiet">Looking…</p>
+    {/if}
   </section>
 
   <!-- Storage -->

@@ -111,11 +111,19 @@
   }}
 >
   <div class="top">
-    {#if view.kind === 'playlist'}
+    {#if !store.loaded}
+      <span class="skel skel-cover" aria-hidden="true"></span>
+      <div class="info" aria-busy="true" aria-label="Loading your library">
+        <div class="eyebrow">{view.kind === 'playlist' ? 'Playlist' : 'Library'}</div>
+        <span class="skel skel-title"></span>
+        <span class="skel skel-meta"></span>
+      </div>
+    {:else if view.kind === 'playlist'}
       <PlaylistCover id={store.currentList?.id} name={store.viewTitle} size="lg" onpick={store.currentList ? playCover : null} tip={coverTip} />
     {:else}
       <Cover size="lg" h={store.viewHue} icon="library" />
     {/if}
+    {#if store.loaded}
     <div class="info">
       <div class="eyebrow">{view.kind === 'playlist' ? 'Playlist' : 'Library'}</div>
       {#if store.currentList && ui.renaming?.where === 'hero' && ui.renaming.id === store.currentList.id}
@@ -155,6 +163,7 @@
         {/if}
       </div>
     </div>
+    {/if}
   </div>
 
   <div class="actionbar">
@@ -327,6 +336,22 @@
   .caret :global(svg) {
     font-size: 14px;
   }
+  .skel-cover {
+    flex: none;
+    width: 200px;
+    height: 200px;
+    border-radius: 20px;
+  }
+  .skel-title {
+    width: min(420px, 70%);
+    height: 64px;
+    margin: 10px 0 14px;
+    border-radius: 12px;
+  }
+  .skel-meta {
+    width: 220px;
+    height: 14px;
+  }
   .meta {
     display: flex;
     flex-wrap: wrap;
@@ -477,6 +502,15 @@
       width: 50px;
       height: 50px;
       font-size: 19px;
+    }
+    .skel-cover {
+      width: 132px;
+      height: 132px;
+      border-radius: 16px;
+    }
+    .skel-title {
+      height: 38px;
+      margin: 8px 0 10px;
     }
   }
 </style>

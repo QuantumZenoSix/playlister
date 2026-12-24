@@ -1,5 +1,5 @@
 <script>
-  import { onMount } from 'svelte';
+  import { onMount, tick } from 'svelte';
   import Icon from './components/Icon.svelte';
   import Sidebar from './components/Sidebar.svelte';
   import Hero from './components/Hero.svelte';
@@ -15,6 +15,7 @@
   import PromptDialog from './components/PromptDialog.svelte';
   import FileBrowser from './components/FileBrowser.svelte';
   import Home from './components/Home.svelte';
+  import ShortcutsDialog from './components/ShortcutsDialog.svelte';
   import InboxDialog from './components/InboxDialog.svelte';
   import LinkSearch from './components/LinkSearch.svelte';
   import LinkReviewDialog from './components/LinkReviewDialog.svelte';
@@ -57,10 +58,24 @@
     document.title = `${store.viewTitle} · Playlister`;
   });
 
+  let viewEl = $state();
+  const calm = matchMedia('(prefers-reduced-motion: reduce)');
   function onhashchange() {
     selection.clear();
     store.setRoute();
     main?.scrollTo({ top: 0 });
+    // The new page comes in with a short fade (opacity and position only: cheap even for long lists).
+    if (!calm.matches) {
+      tick().then(() =>
+        viewEl?.animate(
+          [
+            { opacity: 0, transform: 'translateY(6px)' },
+            { opacity: 1, transform: 'none' },
+          ],
+          { duration: 180, easing: 'cubic-bezier(0.2, 0.8, 0.3, 1)' },
+        ),
+      );
+    }
     ui.sidebarOpen = false;
     if (ui.renaming?.where === 'hero') ui.renaming = null; // (the header shows another list now; a sidebar row stays)
     ui.nowPlaying = false;
@@ -78,7 +93,10 @@
     const typing = target?.closest('input, textarea, select, [contenteditable="true"]');
     const mod = e.metaKey || e.ctrlKey;
     const picked = selection.rows(store.visible);
-    if (!typing && mod && e.key.toLowerCase() === 'a' && store.visible.length) {
+    if (!typing && !mod && e.key === '?') {
+      e.preventDefault();
+      ui.shortcuts = true;
+    } else if (!typing && mod && e.key.toLowerCase() === 'a' && store.visible.length) {
       e.preventDefault();
       selection.set(store.visible.map((r) => r.pos));
     } else if (!typing && mod && e.key.toLowerCase() === 'z' && !e.shiftKey) {
@@ -191,14 +209,16 @@
       <button class="icon-btn" title="Settings" aria-label="Settings" onclick={openSettings}><Icon name="settings" /></button>
     </header>
 
-    {#if store.view.kind === 'home'}
-      <Home />
-    {:else if store.view.kind === 'stats'}
-      <Stats />
-    {:else}
-      <Hero />
-      <TrackList />
-    {/if}
+    <div class="view" bind:this={viewEl}>
+      {#if store.view.kind === 'home'}
+        <Home />
+      {:else if store.view.kind === 'stats'}
+        <Stats />
+      {:else}
+        <Hero />
+        <TrackList />
+      {/if}
+    </div>
   </main>
 
   <Player />
@@ -221,6 +241,7 @@
 <QueuePanel />
 <ImportDialog />
 <InboxDialog />
+<ShortcutsDialog />
 <SpotifyHistoryDialog />
 <CoverDialog />
 <NowPlaying />
