@@ -4,7 +4,7 @@
   import Icon from './Icon.svelte';
   import SpotifySteps from './SpotifySteps.svelte';
   import { sourceMeta, spotifyBlocked } from '../lib/sources.js';
-  import { DEFAULT_PLAY_ORDER, chosenPlayOrder, spotifyPlayback, setSpotifyPreviews, youtubeTrouble } from '../lib/player.svelte.js';
+  import { DEFAULT_PLAY_ORDER, chosenPlayOrder, player, playerWindows, spotifyPlayback, setSpotifyPreviews, youtubeTrouble } from '../lib/player.svelte.js';
   import { retrySpotifySdk, spotifySdk, sdkUsable, setSdkOff } from '../lib/spotifysdk.svelte.js';
   import { ui, pickPath } from '../lib/ui.svelte.js';
   import { store } from '../lib/store.svelte.js';
@@ -419,6 +419,17 @@
             Spotify only plays previews here: play other sources first
           </label>
           {/if}
+          <h4>Player windows in this browser</h4>
+          <label class="check two">
+            <input type="checkbox" checked={playerWindows.hideByDefault} onchange={(e) => player.setHidePlayers(e.currentTarget.checked)} />
+            <span>
+              Hide YouTube’s and SoundCloud’s players by default
+              <small
+                >They still play, and the player button in the player bar shows one. Off, they show bottom right, as YouTube asks of
+                sites that embed its player.</small
+              >
+            </span>
+          </label>
         </section>
 
         {#if info.initialized}
@@ -802,6 +813,18 @@
   .check small {
     color: var(--text-3);
     font-size: 12px;
+  }
+  /* (A setting with a line under it explaining it.) */
+  .check.two {
+    align-items: flex-start;
+  }
+  .check.two input {
+    margin-top: 3px;
+  }
+  .check.two small {
+    display: block;
+    margin-top: 2px;
+    line-height: 1.45;
   }
   .steps {
     margin: 10px 0 0;

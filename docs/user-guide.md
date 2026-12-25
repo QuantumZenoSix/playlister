@@ -237,7 +237,9 @@ link, a Spotify search for them).
   and End go to the start or the end. **Click the length** on its right to see the time left
   instead (and back); it's remembered.
 - **The small player button** (only for Spotify, YouTube and SoundCloud) shows or hides that service's own
-  player, bottom right; it keeps playing either way.
+  player, bottom right; it keeps playing either way. They all start tucked away; turning off *Hide
+  YouTube's and SoundCloud's players by default* (Settings → Playback) has those two show from the
+  start, in that browser.
 - **Windows** (Settings, choosing a file, and the rest) keep clear of the player, and it stays
   usable while one is open: play, pause, skip, seek, volume, the queue and the panel about the
   track. Esc closes a panel opened from the player before the window. (The YouTube or Spotify

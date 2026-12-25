@@ -87,9 +87,11 @@
   .host {
     display: none;
   }
+  /* (YouTube asks for an embedded player of at least 200×200 px.) */
   .dock.youtube .yt {
     display: block;
     aspect-ratio: 16 / 9;
+    min-height: 200px;
     background: #000;
   }
   .dock.spotify .sp {
@@ -122,7 +124,7 @@
       left: var(--fp-art-left);
       z-index: 47;
       width: var(--fp-art-size);
-      --dock-h: calc(34px + var(--fp-art-size) * 9 / 16);
+      --dock-h: calc(34px + max(200px, var(--fp-art-size) * 9 / 16));
     }
     :global(.fp-open) .dock.spotify {
       --dock-h: 114px;

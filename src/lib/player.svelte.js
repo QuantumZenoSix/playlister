@@ -129,6 +129,7 @@ export const isPlayable = (t) => playableSources(t).length > 0;
 const VOLUME_KEY = 'playlister:volume';
 const DOCK_KEY = 'playlister:dock-shown';
 const OLD_DOCK_KEY = 'playlister:dock'; // (kept every player's state, defaults included)
+const HIDE_PLAYERS_KEY = 'playlister:hide-players';
 
 // ── Where you left off ───────────────────────────────────────────────────
 // What's playing (the track, its source, the list it plays from and the queue) and how far in,
@@ -154,18 +155,29 @@ function writeKey(key, value) {
 }
 
 /**
- * Whether each embedded player (bottom right) shows: all of them are tucked away (they keep
- * playing) until you show one with the player button. Only the choices you made are kept, so a
- * player you never touched follows the default.
+ * Settings → Playback, in this browser: YouTube's and SoundCloud's players start tucked away
+ * (they still play) instead of showing. On unless you turn it off; off, they show, as YouTube's
+ * rules for sites that embed its player ask, and SoundCloud's player credits the creator.
+ */
+export const playerWindows = $state({ hideByDefault: readKey(HIDE_PLAYERS_KEY) !== false });
+
+/** Whether each embedded player shows when nothing was chosen for it: YouTube's and SoundCloud's as Settings says (hidden, at first), Spotify's doesn't. */
+const dockDefaults = () => ({ spotify: false, youtube: !playerWindows.hideByDefault, soundcloud: !playerWindows.hideByDefault });
+
+/**
+ * Whether each embedded player (bottom right) shows: the default (dockDefaults), or what you chose
+ * with the player button. Only the choices you made are kept, so a player you never touched
+ * follows the default.
  */
 function savedDock() {
-  const fallback = { spotify: false, youtube: false, soundcloud: false };
+  const fallback = dockDefaults();
   try {
     let saved = JSON.parse(localStorage.getItem(DOCK_KEY) ?? 'null');
     if (!saved) {
-      // From before: it kept YouTube's "shown" whether or not you chose it; only showing Spotify's was surely yours.
+      // From before: it kept every player's state, defaults included; what differed from the
+      // defaults then (Spotify's shown, YouTube's hidden) was surely chosen.
       const old = JSON.parse(localStorage.getItem(OLD_DOCK_KEY) ?? '{}');
-      saved = old?.spotify === true ? { spotify: true } : {};
+      saved = { ...(old?.spotify === true ? { spotify: true } : {}), ...(old?.youtube === false ? { youtube: false } : {}) };
       localStorage.setItem(DOCK_KEY, JSON.stringify(saved));
       localStorage.removeItem(OLD_DOCK_KEY);
     }
@@ -581,6 +593,21 @@ class Player {
     this.#engine.seek(s);
     this.time = s;
     this.#keepPosition();
+  }
+
+  /**
+   * Settings → Playback: YouTube's and SoundCloud's players start tucked away (true) or shown
+   * (false), in this browser. Choices made for them with the player button are forgotten, so it
+   * applies at once, to the one playing too.
+   */
+  setHidePlayers(hide) {
+    playerWindows.hideByDefault = hide;
+    writeKey(HIDE_PLAYERS_KEY, hide);
+    const saved = readKey(DOCK_KEY) ?? {};
+    delete saved.youtube;
+    delete saved.soundcloud;
+    writeKey(DOCK_KEY, saved);
+    this.dockShown = { ...this.dockShown, youtube: !hide, soundcloud: !hide };
   }
 
   /** Shows or hides the current source's player window (remembered for that source). */
