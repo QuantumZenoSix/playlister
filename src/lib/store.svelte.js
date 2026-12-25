@@ -79,7 +79,7 @@ class Store {
   view = $state(parseRoute());
   query = $state('');
   sort = $state(null); // { key, dir }
-  filters = $state({}); // { [source]: 'has' | 'missing' }
+  filters = $state({}); // { [source]: 'off' }: sources switched off (the pills under a playlist's title); their tracks are hidden
 
   byId = $derived(new Map(this.tracks.map((t) => [t.id, t])));
   listById = $derived(new Map(this.lists.map((l) => [l.id, l])));
@@ -125,8 +125,12 @@ class Store {
       }
       rows = found;
     }
-    for (const [source, mode] of Object.entries(this.filters)) {
-      rows = rows.filter(({ t }) => Boolean(t[source]) === (mode === 'has'));
+    // A source switched off hides every track that has it, whatever else it has; but with only
+    // one left on, every track that has that one shows. (All off: the tracks with no source.)
+    const off = Object.keys(this.filters);
+    if (off.length) {
+      const on = this.sources.filter((s) => !this.filters[s]);
+      rows = on.length === 1 ? rows.filter(({ t }) => Boolean(t[on[0]])) : rows.filter(({ t }) => off.every((s) => !t[s]));
     }
     if (this.sort) return sortRows(rows, this.sort);
     // Best first, in steps (matches about as good keep the playlist's order).
@@ -248,12 +252,11 @@ class Store {
     this.sort = s?.key !== key ? { key, dir: 'asc' } : s.dir === 'asc' ? { key, dir: 'desc' } : null;
   }
 
-  /** all → only tracks that have it → only tracks missing it → all */
-  cycleFilter(source) {
+  /** Switches a source off (its tracks are hidden: every track that has it) or back on. See `visible`. */
+  toggleSource(source) {
     const next = { ...this.filters };
-    if (!next[source]) next[source] = 'has';
-    else if (next[source] === 'has') next[source] = 'missing';
-    else delete next[source];
+    if (next[source]) delete next[source];
+    else next[source] = 'off';
     this.filters = next;
   }
 

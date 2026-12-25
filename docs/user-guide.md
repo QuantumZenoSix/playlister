@@ -99,8 +99,12 @@ out of it on Spotify changes nothing here. What became of each track is kept in
   the sidebar, the sidebar's empty space, or the playlist header. On a touch screen, **press and
   hold** a track, a playlist or folder, or a source icon instead; the header's options are on its
   ⋯, the sidebar's on its buttons (see [On a phone](#on-a-phone)).
-- **Filter by source:** the pills under a playlist's title (Spotify, YouTube, Bandcamp, SoundCloud, Local)
-  cycle through *has it* → *missing it* → *all*.
+- **Filter by source:** the pills under a playlist's title (Spotify, YouTube, Bandcamp, SoundCloud,
+  Local, each with how many tracks have it) are all on at first. Click one to switch it off: every
+  track that has that source is hidden, even if it has others too (switch Spotify off to see what
+  isn't on Spotify). Click it again to bring them back. With only one left on, every track that has
+  that source shows, whatever else it has (keep only YouTube on to see everything on YouTube); with
+  all of them off, the tracks with no source at all.
 - **Sort** by clicking a column header; click again to reverse, a third time to go back to the
   playlist's own order.
 

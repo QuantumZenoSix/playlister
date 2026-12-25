@@ -37,7 +37,7 @@
       s,
       meta: sourceMeta(s),
       count: base.filter((t) => t[s]).length,
-      mode: store.filters[s],
+      off: Boolean(store.filters[s]),
     })),
   );
 
@@ -93,11 +93,13 @@
     else if (firstPlayable) player.play(firstPlayable);
   }
 
-  function filterTitle(label, mode) {
-    if (!mode) return `Show only tracks on ${label}`;
-    if (mode === 'has') return `Show only tracks missing ${label}`;
-    return 'Clear this filter';
-  }
+  const onlyOn = $derived(stats.filter((x) => !x.off).length === 1);
+  const filterTitle = (label, off) =>
+    off
+      ? `Show the tracks on ${label} again`
+      : onlyOn
+        ? `Showing every track on ${label}. Click to switch it off too: then only tracks with no source show`
+        : `Hide the tracks on ${label} (every track with a ${label} link)`;
 </script>
 
 <!-- svelte-ignore a11y_no_static_element_interactions -->
@@ -179,17 +181,19 @@
     {/if}
 
     {#if base.length}
-      <div class="stats" role="group" aria-label="Filter by source">
-        {#each stats as { s, meta, count, mode } (s)}
+      <!-- Each source is on (its tracks show) or off (every track that has it is hidden). -->
+      <div class="stats" role="group" aria-label="Show tracks by source">
+        {#each stats as { s, meta, count, off } (s)}
           <button
-            class={['stat', mode]}
+            class={['stat', { off }]}
             style:--c={meta.color}
-            title={filterTitle(meta.label, mode)}
-            onclick={() => store.cycleFilter(s)}
+            aria-pressed={!off}
+            title={filterTitle(meta.label, off)}
+            onclick={() => store.toggleSource(s)}
           >
             <Icon name={meta.icon} />
-            <span>{mode === 'missing' ? `No ${meta.label}` : meta.label}</span>
-            <b>{fmtCount(mode === 'missing' ? base.length - count : count)}</b>
+            <span>{meta.label}</span>
+            <b>{fmtCount(count)}</b>
           </button>
         {/each}
       </div>
@@ -426,6 +430,7 @@
     flex-wrap: wrap;
     gap: 8px;
   }
+  /* On (the usual): tinted with the source's color. Off: faded, struck through, dashed. */
   .stat {
     display: inline-flex;
     align-items: center;
@@ -433,9 +438,9 @@
     height: 32px;
     padding: 0 13px 0 11px;
     border-radius: 999px;
-    border: 1px solid var(--border-2);
-    background: rgb(255 255 255 / 0.04);
-    color: var(--text-2);
+    border: 1px solid color-mix(in srgb, var(--c) 35%, var(--border-2));
+    background: color-mix(in srgb, var(--c) 9%, transparent);
+    color: var(--text);
     font-size: 12.5px;
     font-weight: 500;
     transition:
@@ -453,21 +458,26 @@
     font-variant-numeric: tabular-nums;
   }
   .stat:hover {
-    background: rgb(255 255 255 / 0.08);
-    color: var(--text);
+    background: color-mix(in srgb, var(--c) 16%, transparent);
   }
-  .stat.has {
-    border-color: color-mix(in srgb, var(--c) 50%, transparent);
-    background: color-mix(in srgb, var(--c) 15%, transparent);
-    color: var(--text);
-  }
-  .stat.missing {
+  .stat.off {
     border-style: dashed;
-    border-color: color-mix(in srgb, var(--c) 55%, transparent);
-    color: var(--text);
+    border-color: var(--border-2);
+    background: transparent;
+    color: var(--text-3);
   }
-  .stat.missing :global(svg) {
-    opacity: 0.5;
+  .stat.off:hover {
+    background: rgb(255 255 255 / 0.05);
+    color: var(--text-2);
+  }
+  .stat.off span {
+    text-decoration: line-through;
+  }
+  .stat.off b {
+    color: var(--text-3);
+  }
+  .stat.off :global(svg) {
+    opacity: 0.45;
   }
 
   /* Phones (and narrow windows): the cover large, on its own and centred, the name and details
