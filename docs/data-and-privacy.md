@@ -151,7 +151,8 @@ services' own privacy policies (YouTube's is loaded in its privacy-enhanced "noc
 ## Configuration
 
 Optional defaults go in `.env` (copy `.env.example`). The local music folder set in the app wins
-over `MUSIC_DIR`.
+over `MUSIC_DIR`, and a Spotify key saved in Settings over `SPOTIFY_CLIENT_ID` / `_SECRET`.
+Playlister serves on port 5173 however it runs (`npm run dev`, `npm start`, Docker).
 
 ```sh
 MUSIC_DIR=/mnt/media/music   # folder with your Artist/Album folders

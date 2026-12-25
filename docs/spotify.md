@@ -126,7 +126,7 @@ you save the key, or *Add track → Add what you're playing on Spotify…*, or *
   is one request to Spotify's API; pausing, seeking and the volume make none.
 - Spotify then sends you back to `http://127.0.0.1:<port>/`, which must be a Redirect URI in your
   Spotify app (step 2 above). Playlister on another computer (a server)? Open it there through an
-  SSH tunnel to connect, once: `ssh -L 4173:127.0.0.1:4173 <server>`, then `http://127.0.0.1:4173`
+  SSH tunnel to connect, once: `ssh -L 5173:127.0.0.1:5173 <server>`, then `http://127.0.0.1:5173`
   (see [Running Playlister in Docker → Spotify](docker.md#spotify)).
 - The sign-in is kept in `data/settings.json` (left out of backups along with the key when you
   untick that). *Disconnect* removes it.

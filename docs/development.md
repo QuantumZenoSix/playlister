@@ -28,8 +28,12 @@ npm install
 npm run dev      # dev server with hot reload: http://localhost:5173
 npm run check    # svelte-check (types and Svelte warnings)
 npm run build    # production build
-npm start        # build, then serve it: http://localhost:4173
+npm start        # build, then serve it: http://localhost:5173
 ```
+
+Both use port 5173 (`vite.config.js`), as does the Docker image: Spotify's sign-in returns to
+`http://127.0.0.1:<port>/`, so one port means one Redirect URI in your Spotify app. A second copy
+beside it takes another port (below).
 
 Changing a file under `server/` restarts the server side (Vite reloads its config); the page
 reconnects by itself.
@@ -113,7 +117,7 @@ src/                the page (Svelte 5)
                     QueuePanel, SelectionBar, JobStatus, Stats, and the dialogs (CopiesDialog:
                     what's being copied; InboxDialog: tracks from Spotify into playlists; …)
     charts/         Stats' charts: Columns, Heatmap, Segmented (one whole in parts), Ranked, Card, Scope (what a tile counts)
-Dockerfile          the server in a container (vite preview on 4173; /data and /music mounted)
+Dockerfile          the server in a container (vite preview on 5173; /data and /music mounted)
 compose.yaml        the same with Docker Compose (PLAYLISTER_PASSWORD, volumes)
 ```
 

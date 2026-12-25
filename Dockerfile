@@ -1,10 +1,11 @@
-# Playlister in a container: the built page and its server (vite preview), on port 4173.
+# Playlister in a container: the built page and its server (vite preview), on port 5173: the same
+# port as `npm run dev` and `npm start`, so one Spotify Redirect URI (http://127.0.0.1:5173/) does for all.
 #
 #   docker build -t playlister .
-#   docker run -d -p 4173:4173 -e PLAYLISTER_PASSWORD='…' \
+#   docker run -d -p 5173:5173 -e PLAYLISTER_PASSWORD='…' \
 #     -v "$PWD/data:/data" -v "$HOME/Music:/music:ro" playlister
 #
-# Or `docker compose up -d` (compose.yaml). More in README.md → "Running it on a server".
+# Or `docker compose up -d` (compose.yaml). More in docs/docker.md.
 FROM node:22-alpine
 
 # yt-dlp: what Playlister falls back on when YouTube's search page doesn't answer. Only its core
@@ -31,9 +32,9 @@ ENV DATA_DIR=/data \
     MUSIC_DIR=/music \
     HOST=0.0.0.0
 USER node
-EXPOSE 4173
+EXPOSE 5173
 VOLUME ["/data"]
 HEALTHCHECK --interval=60s --timeout=5s --start-period=30s \
-  CMD wget -qO /dev/null --header 'X-Playlister: 1' http://127.0.0.1:4173/api/auth || exit 1
+  CMD wget -qO /dev/null --header 'X-Playlister: 1' http://127.0.0.1:5173/api/auth || exit 1
 # (node, not npx: npx wants a home folder, which a --user without one lacks)
-CMD ["node", "node_modules/vite/bin/vite.js", "preview", "--port", "4173", "--strictPort"]
+CMD ["node", "node_modules/vite/bin/vite.js", "preview", "--port", "5173", "--strictPort"]

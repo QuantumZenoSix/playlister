@@ -126,10 +126,10 @@ signs in with the password. From the project folder:
 ```sh
 mkdir -p data                                           # your library (create it yourself)
 printf 'PLAYLISTER_PASSWORD=choose-a-good-one\nMUSIC_DIR=/path/to/your/music\n' >> .env
-docker compose up -d --build                            # then open http://localhost:4173
+docker compose up -d --build                            # then open http://localhost:5173
 ```
 
-From another device: `http://<that computer's address>:4173` (a name, such as a Tailscale MagicDNS
+From another device: `http://<that computer's address>:5173` (a name, such as a Tailscale MagicDNS
 name, goes in `ALLOWED_HOSTS`). With Tailscale, `tailscale serve` gives it an `https://` address,
 which full Spotify tracks on your phone need: see
 **[A home lab with Tailscale](docs/docker.md#a-home-lab-with-tailscale)**. **[Running Playlister in Docker](docs/docker.md)** has the rest:
@@ -146,7 +146,8 @@ npm install
 npm run dev        # then open http://localhost:5173
 ```
 
-Or build once and serve the optimized version: `npm start` (http://localhost:4173). Run this way,
+Or build once and serve the optimized version: `npm start` (http://localhost:5173 too: Playlister
+uses port 5173 however you run it, Docker included). Run this way,
 it only answers this computer, until you give it a password and `HOST=0.0.0.0` in `.env`: see
 [Without Docker](docs/docker.md#without-docker), which also runs it as a service.
 
