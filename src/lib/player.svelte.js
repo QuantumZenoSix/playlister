@@ -127,7 +127,8 @@ export const canPlayFrom = (t, source) => Boolean(target(t, source));
 export const isPlayable = (t) => playableSources(t).length > 0;
 
 const VOLUME_KEY = 'playlister:volume';
-const DOCK_KEY = 'playlister:dock';
+const DOCK_KEY = 'playlister:dock-shown';
+const OLD_DOCK_KEY = 'playlister:dock'; // (kept every player's state, defaults included)
 
 // ── Where you left off ───────────────────────────────────────────────────
 // What's playing (the track, its source, the list it plays from and the queue) and how far in,
@@ -152,11 +153,23 @@ function writeKey(key, value) {
   } catch {}
 }
 
-/** Whether each embedded player (bottom right) shows: Spotify's and SoundCloud's are tucked away unless you open them. */
+/**
+ * Whether each embedded player (bottom right) shows: all of them are tucked away (they keep
+ * playing) until you show one with the player button. Only the choices you made are kept, so a
+ * player you never touched follows the default.
+ */
 function savedDock() {
-  const fallback = { spotify: false, youtube: true, soundcloud: false };
+  const fallback = { spotify: false, youtube: false, soundcloud: false };
   try {
-    return { ...fallback, ...JSON.parse(localStorage.getItem(DOCK_KEY) ?? '{}') };
+    let saved = JSON.parse(localStorage.getItem(DOCK_KEY) ?? 'null');
+    if (!saved) {
+      // From before: it kept YouTube's "shown" whether or not you chose it; only showing Spotify's was surely yours.
+      const old = JSON.parse(localStorage.getItem(OLD_DOCK_KEY) ?? '{}');
+      saved = old?.spotify === true ? { spotify: true } : {};
+      localStorage.setItem(DOCK_KEY, JSON.stringify(saved));
+      localStorage.removeItem(OLD_DOCK_KEY);
+    }
+    return { ...fallback, ...saved };
   } catch {
     return fallback;
   }
@@ -575,7 +588,8 @@ class Player {
     if (!this.dockable) return;
     this.dockShown = { ...this.dockShown, [this.source]: show };
     try {
-      localStorage.setItem(DOCK_KEY, JSON.stringify(this.dockShown));
+      const saved = JSON.parse(localStorage.getItem(DOCK_KEY) ?? '{}') ?? {};
+      localStorage.setItem(DOCK_KEY, JSON.stringify({ ...saved, [this.source]: show })); // (only what you chose)
     } catch {}
   }
 

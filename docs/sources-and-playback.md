@@ -87,8 +87,8 @@ in `tracks.csv` gets its own icon and field (links only; they open on that platf
 
 ### YouTube
 
-- Plays in YouTube's embedded player (bottom right, shown by default; the small player button in the
-  player bar hides it, and it keeps playing). Your choice is remembered.
+- Plays in YouTube's embedded player (bottom right, tucked away by default: the small player button
+  in the player bar shows or hides it, and it keeps playing either way). Your choice is remembered.
 - YouTube decides whether to show ads, as it does on its own site.
 - Any video works: official uploads, "Topic" channels, live recordings, fan uploads, full-album
   videos. That's what makes it useful for music YouTube Music doesn't carry.
@@ -112,9 +112,10 @@ in `tracks.csv` gets its own icon and field (links only; they open on that platf
 ### SoundCloud
 
 - Plays in SoundCloud's own embedded player, the one sites use to embed a track: no account or key
-  needed. Its window (title and waveform) is tucked away bottom right, like Spotify's: the small
-  player button in the player bar shows it. Volume, seeking, pausing and the media keys work as for
-  the other sources.
+  needed. Its window (title and waveform, crediting the track's creator and SoundCloud, with links
+  back to them) is tucked away bottom right by default, like YouTube's and Spotify's: the small
+  player button in the player bar shows or hides it (it keeps playing either way), and your choice is
+  remembered. Volume, seeking, pausing and the media keys work as for the other sources.
 - **Track** links play (`soundcloud.com/artist/track`, a private one with its secret part, or a
   share link from the app, `on.soundcloud.com/…`, which Playlister follows to the track); a **set**
   (playlist or album) link adds its tracks (see below) but can't be one track's link.

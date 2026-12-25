@@ -81,7 +81,7 @@
         {/if}
       </div>
       {#if docked && via}
-        <!-- Spotify's (or YouTube's) own player, bottom right: shown or tucked away (it keeps playing). -->
+        <!-- Spotify's (or YouTube's, SoundCloud's) own player, bottom right: shown or tucked away (it keeps playing). -->
         <button
           class={['icon-btn xs dock-btn', { on: !player.dockHidden }]}
           title={player.dockHidden ? `Show ${via.label}’s player` : `Hide ${via.label}’s player`}

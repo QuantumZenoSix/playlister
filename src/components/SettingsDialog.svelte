@@ -69,7 +69,7 @@
     spotify: 'full tracks through your Spotify account (connected with permission to play), or when you’re logged in to Spotify (Premium) in this browser; previews otherwise',
     youtube: 'the video, in the player window bottom right',
     bandcamp: 'streamed from Bandcamp',
-    soundcloud: 'in SoundCloud’s player (tucked away bottom right; the player bar shows it)',
+    soundcloud: 'in SoundCloud’s player, bottom right',
     local: 'the file in your music folder (or its copy on this computer)',
   };
   /** Why a source goes last in this browser whatever the order (see playOrder in player.svelte.js). */
