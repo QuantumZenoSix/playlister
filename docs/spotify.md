@@ -66,7 +66,7 @@ plays short previews (30 seconds or less). That's Spotify's rule; Playlister can
 - **Browsers that block third-party cookies** keep the player from seeing your login, so they get
   previews. In **Brave**, allow cross-site cookies for `localhost` in its Shields (the lion icon).
   Firefox's strict tracking protection can do the same; allow it for the page.
-- **Use Playlister at `localhost`** (http://localhost:5173), where those settings live. Opening
+- **Use Playlister at `localhost`** (http://localhost:4173), where those settings live. Opening
   `127.0.0.1` sends you there; 127.0.0.1 is only where Spotify's sign-in returns to.
 - **Phones** tend to get previews even with Premium: there, play through your account (above),
   with Playlister opened with `https://`.
@@ -95,9 +95,10 @@ asks the first time you use one of these, with these steps:
 
 1. Open the [Spotify Developer Dashboard](https://developer.spotify.com/dashboard) and log in with
    your Spotify account: a **Premium** one. Accept the developer terms the first time.
-2. **Create app**: any name and description; **Redirect URI** `http://127.0.0.1:5173/` (press *Add*;
+2. **Create app**: any name and description; **Redirect URI** `http://127.0.0.1:4173/` (press *Add*;
    it's where Spotify sends you back if you connect your account); tick **Web API**; agree and
-   **Save**.
+   **Save**. (An app made for an older Playlister, whose `npm run dev` used port 5173, has
+   `http://127.0.0.1:5173/`: add the 4173 one in its *Settings*.)
 3. In the app's **Settings**, copy the **Client ID**, then **View client secret** and copy the
    **Client secret**.
 4. Paste both into Playlister and press **Connect**. They're checked with Spotify right away.
@@ -126,7 +127,7 @@ you save the key, or *Add track → Add what you're playing on Spotify…*, or *
   is one request to Spotify's API; pausing, seeking and the volume make none.
 - Spotify then sends you back to `http://127.0.0.1:<port>/`, which must be a Redirect URI in your
   Spotify app (step 2 above). Playlister on another computer (a server)? Open it there through an
-  SSH tunnel to connect, once: `ssh -L 5173:127.0.0.1:5173 <server>`, then `http://127.0.0.1:5173`
+  SSH tunnel to connect, once: `ssh -L 4173:127.0.0.1:4173 <server>`, then `http://127.0.0.1:4173`
   (see [Running Playlister in Docker → Spotify](docker.md#spotify)).
 - The sign-in is kept in `data/settings.json` (left out of backups along with the key when you
   untick that). *Disconnect* removes it.

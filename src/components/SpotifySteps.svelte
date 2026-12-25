@@ -1,7 +1,7 @@
 <script>
   /** How to get a Spotify API key (Client ID + secret), shown where it's asked for. */
   let { action = 'Save' } = $props();
-  const redirect = `http://127.0.0.1:${location.port || '5173'}/`;
+  const redirect = `http://127.0.0.1:${location.port || '4173'}/`;
 </script>
 
 <ol class="steps">

@@ -3269,7 +3269,7 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, spotif
     async startSpotifyLogin(input) {
       const creds = await spotifyCreds();
       if (!creds) throw new HttpError(409, 'Add your Spotify API key in Settings first');
-      const port = Number(input?.port) || 5173;
+      const port = Number(input?.port) || 4173;
       const redirectUri = `http://127.0.0.1:${port}/`;
       const state = crypto.randomBytes(16).toString('hex');
       for (const [k, v] of logins) if (Date.now() - v.at > 15 * 60_000) logins.delete(k);

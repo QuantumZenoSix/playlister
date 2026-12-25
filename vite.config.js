@@ -27,16 +27,17 @@ export default defineConfig(({ mode }) => {
       // you back to http://127.0.0.1:<port>/. localhost still works; nothing outside this computer can
       // reach it. HOST=0.0.0.0 listens on the network too (a server, a container): see auth.js.
       host,
-      // One port however it runs (npm run dev, npm start, Docker): Spotify's sign-in comes back to
-      // http://127.0.0.1:<port>/, which must be a Redirect URI in your Spotify app. (Vite's own
-      // defaults are 5173 for this and 4173 for preview.) --port picks another.
-      port: 5173,
+      // One port however it runs (npm run dev, npm start, Docker): 4173, Vite's default for serving
+      // the built app (vite preview), which the dev server uses too instead of its own 5173.
+      // Spotify's sign-in comes back to http://127.0.0.1:<port>/, which must be a Redirect URI in
+      // your Spotify app: one port, one Redirect URI. --port picks another.
+      port: 4173,
       allowedHosts,
       // The library CSVs, settings and backups are data, not source code — don't watch them…
       watch: { ignored: ['**/data/**', '**/*.csv', '**/*.CSV'] },
       // …or serve them (the dev server serves the project folder; settings.json holds your keys).
       fs: { deny: ['.env', '.env.*', '*.{crt,pem}', '**/.git/**', '**/data/**', '*.CSV'] },
     },
-    preview: { host, port: 5173, allowedHosts },
+    preview: { host, port: 4173, allowedHosts },
   };
 });

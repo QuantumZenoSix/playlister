@@ -1,4 +1,4 @@
-# Playlister: `docker compose up -d`, then open http://<this machine>:5173 and sign in.
+# Playlister: `docker compose up -d`, then open http://<this machine>:4173 and sign in.
 # Put PLAYLISTER_PASSWORD (and MUSIC_DIR, ALLOWED_HOSTS…) in a .env file next to this one, or in the
 # environment. (Compose doesn't hand .env to the container: each setting is passed on below.)
 services:
@@ -6,7 +6,7 @@ services:
     build: .
     image: playlister
     ports:
-      - "5173:5173"
+      - "4173:4173"
     environment:
       # Everyone signs in with it. Needed to use Playlister from anywhere but the container itself.
       PLAYLISTER_PASSWORD: ${PLAYLISTER_PASSWORD:?Set PLAYLISTER_PASSWORD in .env or the environment}
