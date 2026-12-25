@@ -58,7 +58,8 @@ server/             Node side (runs inside Vite)
   spotify.js        reads the Spotify export's playlists (my_spotify_data.zip, or Playlist1.json…); name normalizing
   links.js          details from Spotify/Bandcamp/YouTube links, Spotify playability, Bandcamp streams
   spotifyapi.js     Spotify Web API search (tracks and albums) and match scoring
-  spotifyuser.js    your Spotify account: sign-in, what you're playing / played last
+  spotifyuser.js    your Spotify account: sign-in, what you're playing / played last, starting a track on
+                    the page's own Spotify player (playOn)
   youtube.js        YouTube search, best-match picking, video lengths, link details
   bandcamp.js       Bandcamp search and best-match picking
   coversearch.js    album covers from Apple Music, Spotify and Bandcamp ("Choose cover…")
@@ -82,10 +83,13 @@ src/                the page (Svelte 5)
     player.svelte.js    playback: source choice (the play order you set) and fallback, queue, Spotify
                         preview detection, picking up where you left off after a reload
     engines.js          the players: <audio>, YouTube's and Spotify's embedded players
+    spotifysdk.svelte.js  Spotify through your account: the Web Playback SDK (the page as a Spotify
+                        player), its state, and SpotifySdkEngine
     waveform.svelte.js  the seek bar's waveforms: a local file decoded at 8 kHz in an
                         OfflineAudioContext, 288 loudness/peak points kept in localStorage; a
                         stylised wave for other sources; `shape` turns them into bars
-    input.js            touch vs mouse (a tap plays), phone-sized screens, longPress, swallowNextClick
+    input.js            touch vs mouse (a tap plays), phone-sized screens, longPress, swallowNextClick,
+                        closeOnBack (a phone's Back closes what's open)
     toplayer.js         keeps the player and its panels usable over an open window (followWindows)
     auth.svelte.js      the optional password: signed in or not, signing in and out
     artists.svelte.js   artists' pictures (from the server's cache)
@@ -240,8 +244,30 @@ places, sharing `match.js`:
 `player.svelte.js` picks a source for each track (`playableSources`, in `playOrder()`), falls back
 to the next one when a source fails, and drives one engine per kind from `engines.js`: an `<audio>`
 element (local files and Bandcamp), YouTube's IFrame API and Spotify's iFrame API (both in the dock,
-bottom right). Spotify's player doesn't report whether it plays a preview or when a track ends, so
-both are inferred from its position and duration updates.
+bottom right), and `spotifysdk.svelte.js`'s `SpotifySdkEngine`. Spotify's embedded player doesn't
+report whether it plays a preview or when a track ends, so both are inferred from its position and
+duration updates.
+
+**Spotify through your account** (`spotifysdk.svelte.js`): when the account is connected with the
+playing scopes (`spotifyUser.canStream`, from the scope saved at sign-in) and it isn't turned off in
+this browser, Spotify tracks use Spotify's Web Playback SDK instead of the embed: full tracks for
+Premium, phones too. `prepareSpotifySdk()` (App.svelte) connects it with the page: the SDK asks for
+tokens (`GET /api/spotify/playback/token`, short-lived; the refresh token never leaves the server)
+and becomes a Connect device; the first `pointerup` / `keydown` calls `activateElement()`, which
+mobile browsers need before it may make sound. Each track: `POST /api/spotify/playback/play`
+(`{ deviceId, uri, positionMs }`), one Web API request; a 404 (`code: 'no-device'`) reconnects it
+once and tries again. Its `player_state_changed` events, and `getCurrentState()` every 500 ms
+while playing (local, no requests), give the time; the end is the track stopping back at 0:00
+right after being near its end, or Spotify moving on to something of its own (then it's paused:
+Playlister plays what's next). The SDK's `initialization_error` / `authentication_error` /
+`account_error` are fatal for the session (`spotifySdk.status = 'failed'`): the track carries on in
+the embed (`#sdkFallback`), which plays Spotify tracks from then on. On a page that isn't a secure
+context (`http://` from another device: no EME there) it doesn't load the SDK at all, and fails at
+once with `spotifySdk.insecure`, which Settings and a one-time toast turn into "open it with
+https://". While it's in use there are
+no previews (`playOrder` and `onlyPreview` ignore them), there's a volume, and nothing in the dock
+(`player.dockable`). Real Spotify can't run headless: tests stand in for the SDK (a fake
+`Spotify.Player` served for `sdk.scdn.co/spotify-player.js`) and for the Web API (a fake `fetch`).
 
 What's playing is kept in `localStorage` (`playlister:now-playing`: the track, source, context
 and queue, written when they change; `playlister:now-playing-at`: the position, every 5 s, on pause
@@ -251,7 +277,7 @@ and each engine's `load(target, { at })` starts there (`currentTime` once the au
 in; YouTube's `start` / `startSeconds`; Spotify's `loadUri(uri, false, startAt)`, applied on
 `play()`. A seek right after `play()` doesn't work there: the embed reports "playing at 0" before
 the track loads, and with full tracks it then starts from 0:00. If it still begins well before
-`at`, one seek once its position moves).
+`at`, one seek once its position moves; through your account, `position_ms` when it's started).
 
 On a phone (≤ 760 px), the player bar is a mini player; a tap on it opens `FullPlayer.svelte`
 (`ui.fullPlayer`, via `openFullPlayer` / `closeFullPlayer`, which add and drop a history step so
@@ -304,7 +330,11 @@ To measure, profile in a browser against a scratch copy of a real library (see
   no event for a long press at all, and Android's comes with its own menu, which this keeps away).
   Make things `draggable` only with a mouse (`mouseDevice`): on a touch screen a long press on a
   draggable element starts a drag instead. Menus close when the window's width changes, not its
-  height (a phone's keyboard or address bar).
+  height (a phone's keyboard or address bar). Whatever opens over the page (a menu, the sidebar, a
+  panel) closes with a phone's Back: `closeOnBack(close)` when it opens (in an `$effect`), and the
+  function it returns when it closes. It's a `CloseWatcher` (Chrome on Android; not with a mouse,
+  where Esc is handled where each thing is). `<dialog>`s close with Back by themselves, and the
+  full-screen player has a step in the history instead (`openFullPlayer`).
 - **Windows keep clear of the player.** Size a dialog from `var(--room)` (the screen height, less
   the player while it shows), not `100dvh`. The player and what it opens (queue, track panel,
   cover view, menus) sit in `display: contents` wrappers with `{@attach followWindows}`

@@ -37,6 +37,9 @@
  *   POST   /api/spotify/account/finish       { code, state } → { name, origin }
  *   DELETE /api/spotify/account              disconnect your Spotify account
  *   GET    /api/spotify/now                  what you're playing on Spotify (or played last)
+ *   GET    /api/spotify/playback/token       a short-lived access token for the page's Spotify player (full tracks;
+ *                                             needs the account connected with permission to play) → { accessToken, expiresAt }
+ *   POST   /api/spotify/playback/play        { deviceId, uri, positionMs }: start a track on the page's Spotify player
  *   POST   /api/import/preview               { file }: what importing a newer Spotify export would add
  *   POST   /api/import/apply                 { file, readd?: [{ playlistId, trackId }], restore?: [names] } (adds only)
  *   GET    /api/backup                       download a zip of everything (library, settings incl. the Spotify API key, review, scan)
@@ -130,6 +133,8 @@ export function createApi({ password = '', open = false, ...options }) {
     ['POST', 'spotify/account/finish', ({ json }) => json().then(library.finishSpotifyLogin)],
     ['DELETE', 'spotify/account', () => library.disconnectSpotifyAccount()],
     ['GET', 'spotify/now', () => library.spotifyNow()],
+    ['GET', 'spotify/playback/token', () => library.spotifyPlaybackToken()],
+    ['POST', 'spotify/playback/play', ({ json }) => json().then(library.spotifyPlay)],
     ['POST', 'import/apply', ({ json }) => json().then(library.importApply)],
     ['POST', 'setup', ({ json }) => json().then(library.setup)],
     ['GET', 'backup', ({ res }) => sendBackup(res)],
@@ -352,7 +357,11 @@ export function createApi({ password = '', open = false, ...options }) {
       const status = err instanceof HttpError ? err.status : 500;
       if (status === 500) console.error('[playlister]', err);
       if (res.headersSent) return res.destroy();
-      sendJson(res, status, { error: status === 500 ? 'Internal server error' : err.message, ...(err.login ? { login: true } : {}) });
+      sendJson(res, status, {
+        error: status === 500 ? 'Internal server error' : err.message,
+        ...(err.login ? { login: true } : {}),
+        ...(status !== 500 && err.code ? { code: err.code } : {}),
+      });
     }
   }
 

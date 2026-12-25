@@ -2,12 +2,14 @@
 
 Playlister works with Spotify in three separate ways, and only the first is needed:
 
-1. **Playing** Spotify tracks, in Spotify's own embedded player. Uses your Spotify login in the
-   browser, nothing else.
+1. **Playing** Spotify tracks: through your Spotify account (full tracks in any browser, phones
+   too, with Premium; needs 2 and 3), or else in Spotify's own embedded player, which uses your
+   Spotify login in the browser, nothing else.
 2. **The Spotify API key** (optional, free): lets Playlister *search* Spotify's catalog, for the
    in-page Spotify search and *Auto-link Spotify*.
 3. **Your Spotify account** (optional, needs the key): lets *Add track* offer the song you're
-   playing on Spotify right now.
+   playing on Spotify right now, fills Home's [inbox](user-guide.md#home-and-the-inbox), and plays
+   full tracks through your account.
 
 Imports, covers, lengths and "won't play here" checks work without the key or the account. So does
 adding your Spotify listening history to Stats, which comes from a data download you ask Spotify for
@@ -20,9 +22,27 @@ adding your Spotify listening history to Stats, which comes from a data download
 
 ## Full tracks or previews
 
-Spotify's embedded player plays **full tracks only for a Spotify Premium account that's logged in
-in the same browser**, and only if the player can see that login. Otherwise it plays short previews
-(30 seconds or less). That's Spotify's rule; Playlister can't change it.
+**Through your Spotify account** (the surest way, and the only one that works on a phone): with
+[your account connected](#your-spotify-account), Spotify tracks play in full in any browser you
+open Playlister in, phones included, for a **Premium** account. The page becomes a Spotify player of
+its own (*Playlister*, or *Playlister (phone)*, in Spotify's list of your devices: Spotify's Web
+Playback SDK), and Playlister starts each track on it. As anywhere with Spotify, playing here stops
+what your account was playing elsewhere. **Settings → Playback → Spotify in this browser** says
+whether it's working here, and turns it off for that browser. If it can't play here (no Premium, or
+a browser without the copy protection Spotify needs), it says why, and Spotify's embedded player
+takes over. Browsers only let a page make sound after a tap or a click on it: if a track waits,
+press ▶.
+
+**On your phone (or any other device), open Playlister with `https://`.** Spotify's tracks are
+copy-protected, and browsers only allow that on `https://` pages, and on the computer Playlister
+runs on (`localhost`): opened with `http://` from your phone, it's previews again. Over Tailscale,
+`tailscale serve` gives Playlister an `https://` address in one command:
+[From your phone](docker.md#from-your-phone-with-playlister-on-your-computer).
+
+**In Spotify's embedded player** (your account not connected, or connected before Playlister asked
+to play, or turned off in this browser): it plays **full tracks only for a Spotify Premium account
+that's logged in in the same browser**, and only if the player can see that login. Otherwise it
+plays short previews (30 seconds or less). That's Spotify's rule; Playlister can't change it.
 
 - **Log in** at [open.spotify.com](https://open.spotify.com) in the browser you use Playlister in.
 - **Browsers that block third-party cookies** keep the player from seeing your login, so they get
@@ -30,7 +50,8 @@ in the same browser**, and only if the player can see that login. Otherwise it p
   Firefox's strict tracking protection can do the same; allow it for the page.
 - **Use Playlister at `localhost`** (http://localhost:5173), where those settings live. Opening
   `127.0.0.1` sends you there; 127.0.0.1 is only where Spotify's sign-in returns to.
-- **Phones** tend to get previews even with Premium.
+- **Phones** tend to get previews even with Premium: there, play through your account (above),
+  with Playlister opened with `https://`.
 
 **Without Premium**, or when previews are all you get: Playlister notices (the player reports a
 length of half a minute or less for a track that's minutes long), carries on from the track's
@@ -68,24 +89,30 @@ included in backups unless you untick that. You can put it in `.env` instead
 
 ## Your Spotify account
 
-To have *Add track* offer the song you're playing on Spotify (or the last one you played), connect
-your account too: right after you save the key, or *Add track → Add what you're playing on
-Spotify…*, or **Settings → Spotify API → Connect your Spotify account**. The key alone isn't enough:
-it can't see any account.
+To play full tracks through your account, to have *Add track* offer the song you're playing on
+Spotify (or the last one you played), and for Home's inbox, connect your account too: right after
+you save the key, or *Add track → Add what you're playing on Spotify…*, or **Settings → Spotify API
+→ Connect your Spotify account**. The key alone isn't enough: it can't see any account.
 
-- Spotify's own page asks you to allow it. Playlister asks **only** to see what you're playing,
-  what you played recently, and your playlists (it reads only the one named *Playlister*, for the
-  [inbox](user-guide.md#home-and-the-inbox)); it can't change anything in your account. (If you
-  connected before it asked for playlists, it still reads a public *Playlister* playlist; if
-  Spotify refuses, Home asks you to connect again.)
+- Spotify's own page asks you to allow it. Playlister asks to see what you're playing, what you
+  played recently, and your playlists (it reads only the one named *Playlister*, for the
+  [inbox](user-guide.md#home-and-the-inbox)), and to play: to stream, and to start a track on its
+  own player. It changes nothing else in your account. (Connected before it asked to play?
+  Settings says so: *Connect again*, on the computer Playlister runs on. Connected before it asked
+  for playlists, it still reads a public *Playlister* playlist; if Spotify refuses, Home asks you to
+  connect again.)
+- For full tracks, the page gets short-lived access tokens (an hour at most) for Spotify's player;
+  your Spotify app's secret and the long-term sign-in stay on the server. Each track that starts
+  is one request to Spotify's API; pausing, seeking and the volume make none.
 - Spotify then sends you back to `http://127.0.0.1:<port>/`, which must be a Redirect URI in your
   Spotify app (step 2 above). Playlister on another computer (a server)? Open it there through an
   SSH tunnel to connect, once: `ssh -L 4173:127.0.0.1:4173 <server>`, then `http://127.0.0.1:4173`
   (see [Running Playlister in Docker → Spotify](docker.md#spotify)).
 - The sign-in is kept in `data/settings.json` (left out of backups along with the key when you
   untick that). *Disconnect* removes it.
-- While your Spotify app is in development mode, Spotify only lets accounts listed under its *User
-  Management* sign in; your own usually is.
+- Your Spotify app is a *personal* one (Spotify's word since December 2026; *development mode*
+  before): only you and up to five accounts listed under its *User Management* can use it, and
+  Spotify asks its owner to have Premium.
 
 ## Rate limits
 

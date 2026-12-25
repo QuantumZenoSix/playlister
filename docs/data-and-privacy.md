@@ -40,7 +40,8 @@ Everything lives in `data/` (or wherever `DATA_DIR` points).
 
 A few things live in the browser instead, each browser its own: the sidebar's width and whether
 it's hidden, open folders, volume, which embedded players are shown, whether Spotify gives full
-tracks or previews there, the length or time left by the seek bar, what was playing (the track,
+tracks or previews there (and whether Spotify plays through your account there), the length or time
+left by the seek bar, what was playing (the track,
 how far in, the list it played from and the queue), so a reload brings the player back, and the
 waveforms of local files you've played (measured in the browser, for the seek bar). A backup
 downloaded in a browser takes that browser's along (see [Backups](#backups)).
@@ -106,7 +107,8 @@ to a service when a feature needs it, and only sends what that feature needs:
 | Service | When | What's sent |
 | --- | --- | --- |
 | **Spotify** (open.spotify.com, and its image server) | Playing a Spotify track; checking whether Spotify plays a link, its length and cover; filling in an album; opening an artist or album name; an artist's picture (once per artist) | The Spotify track ID; the artist's Spotify ID |
-| **Spotify Web API** (api.spotify.com, accounts.spotify.com) | Only with your API key: searching Spotify, *Auto-link Spotify*, cover search; with your account connected: *Add what you're playing*, and reading your playlist named *Playlister* (the inbox) | Search words (artist, title, album); your app's key; your account's sign-in |
+| **Spotify's player** (sdk.scdn.co, and Spotify's streaming servers) | With your account connected with permission to play: the page is a Spotify player of its own, from when it opens (full tracks) | What Spotify's own players send: a short-lived access token for your account, the tracks played |
+| **Spotify Web API** (api.spotify.com, accounts.spotify.com) | Only with your API key: searching Spotify, *Auto-link Spotify*, cover search; with your account connected: *Add what you're playing*, reading your playlist named *Playlister* (the inbox), and starting each Spotify track on the page's player | Search words (artist, title, album); the Spotify track ID; your app's key; your account's sign-in |
 | **YouTube** (youtube.com, youtube-nocookie.com) | Playing a YouTube track; searching YouTube (the Find window, quiet linking, *Auto-link YouTube*); looking up a video's length or a pasted link; checking whether a linked video may play outside YouTube | Search words (artist and title); the video ID |
 | **`yt-dlp`** (if installed) | When YouTube's search page doesn't answer | The same search words, to YouTube |
 | **Bandcamp** | Playing a Bandcamp track; searching Bandcamp; reading a pasted link or a track's page | Search words; the Bandcamp link |
@@ -124,7 +126,8 @@ services' own privacy policies (YouTube's is loaded in its privacy-enhanced "noc
 
 - **Who can use it.** Out of the box, the server listens on this computer only (`127.0.0.1`), and
   even when it listens further (`HOST=0.0.0.0`, a container), it answers only this computer, and
-  nothing passed on by a proxy, until it has a **password**. With one, everyone signs in: on this
+  nothing passed on by a proxy (even one on this computer, such as `tailscale serve`: it's told
+  apart by the headers it adds, or the name it was asked for), until it has a **password**. With one, everyone signs in: on this
   computer too. Set it in **Settings → Password**, or with `PLAYLISTER_PASSWORD` (which then can't
   be changed in Settings). `PLAYLISTER_OPEN=1` lets every address in without a password: only for
   a network you fully trust, since the folder picker can list any folder the server can read.
@@ -142,6 +145,8 @@ services' own privacy policies (YouTube's is loaded in its privacy-enhanced "noc
 - The dev server (`npm run dev`) never serves the data folder or `.env` files.
 - Audio streaming only serves files your tracks point to, and only audio/video types.
 - The Spotify client secret and account sign-in stay on the server: they're never sent to the page.
+  To play full tracks through your account, the page gets short-lived access tokens (an hour at
+  most) for Spotify's player, and only after you've signed in to Playlister.
 
 ## Configuration
 

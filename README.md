@@ -50,9 +50,10 @@ your subscription's audio quality. Playlister is where the playlists you already
 
 ### What it isn't
 
-- **Not a streaming service or a downloader.** It doesn't host, rip or download audio. Spotify and
-  YouTube play in their official embedded players, Bandcamp streams come from Bandcamp, and only
-  your own files are served from your disk.
+- **Not a streaming service or a downloader.** It doesn't host, rip or download audio. Spotify plays
+  through its official players (its embedded player, or its Web Playback SDK through your own
+  account), YouTube in its embedded player, Bandcamp streams come from Bandcamp, and only your own
+  files are served from your disk.
 - **Not a way around anyone's rules.** Each service's terms still apply: Spotify plays full tracks
   only with Premium (otherwise previews), YouTube may show its ads, Bandcamp artists decide what can
   be streamed. Playlister doesn't block ads or unlock anything.

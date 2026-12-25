@@ -16,8 +16,10 @@ recommendations, charts or radio; your streaming services are much better at dis
 
 ### Do I need Spotify Premium?
 
-Only to hear **full** tracks from Spotify: that's Spotify's rule for its embedded player. Without
-Premium, Spotify plays short previews; Playlister notices that and plays the track's YouTube,
+Only to hear **full** tracks from Spotify: that's Spotify's rule, for its embedded player and for
+playing through your account alike (which also works on phones: see
+[Full tracks or previews](spotify.md#full-tracks-or-previews)). Without Premium, Spotify plays
+short previews; Playlister notices that and plays the track's YouTube,
 Bandcamp or local version first instead, and looks for YouTube versions of tracks that only have
 Spotify. See [Full tracks or previews](spotify.md#full-tracks-or-previews).
 
@@ -87,8 +89,9 @@ runs on a computer (yours, a home server or a NAS) and, until it has a **passwor
 that computer. Set one (*Settings → Password*), then open it from your phone on your network, or
 from anywhere over a private network like Tailscale: [Running Playlister in Docker](docker.md)
 covers both, with or without Docker, and [Security](data-and-privacy.md#security) what to know first.
-Spotify's player tends to give only previews on phones: once Playlister notices, it plays a
-track's YouTube, Bandcamp or local version first there.
+Spotify tracks play in full on a phone through your Spotify account (connected in Settings, with
+Premium), as long as the phone opens Playlister with `https://` (over Tailscale, `tailscale serve`
+does it); Spotify's embedded player only gives previews there.
 
 ### Where's my data, and who can see it?
 

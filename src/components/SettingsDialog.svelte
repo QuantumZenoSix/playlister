@@ -5,6 +5,7 @@
   import SpotifySteps from './SpotifySteps.svelte';
   import { sourceMeta, spotifyBlocked } from '../lib/sources.js';
   import { DEFAULT_PLAY_ORDER, chosenPlayOrder, spotifyPlayback, setSpotifyPreviews, youtubeTrouble } from '../lib/player.svelte.js';
+  import { retrySpotifySdk, spotifySdk, sdkUsable, setSdkOff } from '../lib/spotifysdk.svelte.js';
   import { ui, pickPath } from '../lib/ui.svelte.js';
   import { store } from '../lib/store.svelte.js';
   import { toast } from '../lib/toast.svelte.js';
@@ -64,14 +65,14 @@
 
   // ── Playback: the order sources are tried in ────────────────────────────
   const ORDER_HINT = {
-    spotify: 'full tracks when you’re logged in to Spotify (Premium) in this browser, previews otherwise',
+    spotify: 'full tracks through your Spotify account (connected with permission to play), or when you’re logged in to Spotify (Premium) in this browser; previews otherwise',
     youtube: 'the video, in the player window bottom right',
     bandcamp: 'streamed from Bandcamp',
     local: 'the file in your music folder (or its copy on this computer)',
   };
   /** Why a source goes last in this browser whatever the order (see playOrder in player.svelte.js). */
   const lastHere = (src) =>
-    src === 'spotify' && spotifyPlayback.previews
+    src === 'spotify' && spotifyPlayback.previews && !sdkUsable()
       ? 'Spotify only plays previews in this browser (see below)'
       : src === 'youtube' && youtubeTrouble.on
         ? 'YouTube isn’t starting videos here right now (often a “confirm you’re not a bot” check on a VPN)'
@@ -282,14 +283,25 @@
               {#if info.spotifyUser?.connected}
                 <p class="note ok">
                   <Icon name="check" />Your Spotify account is connected{info.spotifyUser.name ? ` (${info.spotifyUser.name})` : ''}: Add
-                  track offers what you're playing.
+                  track offers what you're playing{info.spotifyUser.canStream
+                    ? ', and Spotify tracks play in full through it, in any browser, phones too'
+                    : ''}.
                   <button type="button" class="linklike" onclick={disconnectSpotifyAccount}>Disconnect</button>
                 </p>
+                {#if !info.spotifyUser.canStream}
+                  <p class="note warn">
+                    <Icon name="alert" />Connected before Playlister could play full tracks through your account.
+                    <button type="button" class="linklike" onclick={connectSpotifyAccount}>Connect again</button>
+                    (on the computer Playlister runs on) to allow it: Spotify asks for permission to play. Then Spotify tracks play in full in
+                    any browser you open Playlister in, phones too (with Spotify Premium).
+                  </p>
+                {/if}
               {:else}
                 <button type="button" class="btn ghost sm" onclick={connectSpotifyAccount}><Icon name="spotify" />Connect your Spotify account</button>
                 <p class="note">
-                  Lets <b>Add track</b> offer the song you're playing on Spotify (or played last). Spotify asks you to allow it; Playlister
-                  only sees what you play. Spotify sends you back to <code>http://127.0.0.1:{location.port || '80'}/</code>, which must be a
+                  Lets <b>Add track</b> offer the song you're playing on Spotify (or played last), Home pick up tracks you add to your
+                  Spotify playlist named <i>Playlister</i>, and Spotify tracks play in full, in any browser, phones too (with Spotify
+                  Premium). Spotify asks you to allow it. Spotify sends you back to <code>http://127.0.0.1:{location.port || '80'}/</code>, which must be a
                   Redirect URI in your Spotify app (it is if you followed the steps below).
                 </p>
               {/if}
@@ -357,6 +369,31 @@
           {#if orderError}<p class="note warn"><Icon name="alert" />{orderError}</p>{/if}
 
           <h4>Spotify in this browser</h4>
+          {#if info.spotifyUser?.canStream}
+            <p class={['note', { ok: !spotifySdk.off && spotifySdk.status === 'ready', warn: !spotifySdk.off && spotifySdk.status === 'failed' }]}>
+              {#if spotifySdk.off}
+                Playing through your Spotify account is off in this browser: Spotify’s embedded player plays Spotify tracks here.
+              {:else if spotifySdk.status === 'ready'}
+                <Icon name="check" />Full tracks, through your Spotify account: this browser is a Spotify player (“Playlister” among your
+                Spotify devices). Playing here stops what plays elsewhere on your account, as Spotify does.
+              {:else if spotifySdk.status === 'failed' && spotifySdk.insecure}
+                <Icon name="alert" />Only previews here: this page is <code>http://</code>, and browsers only let Spotify’s player play
+                full tracks on <code>https://</code> pages (or on the computer Playlister runs on). Open Playlister with
+                <code>https://</code> for full tracks: over Tailscale, <code>tailscale serve</code> on that computer gives it an
+                <code>https://</code> address (the Docker guide, “From your phone”, says how).
+              {:else if spotifySdk.status === 'failed'}
+                <Icon name="alert" />Can’t play through your Spotify account here ({spotifySdk.error}): Spotify’s embedded player plays
+                Spotify tracks instead. <button type="button" class="linklike" onclick={retrySpotifySdk}>Try again</button>
+              {:else}
+                Getting Spotify’s player ready…
+              {/if}
+            </p>
+            <label class="check">
+              <input type="checkbox" checked={!spotifySdk.off} onchange={(e) => setSdkOff(!e.currentTarget.checked)} />
+              Play Spotify through my account in this browser (full tracks)
+            </label>
+          {/if}
+          {#if !sdkUsable()}
           <p class={['note', { ok: spotifyPlayback.at && !spotifyPlayback.previews }]}>
             {#if !spotifyPlayback.at}
               Not known yet: Spotify's player plays full tracks only if you're logged in to Spotify (with Premium) in this browser,
@@ -379,6 +416,7 @@
             />
             Spotify only plays previews here: play other sources first
           </label>
+          {/if}
         </section>
 
         {#if info.initialized}

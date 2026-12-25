@@ -17,7 +17,7 @@ Bandcamp release and a file from your own collection, and play them one after an
 
 | Source | Plays in | Needs |
 | --- | --- | --- |
-| **Spotify** | Spotify's embedded player | A Spotify login in this browser; **Premium** for full tracks (otherwise short previews) |
+| **Spotify** | This page, as a Spotify player of its own, through your connected Spotify account (any browser, phones too); else Spotify's embedded player | **Premium** for full tracks; for the embedded player, a Spotify login in this browser (otherwise short previews). See [Full tracks or previews](spotify.md#full-tracks-or-previews) |
 | **YouTube** | YouTube's embedded player | The video's owner allowing it to play on other sites (most do); YouTube may show its ads |
 | **Bandcamp** | The page itself, streamed from Bandcamp | The artist allowing the track to be streamed |
 | **Local file** | The page itself, streamed from your disk | The file being in your local music folder |
@@ -54,7 +54,9 @@ platform).
   is skipped altogether, so the next source *is* the track's source until you fix the link.
 - **Choosing yourself:** click a colored source icon, or right-click a track → *Play from ▸* (on a
   touch screen, press and hold the track; in the full-screen player, its ⋯).
-- **Spotify only gives previews here?** (No Premium, or not logged in to Spotify in this browser.)
+- **Spotify only gives previews here?** (Spotify's embedded player, with no Premium, or not logged
+  in to Spotify in this browser. Through your connected account, it's always full tracks: see
+  [Full tracks or previews](spotify.md#full-tracks-or-previews).)
   Spotify's player doesn't say, but the length it reports does: half a minute or less for a track
   that's minutes long. Playlister notices, the track carries on from its YouTube, Bandcamp or local
   version, and from then on Spotify goes **last** in that browser, whatever the order in Settings;

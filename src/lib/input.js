@@ -17,6 +17,25 @@ export const smallScreen = () => typeof matchMedia !== 'undefined' && matchMedia
 export const mouseDevice = typeof matchMedia !== 'undefined' && matchMedia('(hover: hover) and (pointer: fine)').matches;
 
 /**
+ * The phone's Back button (or back gesture) closes what's open on top (a menu, the sidebar, a
+ * panel) instead of leaving the page: call this when it opens, and what it returns when it closes.
+ * Until then, Back calls `close` (a CloseWatcher: Chrome on Android; elsewhere Back goes back, as
+ * before). Windows (<dialog>) already close with Back by themselves. Not with a mouse, where Esc
+ * is handled where each thing is.
+ */
+export function closeOnBack(close) {
+  if (mouseDevice || typeof CloseWatcher !== 'function') return () => {};
+  let watcher;
+  try {
+    watcher = new CloseWatcher();
+  } catch {
+    return () => {};
+  }
+  watcher.addEventListener('close', () => close());
+  return () => watcher.destroy();
+}
+
+/**
  * Attachment: a long press with a finger (or a pen) calls `onpress(node)`, as a right-click does
  * with a mouse (phones have no right-click, and iPhones send no event for a long press at all).
  * Moving the finger (scrolling) cancels it; lifting it afterwards doesn't also tap what's under

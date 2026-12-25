@@ -22,7 +22,7 @@
   const track = $derived(player.current);
   const open = $derived(ui.fullPlayer && Boolean(track));
   const via = $derived(player.source ? sourceMeta(player.source) : null);
-  const docked = $derived(player.source === 'youtube' || player.source === 'spotify');
+  const docked = $derived(player.dockable);
   const links = $derived(trackLinks(track, player.source));
   const from = $derived(player.context.playlistId ? store.listById.get(player.context.playlistId) : null);
   const tint = $derived(hue(track?.album || track?.title || ''));

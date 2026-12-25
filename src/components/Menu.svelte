@@ -2,13 +2,19 @@
   import MenuPanel from './MenuPanel.svelte';
   import MenuSheet from './MenuSheet.svelte';
   import { ui, closeMenu } from '../lib/ui.svelte.js';
-  import { smallScreen, swallowNextClick } from '../lib/input.js';
+  import { closeOnBack, smallScreen, swallowNextClick } from '../lib/input.js';
 
   const m = $derived(ui.menu);
   // On a phone: a sheet from the bottom of the screen instead of a popup.
   const sheet = $derived(Boolean(m) && smallScreen());
   /** Element anchors open below the element; points (right-clicks) open at the pointer. */
   const at = $derived(m ? (m.anchor instanceof Element ? { anchor: m.anchor.getBoundingClientRect() } : m.anchor) : null);
+
+  // A phone's Back closes it (and not the page behind it), however many menus led to this one.
+  const open = $derived(Boolean(m));
+  $effect(() => {
+    if (open) return closeOnBack(closeMenu);
+  });
 
   function onpointerdown(e) {
     if (!ui.menu) return;

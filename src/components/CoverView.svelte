@@ -2,10 +2,11 @@
   import { fade, scale } from 'svelte/transition';
   import Icon from './Icon.svelte';
   import { ui } from '../lib/ui.svelte.js';
+  import { closeOnBack } from '../lib/input.js';
 
   /**
    * A cover shown large (the player's cover, or the now-playing panel's): the biggest version there
-   * is (falling back to the one shown if that won't load). A click anywhere or Esc closes it.
+   * is (falling back to the one shown if that won't load). A click anywhere, Esc or a phone's Back closes it.
    * ui.coverView = { src, small, title, sub }
    */
   let failed = $state(false);
@@ -14,6 +15,10 @@
     ui.coverView = null;
     failed = false;
   };
+  const open = $derived(Boolean(v));
+  $effect(() => {
+    if (open) return closeOnBack(close); // (a phone's Back closes it)
+  });
 </script>
 
 <!-- (preventDefault: opened over a window, Esc closes this, not the window too) -->

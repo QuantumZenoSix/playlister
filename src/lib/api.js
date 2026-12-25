@@ -42,7 +42,7 @@ export const whenSignInNeeded = (fn) => (onSignIn = fn);
 async function fail(res) {
   const data = await res.json().catch(() => null);
   if (res.status === 401 && data?.login) onSignIn();
-  return new Error(data?.error ?? `Request failed (${res.status})`);
+  return Object.assign(new Error(data?.error ?? `Request failed (${res.status})`), { status: res.status, code: data?.code });
 }
 
 /**

@@ -1,16 +1,23 @@
 /**
  * Your Spotify account (optional): once you allow it on Spotify's own sign-in page, Playlister can
- * see what you're playing (or played last), to offer adding it to a playlist, and read your
- * playlist named "Playlister" (the inbox, see inbox.js). It uses your Spotify app (the API key in
- * Settings) and asks to see what's playing, what you played recently, and your playlists (which
- * Spotify's playlist endpoints ask for); it never changes anything. Connections made before
- * playlists were asked for still read public playlists.
+ * see what you're playing (or played last), to offer adding it to a playlist, read your playlist
+ * named "Playlister" (the inbox, see inbox.js), and play full tracks in the page (Spotify's Web
+ * Playback SDK, see src/lib/spotifysdk.svelte.js: the page becomes a Spotify player, and Playlister
+ * starts each track on it). It uses your Spotify app (the API key in Settings) and asks to see
+ * what's playing, what you played recently and your playlists, to stream, and to start playback;
+ * it changes nothing else. Connections made before playlists were asked for still read public
+ * playlists; ones made before playing was asked for can't play full tracks (connect again).
  */
 import { HttpError } from './util.js';
 import { limitError, limitLeft, noteLimit, pace, retryAfter, whenReady } from './limits.js';
 import { SPOTIFY_GAP } from './spotifyapi.js';
 
-export const SCOPES = 'user-read-currently-playing user-read-recently-played playlist-read-private';
+// (The Web Playback SDK checks for streaming, user-read-email and user-read-private; starting a
+// track on it takes user-modify-playback-state.)
+const PLAY_SCOPES = ['streaming', 'user-read-email', 'user-read-private', 'user-modify-playback-state', 'user-read-playback-state'];
+export const SCOPES = ['user-read-currently-playing', 'user-read-recently-played', 'playlist-read-private', ...PLAY_SCOPES].join(' ');
+/** The connection (its scope, as asked for) lets Playlister play full tracks in the page. */
+export const canStream = (scope) => ['streaming', 'user-modify-playback-state'].every((s) => String(scope ?? '').split(/\s+/).includes(s));
 const basic = ({ clientId, clientSecret }) => `Basic ${Buffer.from(`${clientId}:${clientSecret}`).toString('base64')}`;
 
 /** Spotify's sign-in page for your app. */
@@ -51,16 +58,21 @@ export async function refreshAccess(creds, refreshToken) {
   return { accessToken: t.access_token, refreshToken: t.refresh_token || refreshToken, expiresAt: Date.now() + (t.expires_in - 60) * 1000 };
 }
 
-async function api(accessToken, path) {
+async function api(accessToken, path, { method = 'GET', body } = {}) {
   await whenReady('spotify-api', 5000);
   await pace('spotify-api', SPOTIFY_GAP);
   let res;
   try {
-    res = await fetch(`https://api.spotify.com/v1${path}`, { headers: { Authorization: `Bearer ${accessToken}` }, signal: AbortSignal.timeout(15_000) });
+    res = await fetch(`https://api.spotify.com/v1${path}`, {
+      method,
+      headers: { Authorization: `Bearer ${accessToken}`, ...(body ? { 'Content-Type': 'application/json' } : {}) },
+      body: body ? JSON.stringify(body) : undefined,
+      signal: AbortSignal.timeout(15_000),
+    });
   } catch {
     throw new HttpError(502, 'Couldn’t reach Spotify');
   }
-  if (res.status === 204) return null; // nothing playing
+  if (res.status === 204 || res.status === 202) return null; // (nothing playing; done)
   if (res.status === 429) {
     noteLimit('spotify-api', retryAfter(res, 5000));
     throw limitError('spotify-api', limitLeft('spotify-api'));
@@ -69,7 +81,26 @@ async function api(accessToken, path) {
   if (res.status === 403) throw new HttpError(403, 'Spotify didn’t allow this. In your Spotify app’s settings (User Management), add your account');
   if (res.status === 404) throw new HttpError(404, 'Spotify says that doesn’t exist');
   if (!res.ok) throw new HttpError(502, `Spotify returned ${res.status}`);
-  return res.json();
+  const text = await res.text();
+  return text ? JSON.parse(text) : null;
+}
+
+/**
+ * Starts a track (spotify:track:…) on a Spotify player, `positionMs` in: the page's own, its
+ * Web Playback SDK device. Errors with code 'no-device' when Spotify doesn't know that player
+ * (any more: the page reconnects it), 'forbidden' when it won't play for this account.
+ */
+export async function playOn(accessToken, { deviceId, uri, positionMs = 0 }) {
+  try {
+    await api(accessToken, `/me/player/play?device_id=${encodeURIComponent(deviceId)}`, {
+      method: 'PUT',
+      body: { uris: [uri], position_ms: Math.max(0, Math.round(positionMs)) },
+    });
+  } catch (err) {
+    if (err.status === 404) throw Object.assign(new HttpError(404, 'Spotify doesn’t know this browser’s player (any more)'), { code: 'no-device' });
+    if (err.status === 403) throw Object.assign(new HttpError(403, 'Spotify won’t play it here: full tracks need Spotify Premium'), { code: 'forbidden' });
+    throw err;
+  }
 }
 
 export const me = (accessToken) => api(accessToken, '/me');

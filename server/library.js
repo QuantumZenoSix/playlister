@@ -1891,7 +1891,9 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, spotif
           const c = await spotifyCreds();
           return c ? { configured: true, from: c.from, clientId: `${c.clientId.slice(0, 6)}…` } : { configured: false };
         })(),
-        spotifyUser: settings.spotifyUser?.refreshToken ? { connected: true, name: settings.spotifyUser.name ?? '' } : { connected: false },
+        spotifyUser: settings.spotifyUser?.refreshToken
+          ? { connected: true, name: settings.spotifyUser.name ?? '', canStream: spotifyUser.canStream(settings.spotifyUser.scope) }
+          : { connected: false },
         playOrder: playOrderOf(settings),
       };
       if (!data) return { tracks: [], playlists: [], folders: [], sources: ['spotify', 'youtube', 'bandcamp', 'local'], info };
@@ -3288,6 +3290,33 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, spotif
       const name = profile?.display_name || profile?.id || '';
       await writeSettings({ spotifyUser: { refreshToken: t.refreshToken, name, scope: spotifyUser.SCOPES } });
       return { name, origin: login.origin };
+    },
+
+    /**
+     * A short-lived access token (an hour at most) for Spotify's player in the page, which plays full
+     * tracks through your account: → { accessToken, expiresAt }. (The refresh token and the app's
+     * secret stay here.)
+     */
+    async spotifyPlaybackToken() {
+      const saved = (await readSettings()).spotifyUser;
+      if (!saved?.refreshToken) throw new HttpError(409, 'Connect your Spotify account in Settings first');
+      if (!spotifyUser.canStream(saved.scope)) throw new HttpError(409, 'Connect your Spotify account again (Settings) to play full tracks: Spotify asks you to allow it');
+      const accessToken = await accountToken();
+      return { accessToken, expiresAt: access?.expiresAt ?? Date.now() + 30 * 60_000 };
+    },
+
+    /** Starts a Spotify track on the page's own Spotify player: { deviceId, uri, positionMs } */
+    async spotifyPlay(input) {
+      const deviceId = String(input?.deviceId ?? '');
+      const uri = String(input?.uri ?? '');
+      if (!/^[\w-]{8,128}$/.test(deviceId)) throw new HttpError(400, 'Which player? (no device id)');
+      if (!/^spotify:track:[A-Za-z0-9]{22}$/.test(uri)) throw new HttpError(400, 'Not a Spotify track');
+      const saved = (await readSettings()).spotifyUser;
+      if (!saved?.refreshToken || !spotifyUser.canStream(saved.scope)) {
+        throw new HttpError(409, 'Connect your Spotify account again (Settings) to play full tracks: Spotify asks you to allow it');
+      }
+      await spotifyUser.playOn(await accountToken(), { deviceId, uri, positionMs: Number(input?.positionMs) || 0 });
+      return { ok: true };
     },
 
     async disconnectSpotifyAccount() {

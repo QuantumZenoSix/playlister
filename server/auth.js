@@ -7,8 +7,8 @@
  *   data/.cache/session-key. Changing (or removing) the password signs everyone out. Wrong
  *   passwords are slowed down, and after 10 in 15 minutes from one address, refused for a while.
  * - Without one, only this computer may use it: requests from any other address, or that came
- *   through a proxy (X-Forwarded-For), are refused, so a container port or a reverse proxy can't
- *   put an open library on the network by accident. PLAYLISTER_OPEN=1 lets every address in
+ *   through a proxy (X-Forwarded-For, or a name other than localhost: see isLocal), are refused,
+ *   so a container port or a reverse proxy can't put an open library on the network by accident. PLAYLISTER_OPEN=1 lets every address in
  *   (for a network you trust).
  *
  * The page itself (HTML, scripts) isn't secret; your library, files and keys are behind /api.
@@ -26,11 +26,17 @@ const MIN_LENGTH = 8;
 const TRIES = 10;
 const TRIES_WINDOW = 15 * 60_000;
 
-/** Is this request from this computer (and not passed on by a proxy)? */
+/**
+ * Is this request from this computer (and not passed on by a proxy)? A proxy on this computer
+ * (Caddy, `tailscale serve`) connects from 127.0.0.1 too: it gives itself away by the headers it
+ * adds, or by the name it was asked for (anything but localhost / 127.0.0.1).
+ */
 export function isLocal(req) {
   const a = String(req.socket?.remoteAddress ?? '');
   const loopback = a === '127.0.0.1' || a === '::1' || a === '::ffff:127.0.0.1' || a.startsWith('127.');
-  return loopback && !req.headers['x-forwarded-for'] && !req.headers.forwarded;
+  const host = String(req.headers.host ?? '').replace(/:\d+$/, '').toLowerCase();
+  const localName = host === 'localhost' || host === '[::1]' || /^127(\.\d{1,3}){3}$/.test(host);
+  return loopback && localName && !req.headers['x-forwarded-for'] && !req.headers.forwarded;
 }
 
 async function hashOf(password, salt = crypto.randomBytes(16)) {

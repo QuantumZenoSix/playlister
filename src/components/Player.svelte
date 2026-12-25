@@ -30,7 +30,7 @@
   const shown = $derived(scrub ?? player.time);
   const vol = $derived(player.muted ? 0 : player.volume);
   const via = $derived(player.source ? sourceMeta(player.source) : null);
-  const docked = $derived(!player.parked && (player.source === 'youtube' || player.source === 'spotify'));
+  const docked = $derived(!player.parked && player.dockable);
   const from = $derived(player.context.playlistId);
   const links = $derived(trackLinks(track, player.source));
   const shareTitle = $derived(

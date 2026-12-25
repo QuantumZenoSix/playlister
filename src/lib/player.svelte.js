@@ -5,6 +5,7 @@ import { api } from './api.js';
 import { bandcampTrack, sourceMeta, spotifyBlocked, spotifyReason, spotifyTrackId, youtubeBlocked, youtubeId } from './sources.js';
 import { spotifyStatusNow } from './spotifycheck.js';
 import { AudioEngine, SpotifyEngine, YouTubeEngine } from './engines.js';
+import { SpotifySdkEngine, sdkUsable, sdkWanted, spotifySdk } from './spotifysdk.svelte.js';
 import { copies } from './copies.svelte.js';
 import { listening } from './listening.svelte.js';
 
@@ -20,7 +21,8 @@ export const chosenPlayOrder = () => (isOrder(store.info?.playOrder) ? store.inf
 // say which, but it does say how long what it plays is: half a minute or less for a track we know
 // is minutes long means previews. Then the other sources come first (see playOrder) and tracks that only have
 // Spotify get YouTube links (quiet.svelte.js). Remembered per browser; a track that plays in full
-// turns it off again. It can also be set by hand (Settings).
+// turns it off again. It can also be set by hand (Settings). None of this applies while Spotify
+// plays through your account (spotifysdk.svelte.js): that's full tracks.
 const PREVIEWS_KEY = 'playlister:spotify-previews';
 function savedPreviews() {
   try {
@@ -76,7 +78,7 @@ const stalledVideos = new Set();
 export function playOrder() {
   const last = (order, s) => [...order.filter((x) => x !== s), s];
   let order = chosenPlayOrder();
-  if (spotifyPlayback.previews) order = last(order, 'spotify');
+  if (spotifyPlayback.previews && !sdkUsable()) order = last(order, 'spotify');
   if (youtubeTrouble.on) order = last(order, 'youtube');
   return order;
 }
@@ -101,7 +103,7 @@ export function playableSources(t) {
   return stalledVideos.has(youtubeId(t?.youtube)) && order.length > 1 ? [...order.filter((s) => s !== 'youtube'), 'youtube'] : order;
 }
 /** The track only plays as a Spotify preview here (nothing else to play it from). */
-export const onlyPreview = (t) => spotifyPlayback.previews && playableSources(t).join() === 'spotify';
+export const onlyPreview = (t) => spotifyPlayback.previews && !sdkUsable() && playableSources(t).join() === 'spotify';
 export const canPlayFrom = (t, source) => Boolean(target(t, source));
 export const isPlayable = (t) => playableSources(t).length > 0;
 
@@ -188,6 +190,7 @@ class Player {
   #tried = [];
   #explicit = false;
   #lengthChecked = -1; // the start (#seq) whose Spotify length was looked at
+  #httpHinted = false; // told you full Spotify tracks need https:// here (once)
   #startAt = 0; // where the current start began (seconds): another source it moves on to starts there too
   #startedAt = 0; // (performance.now() of that start)
   #restored = false; // restore() has run: from then on, what plays is kept (#keep)
@@ -221,8 +224,12 @@ class Player {
     }
     return this.upcoming[0]?.t ?? null;
   });
+  /** Spotify plays through your account here (spotifysdk.svelte.js), not its embedded player. */
+  sdk = $state(false);
   /** Spotify's embed has no volume control. */
-  volumeControl = $derived(this.source !== 'spotify');
+  volumeControl = $derived(this.source !== 'spotify' || this.sdk);
+  /** The source shows a player window of its own (YouTube's, Spotify's embedded one): the dock. */
+  dockable = $derived(this.source === 'youtube' || (this.source === 'spotify' && !this.sdk));
 
   constructor() {
     if (typeof navigator !== 'undefined' && 'mediaSession' in navigator) {
@@ -335,7 +342,7 @@ class Player {
   }
 
   #engineFor(source) {
-    const kind = source === 'youtube' || source === 'spotify' ? source : 'audio';
+    const kind = source === 'youtube' ? 'youtube' : source === 'spotify' ? (sdkUsable() ? 'spotify-sdk' : 'spotify') : 'audio';
     if (this.#engines[kind]) return this.#engines[kind];
     const self = this;
     let engine;
@@ -363,6 +370,7 @@ class Player {
       },
       error(message, info) {
         if (self.#engine !== engine) return;
+        if (info?.sdkFatal) return self.#sdkFallback(message);
         if (info?.youtube === 'stalled') self.#youtubeStalled();
         else if (info?.youtube) self.#youtubeRefused(info.youtube);
         self.#failed(message, { stalled: info?.youtube === 'stalled' });
@@ -370,6 +378,7 @@ class Player {
     };
     if (kind === 'youtube') engine = new YouTubeEngine(on, this.#hosts.youtube);
     else if (kind === 'spotify') engine = new SpotifyEngine(on, this.#hosts.spotify);
+    else if (kind === 'spotify-sdk') engine = new SpotifySdkEngine(on);
     else engine = new AudioEngine(on);
     return (this.#engines[kind] = engine);
   }
@@ -536,7 +545,7 @@ class Player {
 
   /** Shows or hides the current source's player window (remembered for that source). */
   toggleDock(show = this.dockHidden) {
-    if (this.source !== 'spotify' && this.source !== 'youtube') return;
+    if (!this.dockable) return;
     this.dockShown = { ...this.dockShown, [this.source]: show };
     try {
       localStorage.setItem(DOCK_KEY, JSON.stringify(this.dockShown));
@@ -580,7 +589,7 @@ class Player {
   /** Starts `track` from `source` (at `at` seconds). */
   async #start(track, source, { explicit, tried, at = 0 }) {
     // (A Spotify preview is its own half-minute clip: where you were in the track means nothing there.)
-    if (source === 'spotify' && spotifyPlayback.previews) at = 0;
+    if (source === 'spotify' && spotifyPlayback.previews && !sdkUsable()) at = 0;
     const seq = ++this.#seq;
     this.parked = false;
     this.#startAt = at;
@@ -588,6 +597,16 @@ class Player {
     const engine = this.#engineFor(source);
     if (this.#engine && this.#engine !== engine) this.#engine.stop();
     this.#engine = engine;
+    this.sdk = engine instanceof SpotifySdkEngine;
+    // (Your account could play it in full, but this page is http://, where browsers won't let it: say so, once.)
+    if (source === 'spotify' && !this.sdk && sdkWanted() && spotifySdk.insecure && !this.#httpHinted) {
+      this.#httpHinted = true;
+      toast(
+        'Spotify only plays previews on this page: for full tracks through your Spotify account, open Playlister with https:// (Settings → Playback says how)',
+        'wait',
+        { duration: 14_000 },
+      );
+    }
     this.currentId = track.id;
     this.source = source;
     this.#snapshot = { id: track.id, title: track.title, artist: track.artist, album: track.album, playlists: [...(track.playlists ?? [])] };
@@ -625,8 +644,23 @@ class Player {
       engine.setVolume(this.volume);
       engine.setMuted(this.muted);
     } catch (err) {
-      if (seq === this.#seq) this.#failed(err.message);
+      if (seq !== this.#seq) return;
+      if (err.sdkFatal) this.#sdkFallback(err.message);
+      else this.#failed(err.message);
     }
+  }
+
+  /**
+   * Spotify can't play through your account here (see spotifysdk.svelte.js): the track carries on,
+   * where it was, in Spotify's embedded player, which plays Spotify tracks from now on (this session).
+   */
+  #sdkFallback(message) {
+    const track = this.current;
+    if (!track) return;
+    toast(`Spotify can’t play full tracks through your account here: ${message}. Spotify’s embedded player plays them instead.`, 'error', {
+      duration: 12_000,
+    });
+    this.#start(track, 'spotify', { explicit: this.#explicit, tried: this.#tried.filter((s) => s !== 'spotify'), at: this.time || this.#startAt });
   }
 
   /**

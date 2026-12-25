@@ -28,6 +28,7 @@
   import SpotifyHistoryDialog from './components/SpotifyHistoryDialog.svelte';
   import CoverDialog from './components/CoverDialog.svelte';
   import NowPlaying from './components/NowPlaying.svelte';
+  import { prepareSpotifySdk, sdkWanted } from './lib/spotifysdk.svelte.js';
   import CoverView from './components/CoverView.svelte';
   import PlayerDock from './components/PlayerDock.svelte';
   import Welcome from './components/Welcome.svelte';
@@ -44,6 +45,7 @@
   import { ui, closeMenu, anyDialogOpen, toggleSidebar } from './lib/ui.svelte.js';
   import { confirmDeleteTracks, finishSpotifySignIn, handleExternalDrop, openSettings, removeAt } from './lib/actions.js';
   import { isPlayable } from './lib/player.svelte.js';
+  import { closeOnBack } from './lib/input.js';
   import { recoverPlays } from './lib/listening.svelte.js';
   import { followWindows } from './lib/toplayer.js';
 
@@ -72,6 +74,25 @@
   // What was playing last time comes back (paused where it was) once the library is here.
   $effect(() => {
     if (store.loaded && !store.error) untrack(() => player.restore());
+  });
+
+  // Spotify through your account (full tracks; spotifysdk.svelte.js): its player gets ready with
+  // the page, so the first Spotify track doesn't wait for it.
+  $effect(() => {
+    if (store.loaded && sdkWanted()) untrack(() => prepareSpotifySdk());
+  });
+
+  // A phone's Back closes the sidebar or a panel that's open, rather than leaving the page. (Menus:
+  // Menu.svelte; a cover shown large: CoverView.svelte. Windows close with Back by themselves, and
+  // the full-screen player has a step in the history: ui.svelte.js.)
+  $effect(() => {
+    if (ui.sidebarOpen) return closeOnBack(() => (ui.sidebarOpen = false));
+  });
+  $effect(() => {
+    if (ui.queueOpen) return closeOnBack(() => (ui.queueOpen = false));
+  });
+  $effect(() => {
+    if (ui.nowPlaying) return closeOnBack(() => (ui.nowPlaying = false));
   });
 
   let viewEl = $state();
