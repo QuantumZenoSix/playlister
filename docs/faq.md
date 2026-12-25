@@ -91,7 +91,7 @@ from anywhere over a private network like Tailscale: [Running Playlister in Dock
 covers both, with or without Docker, and [Security](data-and-privacy.md#security) what to know first.
 Spotify tracks play in full on a phone through your Spotify account (connected in Settings, with
 Premium), as long as the phone opens Playlister with `https://` (over Tailscale, `tailscale serve`
-does it); Spotify's embedded player only gives previews there.
+does it: [A home lab with Tailscale](docker.md#a-home-lab-with-tailscale)); Spotify's embedded player only gives previews there.
 
 ### Where's my data, and who can see it?
 

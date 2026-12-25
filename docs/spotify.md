@@ -36,8 +36,8 @@ press ▶.
 **On your phone (or any other device), open Playlister with `https://`.** Spotify's tracks are
 copy-protected, and browsers only allow that on `https://` pages, and on the computer Playlister
 runs on (`localhost`): opened with `http://` from your phone, it's previews again. Over Tailscale,
-`tailscale serve` gives Playlister an `https://` address in one command:
-[From your phone](docker.md#from-your-phone-with-playlister-on-your-computer).
+`tailscale serve` gives Playlister an `https://` address in one command (open it by the full
+MagicDNS name): [A home lab with Tailscale](docker.md#a-home-lab-with-tailscale).
 
 **In Spotify's embedded player** (your account not connected, or connected before Playlister asked
 to play, or turned off in this browser): it plays **full tracks only for a Spotify Premium account

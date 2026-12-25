@@ -280,7 +280,7 @@ Playlister works on a phone (or a tablet) in its browser; touch works like a mus
 - **Spotify on a phone** plays full tracks through your Spotify account (connected in Settings,
   with Premium): Spotify's embedded player only gives previews on phones. The phone must open
   Playlister with `https://` (browsers only allow Spotify's copy protection there): over Tailscale,
-  [`tailscale serve`](docker.md#from-your-phone-with-playlister-on-your-computer) does it. See
+  [`tailscale serve`](docker.md#a-home-lab-with-tailscale) does it. See
   [Full tracks or previews](spotify.md#full-tracks-or-previews). If a track waits rather than
   starting, press ▶ (browsers want a tap before a page makes sound).
 - **Smaller layout**: each track shows small icons for the sources it has by the artist (the one

@@ -130,7 +130,9 @@ docker compose up -d --build                            # then open http://local
 ```
 
 From another device: `http://<that computer's address>:4173` (a name, such as a Tailscale MagicDNS
-name, goes in `ALLOWED_HOSTS`). **[Running Playlister in Docker](docs/docker.md)** has the rest:
+name, goes in `ALLOWED_HOSTS`). With Tailscale, `tailscale serve` gives it an `https://` address,
+which full Spotify tracks on your phone need: see
+**[A home lab with Tailscale](docs/docker.md#a-home-lab-with-tailscale)**. **[Running Playlister in Docker](docs/docker.md)** has the rest:
 `docker run` without Compose, the settings, folders and permissions, moving your library over,
 opening it from other devices (Tailscale, HTTPS with Caddy), connecting your Spotify account,
 updating, and troubleshooting.
@@ -174,7 +176,7 @@ playlists.
 | [User guide](docs/user-guide.md) | Home and the inbox; finding, selecting and organizing tracks; adding them; covers, lengths, the player and the queue; using it on a phone; stats; importing a newer Spotify export; backups; moving playlists to another service; keyboard shortcuts |
 | [Sources and playback](docs/sources-and-playback.md) | The core idea: one track, many sources. How each service plays (and its limits), how a source is chosen (and the play order you set), copies of a network music folder, and every way of linking tracks: local files, in-page search, quiet linking, auto-link |
 | [Spotify](docs/spotify.md) | Full tracks vs previews, the optional Spotify API key and account connection, and Spotify's rate limits |
-| [Running Playlister in Docker](docs/docker.md) | Running it with Docker (the recommended way) on your computer, a server or a NAS, or without Docker as a service: the password, folders, opening it from your phone and other devices, HTTPS, updating, troubleshooting |
+| [Running Playlister in Docker](docs/docker.md) | Running it with Docker (the recommended way) on your computer, a server or a NAS, or without Docker as a service: the password, folders, opening it from your phone and other devices, a home lab with Tailscale (`https://` with `tailscale serve`), HTTPS, updating, troubleshooting |
 | [Your data and privacy](docs/data-and-privacy.md) | Where everything is stored, the CSV format (hand edits welcome), what leaves your computer, security, configuration |
 | [FAQ](docs/faq.md) | "Do I need Premium?", "Does it remove ads?", "Should I cancel Spotify?" and more |
 | [Development](docs/development.md) | How it's built, the project layout, how the pieces work together, and how to work on it |

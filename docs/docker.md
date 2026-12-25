@@ -14,6 +14,7 @@ Without Docker, see [Without Docker](#without-docker).
 - [Folders](#folders)
 - [Bringing your library along](#bringing-your-library-along)
 - [Opening it from other devices](#opening-it-from-other-devices)
+- [A home lab with Tailscale](#a-home-lab-with-tailscale)
 - [Spotify](#spotify)
 - [Updating, logs and backups](#updating-logs-and-backups)
 - [Without Docker](#without-docker)
@@ -145,11 +146,10 @@ Tracks' local files are stored relative to the music folder, so they're found ag
   machine's firewall (ufw, firewalld): everyone on your network can reach the sign-in page.
 - **Only over Tailscale:** publish the port on the Tailscale address only:
   `ports: ["100.101.102.103:4173:4173"]` (that machine's Tailscale IP).
-- **Over Tailscale, with `https://`** (needed for full Spotify tracks on your phone and other
-  devices): `sudo tailscale serve --bg 4173` on that machine, then
-  `https://<machine>.<tailnet>.ts.net`, with that name in `ALLOWED_HOSTS`. It reaches the port on
-  the machine itself, so `ports: ["127.0.0.1:4173:4173"]` keeps it off the network otherwise. More
-  in [From your phone](#from-your-phone-with-playlister-on-your-computer).
+- **Over Tailscale, with `https://`** (the best way, and needed for full Spotify tracks on your
+  phone): `sudo tailscale serve --bg 4173` on that machine, then open
+  `https://<machine>.<tailnet>.ts.net`, its full MagicDNS name. Step by step in
+  [A home lab with Tailscale](#a-home-lab-with-tailscale).
 - **On the internet:** put it behind HTTPS, so your password isn't sent in the clear. With
   [Caddy](https://caddyserver.com/), which gets the certificate by itself:
 
@@ -164,6 +164,67 @@ Tracks' local files are stored relative to the music folder, so they're found ag
   session cookie is marked Secure there.
 
 Signing in lasts 30 days per browser. [Security details](data-and-privacy.md#security).
+
+## A home lab with Tailscale
+
+Playlister on a machine at home (your desktop, a home server, a NAS), and your phone anywhere,
+over [Tailscale](https://tailscale.com/): private to your own devices, and with `https://`, which
+**full Spotify tracks on your phone need** (Spotify's tracks are copy-protected, and browsers only
+allow that on `https://` pages). It works the same with Docker, `npm start` (both on port 4173)
+and `npm run dev` (5173).
+
+**Before you start:** Tailscale on that machine and on your phone, signed in to the same tailnet;
+**MagicDNS** on (it is, unless you turned it off); **HTTPS certificates** turned on, in the
+Tailscale admin console under *DNS → HTTPS Certificates* (`tailscale serve` gives you the link if
+they aren't); and a password for Playlister (`PLAYLISTER_PASSWORD`, or *Settings → Password*).
+
+1. **Run Playlister** on the machine, as above or with `npm run dev`.
+2. **Give it an `https://` address**, on the machine:
+
+   ```sh
+   sudo tailscale serve --bg 4173        # 5173 for npm run dev
+   ```
+
+   It prints the address: `https://<machine>.<tailnet>.ts.net/` (say
+   `https://quark.tail1234.ts.net/`), the machine's **full MagicDNS name**, with a real
+   certificate. Tailscale passes what comes in there on to Playlister on the machine itself. It
+   stays on across restarts; `tailscale serve status` shows it, and `sudo tailscale serve reset`
+   turns it off. (`sudo tailscale set --operator=$USER` once lets you run it without `sudo`.)
+3. **Let Playlister answer to that name:** `ALLOWED_HOSTS=quark.tail1234.ts.net` in `.env` (more
+   names on the same line, comma-separated). Then `docker compose up -d`; `npm run dev` restarts
+   by itself.
+4. **On your phone, open that full name:** `https://quark.tail1234.ts.net`, and sign in. Exactly
+   that address:
+   - **not the Tailscale IP** (`https://100.x.y.z`) **or the short name** (`https://quark`): the
+     certificate is for the full MagicDNS name only, so the browser warns, or nothing answers;
+   - **not `http://…:5173`** (or `:4173`): that's plain HTTP, where Spotify only plays previews.
+
+   To open it like an app, add it to the home screen (Chrome: ⋮ → *Add to Home screen*).
+5. **Connect your Spotify account**, once, if you haven't (for full tracks and the
+   [inbox](user-guide.md#home-and-the-inbox)): on the machine itself, at `http://127.0.0.1:4173`
+   (or `:5173`), since Spotify only sends you back there; for a machine without a screen, see
+   [Spotify](#spotify). Then on your phone, *Settings → Playback → Spotify in this browser* should
+   say *Full tracks, through your Spotify account* (with Premium).
+6. **Optionally, close the other ways in.** `tailscale serve` reaches Playlister on the machine
+   itself, so Playlister needn't listen on the network: leave `HOST=0.0.0.0` out of `.env` (with
+   npm), or publish the port on the machine only (Docker: `ports: ["127.0.0.1:4173:4173"]`), and
+   remove any firewall rule for the port. The `https://` address is then the only way in from
+   other devices.
+
+Requests through `tailscale serve` always need the password, as from any other device.
+`tailscale serve` only answers devices in your tailnet (putting it on the internet would be
+`tailscale funnel`, which Playlister doesn't need). With HTTPS
+certificates on, the machine's MagicDNS name appears in public certificate logs (Certificate
+Transparency); nothing else about it does.
+
+| You see | What to do |
+| --- | --- |
+| The address doesn't open at all on the phone | Tailscale isn't connected on the phone, or it isn't using Tailscale's DNS (the Tailscale app's *Use Tailscale DNS* setting): the MagicDNS name only works with it. |
+| A certificate warning ("Your connection is not private") | You opened the IP or the short name: open the full MagicDNS name (`tailscale serve status` shows it). |
+| `Blocked request. This host ("…") is not allowed.` | Put that name in `ALLOWED_HOSTS`, on one line (see step 3). |
+| `tailscale serve` says HTTPS isn't enabled, or `Access denied` | Turn on HTTPS certificates in the admin console (it gives the link); run it with `sudo`. |
+| The first visit takes a few seconds | Tailscale gets the certificate then; after that it's quick. |
+| Spotify still plays 30-second previews on the phone | The phone has the `http://` address open (*Settings → Playback* says so), or the account was connected before Playlister could play full tracks (*Settings → Spotify API → Connect again*, on the machine), or the account isn't Premium. |
 
 ## Spotify
 
@@ -210,19 +271,10 @@ To open `npm run dev` (or `npm start`) from your phone, on your network or over 
 2. **An address your phone can open.** Over Tailscale, give it an `https://` one (the best way;
    full Spotify tracks on the phone need it, see below); otherwise, plain `http://`.
 
-   **`https://` over Tailscale:** on the computer,
-
-   ```sh
-   sudo tailscale serve --bg 5173        # 4173 for npm start
-   ```
-
-   Tailscale then answers at `https://<computer>.<tailnet>.ts.net` (`tailscale serve status` shows
-   it) with a real certificate, and passes everything on to Playlister on the computer itself: no
-   `HOST`, no firewall rule. Put that name in `ALLOWED_HOSTS` in `.env`. The first time, Tailscale
-   may ask you to turn on HTTPS for your tailnet (in its admin console, *DNS → HTTPS
-   Certificates*; the computer's name then shows in public certificate logs). It stays on across
-   restarts; `sudo tailscale serve reset` turns it off. (`sudo tailscale set --operator=$USER`
-   once lets you run `tailscale serve` without `sudo`.)
+   **`https://` over Tailscale:** `sudo tailscale serve --bg 5173` on the computer (4173 for
+   `npm start`), the computer's full MagicDNS name in `ALLOWED_HOSTS`, and on the phone,
+   `https://<computer>.<tailnet>.ts.net`: no `HOST`, no firewall rule. Step by step in
+   [A home lab with Tailscale](#a-home-lab-with-tailscale).
 
    **Plain `http://`:** `HOST=0.0.0.0` in `.env`, in the project folder (Vite restarts by itself
    when `.env` changes: the page on the computer reloads; what was playing waits where it was).
@@ -305,7 +357,7 @@ code (a NAS's container app pulling an image by name). If you ever do:
 | `Can't write to /data`, or `Playlister can't write to its data folder` | `sudo chown -R 1000:1000 data` (or run as your own user, see [Folders](#folders)). |
 | `Blocked request. This host ("…") is not allowed.` | Add that name to `ALLOWED_HOSTS` in `.env` (not `vite.config.js`), then `docker compose up -d`. Already there? `ALLOWED_HOSTS` is probably in `.env` twice, and only the last line counts: put every name on one line, comma-separated. |
 | Another device can't reach it at all, with `npm run dev` or `npm start` | It listens on this computer only: `HOST=0.0.0.0` in `.env`, a password, and the port let through the firewall, or `tailscale serve` (see [From your phone](#from-your-phone-with-playlister-on-your-computer)). |
-| Spotify plays 30-second previews on your phone, though your account is connected (with Premium) | The phone opens Playlister with `http://`: full tracks need `https://` (`tailscale serve`, see [From your phone](#from-your-phone-with-playlister-on-your-computer)). *Settings → Playback → Spotify in this browser* says so. |
+| Spotify plays 30-second previews on your phone, though your account is connected (with Premium) | The phone opens Playlister with `http://`: full tracks need `https://` (`tailscale serve` and the full MagicDNS name: see [A home lab with Tailscale](#a-home-lab-with-tailscale)). *Settings → Playback → Spotify in this browser* says so. |
 | Local files show as not found | *Settings → Local music folder* points at a path that isn't in the container: set it to `/music`, or mount the music at that path. |
 | Spotify says the redirect URI is invalid, or connecting goes nowhere | Connect through the SSH tunnel, at `http://127.0.0.1:4173` (see [Spotify](#spotify)). |
 | Forgot the password | Change `PLAYLISTER_PASSWORD` and `docker compose up -d`. (A password set in Settings: remove `password` from `data/settings.json` and restart.) |
