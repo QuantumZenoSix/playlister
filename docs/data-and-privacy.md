@@ -155,7 +155,7 @@ SPOTIFY_CLIENT_ID=…          # optional, for searching Spotify (or set it in S
 SPOTIFY_CLIENT_SECRET=…
 PLAYLISTER_PASSWORD=…        # everyone signs in with it (or set one in Settings → Password)
 HOST=0.0.0.0                 # listen on the network too (default: this computer only)
-ALLOWED_HOSTS=nas.tail1234.ts.net   # names you'll open it by, besides IP addresses
+ALLOWED_HOSTS=nas.tail1234.ts.net,nas   # names you'll open it by, besides IP addresses (one line)
 PLAYLISTER_OPEN=1            # no password, every address may use it (a network you trust)
 ```
 

@@ -2,8 +2,10 @@
 
 Playlister isn't a static site: the page needs its server, which keeps your library, plays your
 local files and does the lookups on Spotify, YouTube and Bandcamp. The included `Dockerfile` runs
-both, so Playlister can live on a home server, a NAS or a small VPS, and you open it from any
-device.
+both. It's the recommended way to run Playlister, on your own computer as much as on a home
+server, a NAS or a small VPS: it runs in the background, starts again with the machine, and your
+phone and other devices can open it from the start (everyone signs in with the password).
+Without Docker, see [Without Docker](#without-docker).
 
 - [Before you start](#before-you-start)
 - [Quick start (Docker Compose)](#quick-start-docker-compose)
@@ -15,6 +17,8 @@ device.
 - [Spotify](#spotify)
 - [Updating, logs and backups](#updating-logs-and-backups)
 - [Without Docker](#without-docker)
+  - [From your phone, with Playlister on your computer](#from-your-phone-with-playlister-on-your-computer)
+  - [As a service](#as-a-service)
 - [Publishing an image (optional)](#publishing-an-image-optional)
 - [Troubleshooting](#troubleshooting)
 
@@ -135,7 +139,10 @@ Tracks' local files are stored relative to the music folder, so they're found ag
 ## Opening it from other devices
 
 - **On your network, or over Tailscale:** `http://<IP address>:4173` works as it is. Opening it by
-  a name (`nas.local`, a Tailscale MagicDNS name) needs that name in `ALLOWED_HOSTS`.
+  a name (`nas.local`, a Tailscale MagicDNS name) needs that name in `ALLOWED_HOSTS`: all of them
+  on one line, comma-separated (`ALLOWED_HOSTS=quark.tail1234.ts.net,quark` for both the full
+  MagicDNS name and the short one). Note that a port Docker publishes usually gets past the
+  machine's firewall (ufw, firewalld): everyone on your network can reach the sign-in page.
 - **Only over Tailscale:** publish the port on the Tailscale address only:
   `ports: ["100.101.102.103:4173:4173"]` (that machine's Tailscale IP).
 - **On the internet:** put it behind HTTPS, so your password isn't sent in the clear. With
@@ -182,6 +189,30 @@ backup*. Playlister also saves a backup in `data/backups/` before anything big (
 restore, *Start over*).
 
 ## Without Docker
+
+Run with `npm run dev` or `npm start`, Playlister only answers the computer it runs on: it listens
+there alone (`127.0.0.1`), and other devices need a password anyway.
+
+### From your phone, with Playlister on your computer
+
+To open `npm run dev` (or `npm start`) from your phone, on your network or over Tailscale:
+
+1. **A password:** *Settings → Password*, on the computer itself (or `PLAYLISTER_PASSWORD` in
+   `.env`, which then can't be changed in Settings).
+2. **Listen on the network:** `HOST=0.0.0.0` in `.env`, in the project folder. Vite restarts by
+   itself when `.env` changes (the page on the computer reloads; what was playing waits where it
+   was).
+3. **The firewall** must let the port in: 5173 for `npm run dev`, 4173 for `npm start`. With ufw,
+   over Tailscale only: `sudo ufw allow in on tailscale0 to any port 5173 proto tcp`.
+4. **Open it:** `http://<the computer's address>:5173`: its Tailscale IP (`tailscale ip -4`), or a
+   name in `ALLOWED_HOSTS` (one line, comma-separated: see
+   [Opening it from other devices](#opening-it-from-other-devices)). Sign in with the password.
+
+**One library, one Playlister:** don't run two at once on the same `data/` folder (Docker and
+`npm run dev`, say): both would write its files, and both would do the background work (copies,
+the Spotify inbox). Stop one first, or give the other a copy of the library (`DATA_DIR`).
+
+### As a service
 
 Any machine with Node.js 20.19+ can run it as a service. From the project folder:
 
@@ -242,7 +273,8 @@ code (a NAS's container app pulling an image by name). If you ever do:
 | `required variable PLAYLISTER_PASSWORD is missing a value` (Compose) | Put `PLAYLISTER_PASSWORD=…` in `.env` next to `compose.yaml`. |
 | `Playlister only answers this computer until it has a password` | It has no password: set `PLAYLISTER_PASSWORD` and restart. |
 | `Can't write to /data`, or `Playlister can't write to its data folder` | `sudo chown -R 1000:1000 data` (or run as your own user, see [Folders](#folders)). |
-| `Blocked request. This host ("…") is not allowed.` | Add that name to `ALLOWED_HOSTS` (not `vite.config.js`), then `docker compose up -d`. |
+| `Blocked request. This host ("…") is not allowed.` | Add that name to `ALLOWED_HOSTS` in `.env` (not `vite.config.js`), then `docker compose up -d`. Already there? `ALLOWED_HOSTS` is probably in `.env` twice, and only the last line counts: put every name on one line, comma-separated. |
+| Another device can't reach it at all, with `npm run dev` or `npm start` | It listens on this computer only: `HOST=0.0.0.0` in `.env`, a password, and the port let through the firewall (see [From your phone](#from-your-phone-with-playlister-on-your-computer)). |
 | Local files show as not found | *Settings → Local music folder* points at a path that isn't in the container: set it to `/music`, or mount the music at that path. |
 | Spotify says the redirect URI is invalid, or connecting goes nowhere | Connect through the SSH tunnel, at `http://127.0.0.1:4173` (see [Spotify](#spotify)). |
 | Forgot the password | Change `PLAYLISTER_PASSWORD` and `docker compose up -d`. (A password set in Settings: remove `password` from `data/settings.json` and restart.) |

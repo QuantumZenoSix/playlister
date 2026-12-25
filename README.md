@@ -112,6 +112,30 @@ next or previous track.
 
 ## Quick start
 
+Playlister isn't a static site: the page needs its server (your library, local files, the lookups
+on Spotify, YouTube and Bandcamp). Run it on your own computer, or on a home server, a NAS or a
+small VPS.
+
+### With Docker (recommended)
+
+It runs in the background, starts again with the computer, and your other devices (your phone, on
+your network or over [Tailscale](https://tailscale.com/)) can open it from the start: everyone
+signs in with the password. From the project folder:
+
+```sh
+mkdir -p data                                           # your library (create it yourself)
+printf 'PLAYLISTER_PASSWORD=choose-a-good-one\nMUSIC_DIR=/path/to/your/music\n' >> .env
+docker compose up -d --build                            # then open http://localhost:4173
+```
+
+From another device: `http://<that computer's address>:4173` (a name, such as a Tailscale MagicDNS
+name, goes in `ALLOWED_HOSTS`). **[Running Playlister in Docker](docs/docker.md)** has the rest:
+`docker run` without Compose, the settings, folders and permissions, moving your library over,
+opening it from other devices (Tailscale, HTTPS with Caddy), connecting your Spotify account,
+updating, and troubleshooting.
+
+### With Node.js (to try it, or to work on it)
+
 You need [Node.js](https://nodejs.org/) 20.19 or newer.
 
 ```sh
@@ -119,9 +143,13 @@ npm install
 npm run dev        # then open http://localhost:5173
 ```
 
-Or build once and serve the optimized version: `npm start` (http://localhost:4173).
+Or build once and serve the optimized version: `npm start` (http://localhost:4173). Run this way,
+it only answers this computer, until you give it a password and `HOST=0.0.0.0` in `.env`: see
+[Without Docker](docs/docker.md#without-docker), which also runs it as a service.
 
-The first time, you choose how to begin:
+### The first time
+
+You choose how to begin:
 
 - **Import from Spotify:** pick your Spotify data download. Get it at
   [spotify.com → Account → Privacy settings](https://www.spotify.com/account/privacy/) → *Download
@@ -134,27 +162,9 @@ The first time, you choose how to begin:
 - **Restore a backup** made by Playlister.
 
 Then set your **local music folder** in ⚙ Settings (the folder holding your `Artist/Album/`
-folders), if you have one. Optionally, add a free [Spotify API key](docs/spotify.md) to search
-Spotify and auto-link whole playlists.
-
-## Running it on a server
-
-Playlister isn't a static site: the page needs its server (your library, local files, the
-lookups on Spotify, YouTube and Bandcamp). It runs anywhere Node.js or Docker does: a home server,
-a NAS, a small VPS. Until it has a **password**, it only answers the machine it runs on.
-
-With Docker (`Dockerfile` and `compose.yaml` are included), from the project folder:
-
-```sh
-mkdir -p data                                           # your library (create it yourself)
-printf 'PLAYLISTER_PASSWORD=choose-a-good-one\nMUSIC_DIR=/mnt/media/music\n' >> .env
-docker compose up -d --build                            # then open http://<server>:4173
-```
-
-**[Running Playlister in Docker](docs/docker.md)** has the rest: `docker run` without Compose,
-the settings, folders and permissions, moving your library over, opening it from other devices
-(Tailscale, HTTPS with Caddy), connecting your Spotify account, updating, running it as a service
-without Docker, and troubleshooting.
+folders), if you have one; with Docker it's already set (`MUSIC_DIR`, seen inside as `/music`).
+Optionally, add a free [Spotify API key](docs/spotify.md) to search Spotify and auto-link whole
+playlists.
 
 ## Documentation
 
@@ -163,7 +173,7 @@ without Docker, and troubleshooting.
 | [User guide](docs/user-guide.md) | Home and the inbox; finding, selecting and organizing tracks; adding them; covers, lengths, the player and the queue; using it on a phone; stats; importing a newer Spotify export; backups; moving playlists to another service; keyboard shortcuts |
 | [Sources and playback](docs/sources-and-playback.md) | The core idea: one track, many sources. How each service plays (and its limits), how a source is chosen (and the play order you set), copies of a network music folder, and every way of linking tracks: local files, in-page search, quiet linking, auto-link |
 | [Spotify](docs/spotify.md) | Full tracks vs previews, the optional Spotify API key and account connection, and Spotify's rate limits |
-| [Running Playlister in Docker](docs/docker.md) | Running it on a server or NAS with Docker (or as a service): the password, folders, other devices, HTTPS, updating, troubleshooting |
+| [Running Playlister in Docker](docs/docker.md) | Running it with Docker (the recommended way) on your computer, a server or a NAS, or without Docker as a service: the password, folders, opening it from your phone and other devices, HTTPS, updating, troubleshooting |
 | [Your data and privacy](docs/data-and-privacy.md) | Where everything is stored, the CSV format (hand edits welcome), what leaves your computer, security, configuration |
 | [FAQ](docs/faq.md) | "Do I need Premium?", "Does it remove ads?", "Should I cancel Spotify?" and more |
 | [Development](docs/development.md) | How it's built, the project layout, how the pieces work together, and how to work on it |
