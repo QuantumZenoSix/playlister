@@ -8,18 +8,21 @@ import { expandHome, tildify } from './util.js';
  * Vite plugin that mounts the Playlister API on both `vite` (dev) and `vite preview`,
  * so a single command runs the whole app.
  *
- * @param {{ dataDir?: string, password?: string, open?: boolean }} options the server's own setup
- *   (from .env): dataDir: where the library lives (DATA_DIR); password: everyone signs in with it
- *   (PLAYLISTER_PASSWORD; Settings → Password can't change it then); open: without a password,
- *   answer every address, not just this computer (PLAYLISTER_OPEN=1). See auth.js. The rest is
- *   set in the app (Settings), and kept in the data folder.
+ * @param {{ dataDir?: string, password?: string, open?: boolean, musicMount?: string }} options the
+ *   server's own setup (from .env): dataDir: where the library lives (DATA_DIR); password: everyone
+ *   signs in with it (PLAYLISTER_PASSWORD; Settings → Password can't change it then); open: without
+ *   a password, answer every address, not just this computer (PLAYLISTER_OPEN=1). See auth.js.
+ *   musicMount: in a container, where the music is mounted (PLAYLISTER_MUSIC_MOUNT, set by the
+ *   image: /music). The rest is set in the app (Settings), and kept in the data folder.
  */
 export function playlister(options = {}) {
   let api;
   let dataDir;
 
   async function announce(server) {
-    const { musicDir, settings } = await api.library.config();
+    const { musicDir, chosenMusicDir, settings } = await api.library.config();
+    const music =
+      chosenMusicDir !== musicDir ? `${tildify(musicDir)}  (Settings has ${tildify(chosenMusicDir)}, not in this container: your music here)` : tildify(musicDir);
     const who = options.password
       ? 'everyone signs in (PLAYLISTER_PASSWORD)'
       : settings.password
@@ -28,7 +31,7 @@ export function playlister(options = {}) {
           ? 'anyone who can reach it, no password (PLAYLISTER_OPEN=1)'
           : 'this computer only (set a password to use it from elsewhere)';
     server.config.logger.info(
-      ['', '  ♪ Playlister', `    Library data: ${tildify(dataDir)}`, `    Local music:  ${tildify(musicDir)}`, `    Who can use it: ${who}`, ''].join('\n'),
+      ['', '  ♪ Playlister', `    Library data: ${tildify(dataDir)}`, `    Local music:  ${music}`, `    Who can use it: ${who}`, ''].join('\n'),
     );
     // (A data folder Docker made by itself belongs to root: nothing could be saved.)
     const writable = await fsp.mkdir(dataDir, { recursive: true }).then(() => fsp.access(dataDir, fs.constants.W_OK)).then(() => true, () => false);
@@ -61,9 +64,10 @@ export function playlister(options = {}) {
       api = createApi({
         root: config.root,
         dataDir,
-        // The music folder until one is chosen in Settings: /music where there is one (in Docker,
-        // where the music is mounted), else ~/Music.
-        musicDir: fs.existsSync('/music') ? '/music' : resolve('~/Music'),
+        // The music folder until one is chosen in Settings: in a container, where the music is
+        // mounted (/music); else ~/Music.
+        musicDir: options.musicMount ? resolve(options.musicMount) : resolve('~/Music'),
+        musicMount: options.musicMount ? resolve(options.musicMount) : null,
         password: options.password || '',
         open: Boolean(options.open),
       });

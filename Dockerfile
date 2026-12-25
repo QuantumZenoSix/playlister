@@ -27,9 +27,12 @@ RUN npm run build \
   && chmod 1777 node_modules/.vite node_modules/.vite-temp
 
 # The library lives in /data (mount it), your music in /music (mount it, read-only is fine).
+# PLAYLISTER_MUSIC_MOUNT says so: /music is the music folder here, and a music folder chosen outside
+# the container (running without Docker, a backup from another computer) that isn't here means it.
 # HOST=0.0.0.0 listens beyond the container; Playlister itself still only answers other addresses
 # once it has a password (PLAYLISTER_PASSWORD, or Settings → Password), or with PLAYLISTER_OPEN=1.
 ENV DATA_DIR=/data \
+    PLAYLISTER_MUSIC_MOUNT=/music \
     HOST=0.0.0.0
 USER node
 EXPOSE 4173

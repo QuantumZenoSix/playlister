@@ -272,7 +272,7 @@ function checkFolder(d, id) {
   return id || '';
 }
 
-export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, passwordFromEnv = false }) {
+export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, musicMount = null, passwordFromEnv = false }) {
   const db = createDb(dataDir);
   files.useIndexCache(path.join(dataDir, '.cache', 'music-index.json'));
   const settingsPath = path.join(dataDir, 'settings.json');
@@ -300,11 +300,19 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, passwo
     await writeAtomic(settingsPath, JSON.stringify(next, null, 2) + '\n');
   }
 
+  /**
+   * The music folder: the one chosen in Settings (or, until then, the default). In a container,
+   * your music is where the image mounts it (musicMount, /music): a folder chosen outside it (the
+   * same library run without Docker, a backup from another computer) that isn't there in the
+   * container means that one, and the setting stays as you chose it. → { musicDir (the one used),
+   * chosenMusicDir (the setting, or the default), settings }
+   */
   async function config() {
     const settings = await readSettings();
-    const musicDir =
-      typeof settings.musicDir === 'string' && settings.musicDir.trim() ? abs(settings.musicDir) : defaultMusicDir;
-    return { musicDir, settings };
+    const chosen = typeof settings.musicDir === 'string' && settings.musicDir.trim() ? abs(settings.musicDir) : defaultMusicDir;
+    let musicDir = chosen;
+    if (musicMount && chosen !== musicMount && !(await folderFound(chosen)) && (await folderFound(musicMount))) musicDir = musicMount;
+    return { musicDir, chosenMusicDir: chosen, settings };
   }
 
   async function requireDb() {
@@ -352,29 +360,30 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, passwo
   }
 
   /**
-   * Whether the music folder is there. On a network share even this can wait seconds behind a
-   * folder scan, so the answer is remembered and refreshed in the background (at most once a minute).
+   * Whether a folder (the music folder, the one mounted in a container) is there. On a network share
+   * even this can wait seconds behind a folder scan, so the answer is remembered and refreshed in
+   * the background (at most once a minute).
    */
-  let dirCheck = null; // { dir, found, at, pending }
-  async function musicDirFound(dir) {
-    const known = dirCheck?.dir === dir;
-    if (known && Date.now() - dirCheck.at < 60_000) return dirCheck.found;
+  const dirChecks = new Map(); // dir → { found, at, pending }
+  async function folderFound(dir) {
+    const known = dirChecks.get(dir);
+    if (known && Date.now() - known.at < 60_000) return known.found;
     const check = fsp.stat(dir).then(
       (st) => st.isDirectory(),
       () => false,
     );
     if (!known) {
-      dirCheck = { dir, found: await check, at: Date.now() };
-      return dirCheck.found;
+      const found = await check;
+      dirChecks.set(dir, { found, at: Date.now() });
+      return found;
     }
-    if (!dirCheck.pending) {
-      dirCheck.pending = true;
-      check.then((found) => {
-        if (dirCheck?.dir === dir) dirCheck = { dir, found, at: Date.now() };
-      });
+    if (!known.pending) {
+      known.pending = true;
+      check.then((found) => dirChecks.set(dir, { found, at: Date.now() }));
     }
-    return dirCheck.found;
+    return known.found;
   }
+  const musicDirFound = folderFound;
 
   async function musicDirOrThrow() {
     const { musicDir } = await config();
@@ -1984,13 +1993,15 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, passwo
 
     async snapshot() {
       const at = cursor(); // before loading: changes after this are sent again (harmless)
-      const { musicDir, settings } = await config();
+      const { musicDir, chosenMusicDir, settings } = await config();
       const data = await db.load();
       const found = await musicDirFound(musicDir);
       const info = {
         initialized: Boolean(data),
         musicDir: tildify(musicDir),
         musicDirFound: found,
+        // (In a container, when the folder chosen in Settings isn't there: the one used is the mounted one.)
+        musicDirChosen: chosenMusicDir !== musicDir ? tildify(chosenMusicDir) : null,
         dataDir: portable(dataDir),
         dataPath: tildify(dataDir),
         cursor: at,
@@ -2337,19 +2348,11 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, passwo
       const scan = find('music-index.json');
       if (scan) await writeAtomic(indexFile, scan);
       files.invalidateIndex();
-      const isDir = async (dir) => Boolean((await fsp.stat(dir).catch(() => null))?.isDirectory());
-      let { musicDir } = await config();
-      let musicDirFound = await isDir(musicDir);
-      // The backup's music folder isn't here, but this install has one of its own with music in
-      // it (in Docker, the folder mounted at /music): that one, then. Local links are relative to
-      // the music folder, so they carry over.
-      let musicDirFrom = null;
-      if (!musicDirFound && musicDir !== defaultMusicDir && (await fsp.readdir(defaultMusicDir).catch(() => [])).length) {
-        musicDirFrom = tildify(musicDir);
-        await writeSettings({ musicDir: undefined });
-        ({ musicDir } = await config());
-        musicDirFound = await isDir(musicDir);
-      }
+      dirChecks.clear();
+      // (In a container, a music folder from elsewhere that isn't there means the mounted one: see
+      // config. Local links are relative to the music folder, so they carry over.)
+      const { musicDir, chosenMusicDir } = await config();
+      const musicDirFound = await folderFound(musicDir);
       if (musicDirFound) files.warmIndex(musicDir);
       kickFill();
       kickCopies();
@@ -2362,7 +2365,7 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, passwo
         prefs: parse('ui-prefs.json'),
         musicDir: tildify(musicDir),
         musicDirFound,
-        musicDirFrom,
+        musicDirChosen: chosenMusicDir !== musicDir ? tildify(chosenMusicDir) : null,
         passwordRestored,
       };
     },
@@ -2375,7 +2378,7 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, passwo
         const st = await fsp.stat(dir).catch(() => null);
         if (!st?.isDirectory()) throw new HttpError(400, `Folder not found: ${tildify(dir)}`);
         await writeSettings({ musicDir: portable(dir) });
-        dirCheck = null;
+        dirChecks.clear();
         shareOf = null; // (is the new one on a share?)
         kickCopies(500);
         files.invalidateIndex();

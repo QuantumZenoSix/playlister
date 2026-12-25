@@ -1423,7 +1423,7 @@ export async function restoreBackup(file) {
       } catch {}
     }
     let message = `Restored ${plural(r.playlists, 'playlist')}${r.folders ? ` (in ${plural(r.folders, 'folder')})` : ''} and ${plural(r.tracks, 'track')}`;
-    if (r.musicDirFrom && r.musicDirFound) message += `. The backup’s music folder (${r.musicDirFrom}) isn’t on this computer, so this one’s is used: ${r.musicDir}`;
+    if (r.musicDirChosen && r.musicDirFound) message += `. Its music folder (${r.musicDirChosen}) isn’t in this container: your music here (${r.musicDir}) is used`;
     else if (!r.musicDirFound) message += `. Your local music folder (${r.musicDir}) isn’t on this computer: choose it in Settings`;
     if (r.passwordRestored) message += '. The backup’s password is the password now';
     toastAfterReload(message, r.musicDirFound ? 'info' : 'error');

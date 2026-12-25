@@ -19,6 +19,8 @@ export default defineConfig(({ mode }) => {
         dataDir: env.DATA_DIR,
         password: env.PLAYLISTER_PASSWORD,
         open: env.PLAYLISTER_OPEN === '1',
+        // (Set by the Docker image: where it mounts your music, /music.)
+        musicMount: env.PLAYLISTER_MUSIC_MOUNT,
       }),
     ],
     server: {

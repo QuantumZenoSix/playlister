@@ -117,9 +117,9 @@ saves what's there now to `backups/` first, then:
   and sign-in stay as they are when the backup has none, and a password in force (from `.env` or
   Settings) stays: an install without one takes the backup's;
 - the browser you restore in gets the backup's preferences;
-- if the backup's music folder isn't on this computer but this install has one of its own (in
-  Docker, the folder mounted at `/music`), that one is used; local links are relative to the music
-  folder, so they carry over. Otherwise you're told, and can choose it in Settings.
+- the music folder is the backup's. If it isn't on this computer: in Docker, your music at
+  `/music` plays instead (the setting stays as it was); otherwise you're told, and can choose it in
+  Settings. Local links are relative to the music folder, so they carry over.
 
 Not in a backup: what Playlister makes again by itself (the table above), your music files, and
 `.env`.
@@ -197,7 +197,9 @@ PLAYLISTER_OPEN=1            # no password, every address may use it (a network 
 ```
 
 Playlister serves on port 4173 however it runs (`npm run dev`, `npm start`, Docker): Vite's default
-for serving the built app. Its music folder, until you choose one in Settings, is `/music` where
-there is one (Docker), else `~/Music`.
+for serving the built app. Its music folder, until you choose one in Settings, is `~/Music`, or in
+Docker `/music`, where the image mounts your music; there, a music folder from outside the container
+that isn't in it (the same library run without Docker, a backup from another computer) means
+`/music` too, so the same setting works with and without Docker.
 
 To run it on a server (Docker, or as a service), see [Running Playlister in Docker](docker.md).

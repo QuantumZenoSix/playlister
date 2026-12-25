@@ -57,7 +57,7 @@
       return;
     }
     untrack(() => {
-      musicDir = store.info.musicDir;
+      musicDir = store.info.musicDirChosen ?? store.info.musicDir; // (the setting: see the note when it isn't the one used)
       copies.refresh();
       sp = { clientId: '', clientSecret: '' };
       error = '';
@@ -215,7 +215,7 @@
   async function submit(e) {
     e.preventDefault();
     const changes = {};
-    if (musicDir.trim() !== store.info.musicDir) changes.musicDir = musicDir.trim();
+    if (musicDir.trim() !== (store.info.musicDirChosen ?? store.info.musicDir)) changes.musicDir = musicDir.trim();
     if (sp.clientId.trim() || sp.clientSecret.trim()) {
       changes.spotifyApi = { clientId: sp.clientId.trim(), clientSecret: sp.clientSecret.trim() };
     }
@@ -250,7 +250,13 @@
             <input class="input mono" bind:value={musicDir} aria-label="Local music folder" spellcheck="false" />
             <button type="button" class="btn ghost sm side" onclick={browseMusic}><Icon name="folder" />Browse</button>
           </div>
-          {#if !info.musicDirFound}
+          {#if info.musicDirChosen && info.musicDirFound}
+            <p class="note">
+              <Icon name="check" />In this container your music is at <code>{info.musicDir}</code>, so that’s the one used. This
+              folder isn’t here: it’s kept for running Playlister without Docker (or on the computer it’s from). Links are saved
+              relative to the music folder, so they work in both.
+            </p>
+          {:else if !info.musicDirFound}
             <p class="note warn"><Icon name="alert" />Folder not found.</p>
           {:else}
             <p class="note">
