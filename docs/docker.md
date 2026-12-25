@@ -120,10 +120,12 @@ Spotify app's Redirect URIs too).
   mounted read-only (Playlister never changes your music). A new library's *Local music folder* is
   `/music` already. A library whose *Local music folder* is a path from outside the container
   (the same library run without Docker, say `/mnt/data/Music`, or a backup from another computer)
-  plays your music from `/music` when that path isn't in the container: the setting stays as it is,
-  so it still works without Docker, and Settings and the log say which is used
+  plays your music from `/music` when that path doesn't exist in the container: the setting stays
+  as it is, so it still works without Docker, and Settings and the log say which is used
   (`Local music:  /music  (Settings has /mnt/data/Music, not in this container: your music here)`).
-  Tracks' local files are saved relative to the music folder, so they're found in both.
+  Tracks' local files are saved relative to the music folder, so they're found in both. (Not when
+  `/music` is empty, which the log warns about, nor for a folder inside `/music`: those show as not
+  found.)
 
 - **Files you pick** (a Spotify export, your listening history): the file picker shows the
   container's folders, so put the file in `data/` (it's at `/data` inside), or mount another
@@ -270,7 +272,7 @@ Transparency); nothing else about it does.
 
 ## Spotify
 
-- **The API key** works as usual: Settings, or the environment variables above.
+- **The API key** works as usual: set it in Settings (it's kept in the data folder).
 - **Connecting your Spotify account** (for *Add what you're playing* and the
   [inbox](user-guide.md#home-and-the-inbox)) needs Playlister open at `http://127.0.0.1:4173`: Spotify
   only sends you back there. From another computer, do it once through an SSH tunnel:
@@ -400,7 +402,8 @@ code (a NAS's container app pulling an image by name). If you ever do:
 | `Blocked request. This host ("…") is not allowed.` | Add that name to `ALLOWED_HOSTS` in `.env` (not `vite.config.js`), then `docker compose up -d`. Already there? `ALLOWED_HOSTS` is probably in `.env` twice, and only the last line counts: put every name on one line, comma-separated. |
 | Another device can't reach it at all, with `npm run dev` or `npm start` | It listens on this computer only: `HOST=0.0.0.0` in `.env`, a password, and the port let through the firewall, or `tailscale serve` (see [From your phone](#from-your-phone-with-playlister-on-your-computer)). |
 | Spotify plays 30-second previews on your phone, though your account is connected (with Premium) | The phone opens Playlister with `http://`: full tracks need `https://` (`tailscale serve` and the full MagicDNS name: see [A home lab with Tailscale](#a-home-lab-with-tailscale)). *Settings → Playback → Spotify in this browser* says so. |
-| Local files show as not found | `DOCKER_MUSIC_DIR` in `.env` isn't your music folder (the log's `Local music:` line shows what's used), or it's empty: set it, then `docker compose up -d`. |
+| Local files show as not found | `DOCKER_MUSIC_DIR` in `.env` isn't your music folder (the log's `Local music:` line shows what's used, and warns when `/music` is empty): set it, then `docker compose up -d`. |
+| The log says `MUSIC_DIR` (or `SPOTIFY_CLIENT_ID`) `in .env isn't used any more` | From an older Playlister: Docker's music folder is now `DOCKER_MUSIC_DIR` (rename it, then `docker compose up -d`: until then `/music` is `~/Music`), and the Spotify key is set in *Settings → Spotify API* (enter it there once, then remove the lines). |
 | Spotify says the redirect URI is invalid, or connecting goes nowhere | Open Playlister at `http://127.0.0.1:4173` (from another computer, through the SSH tunnel: see [Spotify](#spotify)), and check that `http://127.0.0.1:4173/` is among your Spotify app's Redirect URIs. Playlister used to run `npm run dev` on 5173: a Spotify app set up then has `http://127.0.0.1:5173/` and needs the 4173 one added. |
 | Forgot the password | Change `PLAYLISTER_PASSWORD` and `docker compose up -d`. (A password set in Settings: remove `password` from `data/settings.json` and restart.) |
 | `docker compose ps` says `unhealthy` | `docker compose logs` says why. |

@@ -27,9 +27,10 @@
   let sp = $state({ clientId: '', clientSecret: '' }); // Spotify API (secret is write-only)
   let error = $state('');
   let saving = $state(false);
-  let withKey = $state(true); // put the credentials (Spotify key and account, a Settings password) in downloaded backups
+  let withKey = $state(true); // put the credentials (the Spotify key and account) in downloaded backups
   let pw = $state({ current: '', next: '', busy: false, error: '' }); // the password section
   let order = $state([...DEFAULT_PLAY_ORDER]); // Playback: the order sources are tried in (saved as it changes)
+  let orderMoves = $state(false); // (the list animates when you move a source, not when it's loaded as the window opens)
   let orderError = $state('');
 
   const info = $derived(store.info);
@@ -42,13 +43,9 @@
     lengths: store.tracks.filter((t) => Number(t.duration) > 0).length,
   });
   const when = (iso) => (iso ? new Date(iso).toLocaleDateString(undefined, { dateStyle: 'medium' }) : '');
-  /** What "Include credentials" puts in a backup (what's saved in Settings: a password from .env isn't in the data folder). */
+  /** What "Include credentials" puts in a backup. (Never the password: it belongs to the install, and a restore doesn't change it.) */
   const credentials = $derived(
-    [
-      info.spotifyApi?.configured && 'the Spotify API key',
-      info.spotifyUser?.connected && 'your Spotify account’s sign-in',
-      auth.required && !auth.fromEnv && 'the password',
-    ].filter(Boolean),
+    [info.spotifyApi?.configured && 'the Spotify API key', info.spotifyUser?.connected && 'your Spotify account’s sign-in'].filter(Boolean),
   );
 
   $effect(() => {
@@ -63,6 +60,7 @@
       error = '';
       saving = false;
       pw = { current: '', next: '', busy: false, error: '' };
+      orderMoves = false;
       order = [...chosenPlayOrder()];
       orderError = '';
       loadAuth();
@@ -93,6 +91,7 @@
   let pendingOrder = null;
   let savingOrder = false;
   function setOrder(next) {
+    orderMoves = true;
     order = next;
     orderError = '';
     pendingOrder = next;
@@ -128,6 +127,7 @@
   const dragging = (src) => Boolean(drag?.active && drag.src === src);
 
   function dragStart(e, src) {
+    orderMoves = true;
     if (e.button !== 0 || e.target.closest('button')) return;
     if (e.pointerType !== 'mouse' && !e.target.closest('.grip')) return;
     const li = e.currentTarget;
@@ -141,16 +141,19 @@
       drag.active = true;
     }
     e.preventDefault();
-    // Where its top would be in the list, and the slot that puts it among the others (their
-    // middles above its middle come before it).
+    // Where its top would be in the list, and the slot that puts it among the others: one it's
+    // passed (its middle beyond the other's middle, where the other shows now: below the dragged
+    // one, pushed down by it) comes before it. (Rows differ in height: measured as they stand.)
     const heights = new Map([...listEl.children].map((el) => [el.dataset.src, el.offsetHeight]));
     const gap = parseFloat(getComputedStyle(listEl).rowGap) || 0;
     const y = e.clientY - listEl.getBoundingClientRect().top - drag.grab;
     const middle = y + heights.get(drag.src) / 2;
     const others = drag.preview.filter((s) => s !== drag.src);
+    const was = drag.preview.indexOf(drag.src); // (the others before it now)
+    const self = heights.get(drag.src) + gap;
     let at = 0;
     let top = 0;
-    while (at < others.length && top + heights.get(others[at]) / 2 < middle) top += heights.get(others[at++]) + gap;
+    while (at < others.length && top + (at >= was ? self : 0) + heights.get(others[at]) / 2 < middle) top += heights.get(others[at++]) + gap;
     const preview = [...others.slice(0, at), drag.src, ...others.slice(at)];
     if (preview.join() !== drag.preview.join()) drag.preview = preview;
     drag.ty = y - top; // (follows the pointer, from its slot)
@@ -349,7 +352,7 @@
                 data-src={src}
                 class={{ lifted: dragging(src) }}
                 style:transform={dragging(src) ? `translateY(${drag.ty}px)` : null}
-                animate:flip={{ duration: dragging(src) ? 0 : 160 }}
+                animate:flip={{ duration: dragging(src) || !orderMoves ? 0 : 160 }}
                 onpointerdown={(e) => dragStart(e, src)}
                 onpointermove={dragMove}
                 onpointerup={dragEnd}

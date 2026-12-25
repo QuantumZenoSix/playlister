@@ -377,7 +377,8 @@ export class SoundCloudEngine {
 
 /**
  * The tracks of a SoundCloud set (a playlist or album), read from SoundCloud's player, in a hidden
- * window of its own: oEmbed doesn't list them. → [{ title, artist, album, duration, soundcloud, art }]
+ * window of its own: oEmbed doesn't list them. → { tracks: [{ title, artist, album, duration,
+ * soundcloud, art }], total: how many the set has (some may never get their details) }
  */
 export async function soundCloudSetTracks(url, { name = '' } = {}) {
   const SC = await loadSoundCloudApi();
@@ -404,7 +405,7 @@ export async function soundCloudSetTracks(url, { name = '' } = {}) {
       await new Promise((r) => setTimeout(r, 500));
       sounds = await getSounds();
     }
-    return sounds.filter((s) => s?.title && s.permalink_url).map((s) => soundTrack(s, name));
+    return { tracks: sounds.filter((s) => s?.title && s.permalink_url).map((s) => soundTrack(s, name)), total: sounds.length };
   } finally {
     iframe.remove();
   }

@@ -73,7 +73,7 @@ plays short previews (30 seconds or less). That's Spotify's rule; Playlister can
 
 **Without Premium**, or when previews are all you get: Playlister notices (the player reports a
 length of half a minute or less for a track that's minutes long), carries on from the track's
-YouTube, Bandcamp or local version, plays those first from then on, and looks for YouTube versions
+YouTube, Bandcamp, SoundCloud or local version, plays those first from then on, and looks for YouTube versions
 of tracks that only have Spotify. A track only Spotify has still plays its preview and moves on. See
 [How a source is chosen](sources-and-playback.md#how-a-source-is-chosen). **Settings → Spotify
 playback** shows which applies in this browser and lets you set it yourself.

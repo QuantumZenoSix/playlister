@@ -21,6 +21,12 @@ export default defineConfig(({ mode }) => {
         open: env.PLAYLISTER_OPEN === '1',
         // (Set by the Docker image: where it mounts your music, /music.)
         musicMount: env.PLAYLISTER_MUSIC_MOUNT,
+        // (Settings that moved out of .env: a warning if they're still in it. With Docker, Compose
+        // passes their names on as PLAYLISTER_OLD_ENV.)
+        oldEnv: [
+          ...['MUSIC_DIR', 'SPOTIFY_CLIENT_ID', 'SPOTIFY_CLIENT_SECRET'].filter((k) => env[k]),
+          ...String(env.PLAYLISTER_OLD_ENV ?? '').split(/\s+/).filter(Boolean),
+        ],
       }),
     ],
     server: {

@@ -272,7 +272,7 @@ function checkFolder(d, id) {
   return id || '';
 }
 
-export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, musicMount = null, passwordFromEnv = false }) {
+export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, musicMount = null }) {
   const db = createDb(dataDir);
   files.useIndexCache(path.join(dataDir, '.cache', 'music-index.json'));
   const settingsPath = path.join(dataDir, 'settings.json');
@@ -303,15 +303,18 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, musicM
   /**
    * The music folder: the one chosen in Settings (or, until then, the default). In a container,
    * your music is where the image mounts it (musicMount, /music): a folder chosen outside it (the
-   * same library run without Docker, a backup from another computer) that isn't there in the
-   * container means that one, and the setting stays as you chose it. → { musicDir (the one used),
-   * chosenMusicDir (the setting, or the default), settings }
+   * same library run without Docker, a backup from another computer) that doesn't exist in the
+   * container means that one, as long as there's music in it; the setting stays as you chose it.
+   * (Not a folder inside /music that's gone, nor one that's there but not answering: those show
+   * as not found.) → { musicDir (the one used), chosenMusicDir (the setting, or the default), settings }
    */
   async function config() {
     const settings = await readSettings();
     const chosen = typeof settings.musicDir === 'string' && settings.musicDir.trim() ? abs(settings.musicDir) : defaultMusicDir;
     let musicDir = chosen;
-    if (musicMount && chosen !== musicMount && !(await folderFound(chosen)) && (await folderFound(musicMount))) musicDir = musicMount;
+    if (musicMount && !isInside(musicMount, chosen) && (await folderState(chosen)) === 'missing' && (await hasEntries(musicMount))) {
+      musicDir = musicMount;
+    }
     return { musicDir, chosenMusicDir: chosen, settings };
   }
 
@@ -360,29 +363,38 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, musicM
   }
 
   /**
-   * Whether a folder (the music folder, the one mounted in a container) is there. On a network share
-   * even this can wait seconds behind a folder scan, so the answer is remembered and refreshed in
-   * the background (at most once a minute).
+   * What's at a folder (the music folder, the one mounted in a container). On a network share even
+   * this can wait seconds behind a folder scan, so answers are remembered and refreshed in the
+   * background (at most once a minute).
    */
-  const dirChecks = new Map(); // dir → { found, at, pending }
-  async function folderFound(dir) {
-    const known = dirChecks.get(dir);
-    if (known && Date.now() - known.at < 60_000) return known.found;
-    const check = fsp.stat(dir).then(
-      (st) => st.isDirectory(),
-      () => false,
-    );
+  const probes = new Map(); // `${kind} ${dir}` → { value, at, pending }
+  async function probe(kind, dir, look) {
+    const key = `${kind} ${dir}`;
+    const known = probes.get(key);
+    if (known && Date.now() - known.at < 60_000) return known.value;
+    const answer = look(dir);
     if (!known) {
-      const found = await check;
-      dirChecks.set(dir, { found, at: Date.now() });
-      return found;
+      const value = await answer;
+      probes.set(key, { value, at: Date.now() });
+      return value;
     }
     if (!known.pending) {
       known.pending = true;
-      check.then((found) => dirChecks.set(dir, { found, at: Date.now() }));
+      answer.then((value) => probes.set(key, { value, at: Date.now() }));
     }
-    return known.found;
+    return known.value;
   }
+  /** 'ok' (a folder), 'missing' (nothing there, or not a folder) or 'error' (it didn't answer: a share away). */
+  const folderState = (dir) =>
+    probe('state', dir, (d) =>
+      fsp.stat(d).then(
+        (st) => (st.isDirectory() ? 'ok' : 'missing'),
+        (err) => (err.code === 'ENOENT' || err.code === 'ENOTDIR' ? 'missing' : 'error'),
+      ),
+    );
+  const folderFound = async (dir) => (await folderState(dir)) === 'ok';
+  /** The folder has something in it. */
+  const hasEntries = (dir) => probe('entries', dir, (d) => fsp.readdir(d).then((names) => names.length > 0, () => false));
   const musicDirFound = folderFound;
 
   async function musicDirOrThrow() {
@@ -517,9 +529,9 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, musicM
     const entries = Object.fromEntries(Object.entries(raw).map(([k, v]) => [k, new Uint8Array(v)]));
     const { spotifyApi, spotifyUser: account, password, ...withoutSecret } = settings;
     const json = (v) => strToU8(JSON.stringify(v, null, 2) + '\n');
-    // (A password saved in Settings isn't the one in force while .env sets one: left out then.)
-    const credentials = { spotifyApi, spotifyUser: account, ...(passwordFromEnv ? {} : { password }) };
-    entries['settings.json'] = json(includeSecrets ? { ...withoutSecret, ...credentials } : withoutSecret);
+    // (Never the password: who may sign in belongs to the install, and a restore doesn't change it.)
+    void password;
+    entries['settings.json'] = json(includeSecrets ? { ...withoutSecret, spotifyApi, spotifyUser: account } : withoutSecret);
     if (job?.proposals?.some((p) => !p.linked)) {
       const { cancel, ...rest } = job;
       entries['autolink-review.json'] = json({ ...rest, status: rest.status === 'running' ? 'cancelled' : rest.status });
@@ -798,6 +810,12 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, musicM
   let inboxMeta = null; // { userId, found, playlistId, name, public, snapshot, total, checkedAt, error }
   let inboxCheck = null;
   const loadInboxMeta = async () => (inboxMeta ??= await fsp.readFile(inboxMetaFile, 'utf8').then(JSON.parse, () => ({})));
+  /** Another Spotify account (or none): its access token and where its inbox playlist is go. */
+  async function forgetAccount() {
+    access = null;
+    inboxMeta = {};
+    await writeAtomic(inboxMetaFile, '{}').catch(() => {});
+  }
   async function saveInboxMeta(patch) {
     inboxMeta = { ...(await loadInboxMeta()), ...patch };
     await writeAtomic(inboxMetaFile, JSON.stringify(inboxMeta)).catch(() => {});
@@ -2012,9 +2030,11 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, musicM
           const c = await spotifyCreds();
           return c ? { configured: true, clientId: `${c.clientId.slice(0, 6)}…` } : { configured: false };
         })(),
-        spotifyUser: settings.spotifyUser?.refreshToken
-          ? { connected: true, name: settings.spotifyUser.name ?? '', canStream: spotifyUser.canStream(settings.spotifyUser.scope) }
-          : { connected: false },
+        // (An account without the key it was signed in with can't be used: as good as not connected.)
+        spotifyUser:
+          settings.spotifyUser?.refreshToken && (await spotifyCreds())
+            ? { connected: true, name: settings.spotifyUser.name ?? '', canStream: spotifyUser.canStream(settings.spotifyUser.scope) }
+            : { connected: false },
         playOrder: playOrderOf(settings),
       };
       if (!data) return { tracks: [], playlists: [], folders: [], sources: [...PLAY_SOURCES], info };
@@ -2309,22 +2329,32 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, musicM
       };
       // Settings become the backup's, all of them (music folder, play order, copies, the playlists
       // the inbox skips…): one you changed since, or that the backup leaves at its default, goes
-      // back too. Kept from this install: the Spotify key and account when the backup was made
-      // without credentials, and who may sign in: a password in force stays; an install without
-      // one takes the backup's (only this computer can use an install without a password).
+      // back too. (A zip without settings.json leaves them as they are.) Kept from this install:
+      // - the Spotify key and the account signed in with it, which go together: a backup made
+      //   without credentials leaves this install's; an older one with only the account (its key
+      //   came from .env then) keeps this install's key for it;
+      // - who may sign in: a restore never changes the password (an older backup can carry one
+      //   nobody remembers).
       const saved = parse('settings.json');
       const current = await readSettings();
-      const patch = Object.fromEntries(Object.keys(current).map((k) => [k, undefined]));
-      Object.assign(patch, isObject(saved) ? saved : {});
-      if (!isObject(saved?.spotifyApi) && !isObject(saved?.spotifyUser)) {
-        patch.spotifyApi = current.spotifyApi;
-        patch.spotifyUser = current.spotifyUser;
+      const restoredAt = new Date().toISOString();
+      let account = current.spotifyUser;
+      if (isObject(saved)) {
+        const patch = Object.fromEntries(Object.keys(current).map((k) => [k, undefined]));
+        Object.assign(patch, saved);
+        if (!isObject(saved.spotifyApi)) {
+          patch.spotifyApi = current.spotifyApi;
+          if (!isObject(saved.spotifyUser)) patch.spotifyUser = current.spotifyUser;
+        }
+        patch.password = current.password;
+        patch.library = { ...(isObject(saved.library) ? saved.library : {}), restoredAt };
+        await writeSettings(patch);
+        account = patch.spotifyUser;
+      } else {
+        await writeSettings({ library: { ...(isObject(current.library) ? current.library : {}), restoredAt } });
       }
-      const passwordInForce = passwordFromEnv || Boolean(isObject(current.password) && current.password.hash);
-      const passwordRestored = !passwordInForce && isObject(saved?.password) && Boolean(saved.password.salt && saved.password.hash);
-      patch.password = passwordRestored ? saved.password : current.password;
-      patch.library = { ...(isObject(saved?.library) ? saved.library : {}), restoredAt: new Date().toISOString() };
-      await writeSettings(patch);
+      // Another Spotify account: nothing kept for the one before (its token, where its inbox is).
+      if ((account?.refreshToken ?? '') !== (current.spotifyUser?.refreshToken ?? '')) await forgetAccount();
 
       // Unreviewed auto-link matches.
       const review = parse('autolink-review.json');
@@ -2348,7 +2378,7 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, musicM
       const scan = find('music-index.json');
       if (scan) await writeAtomic(indexFile, scan);
       files.invalidateIndex();
-      dirChecks.clear();
+      probes.clear();
       // (In a container, a music folder from elsewhere that isn't there means the mounted one: see
       // config. Local links are relative to the music folder, so they carry over.)
       const { musicDir, chosenMusicDir } = await config();
@@ -2366,7 +2396,6 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, musicM
         musicDir: tildify(musicDir),
         musicDirFound,
         musicDirChosen: chosenMusicDir !== musicDir ? tildify(chosenMusicDir) : null,
-        passwordRestored,
       };
     },
 
@@ -2378,7 +2407,7 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, musicM
         const st = await fsp.stat(dir).catch(() => null);
         if (!st?.isDirectory()) throw new HttpError(400, `Folder not found: ${tildify(dir)}`);
         await writeSettings({ musicDir: portable(dir) });
-        dirChecks.clear();
+        probes.clear();
         shareOf = null; // (is the new one on a share?)
         kickCopies(500);
         files.invalidateIndex();
@@ -3494,6 +3523,11 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, musicM
       access = { accessToken: t.accessToken, expiresAt: t.expiresAt };
       const profile = await spotifyUser.me(t.accessToken).catch(() => null);
       const name = profile?.display_name || profile?.id || '';
+      // (Another account than the inbox was found for: it's looked for again, in this one's playlists.)
+      if (profile?.id && (await loadInboxMeta()).userId && inboxMeta.userId !== profile.id) {
+        await forgetAccount();
+        access = { accessToken: t.accessToken, expiresAt: t.expiresAt };
+      }
       await writeSettings({ spotifyUser: { refreshToken: t.refreshToken, name, scope: spotifyUser.SCOPES } });
       return { name, origin: login.origin };
     },

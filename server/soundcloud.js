@@ -93,6 +93,8 @@ export async function resolveShortLink(value) {
     const location = res.headers.get('location');
     if (res.status < 300 || res.status >= 400 || !location) return null;
     next = new URL(location, next).href;
+    // (Only followed within SoundCloud: its share links, and the app links they once went through.)
+    if (!/(^|\.)soundcloud\.com$|^soundcloud\.app\.goo\.gl$/i.test(new URL(next).hostname)) return null;
   }
   return null;
 }

@@ -177,14 +177,31 @@ function makeIndex(dir, rels, at) {
   return { dir, at, files, byWord, byBase, rels: new Set(rels) };
 }
 
-async function loadCached(dir) {
-  if (!cacheFile) return null;
+/**
+ * The saved scans, one per music folder (the last few): switching between two (say your music at
+ * /mnt/data/Music when running on the computer, and at /music in Docker) doesn't rescan each time.
+ * → { [dir]: { at, files } } (an older file held just one: { dir, at, files })
+ */
+const KEEP_SCANS = 3;
+async function savedScans() {
+  if (!cacheFile) return {};
   try {
     const saved = JSON.parse(await fsp.readFile(cacheFile, 'utf8'));
-    return saved?.dir === dir && Array.isArray(saved.files) ? makeIndex(dir, saved.files, saved.at) : null;
-  } catch {
-    return null;
-  }
+    if (saved?.scans && typeof saved.scans === 'object') return saved.scans;
+    if (typeof saved?.dir === 'string' && Array.isArray(saved.files)) return { [saved.dir]: { at: saved.at, files: saved.files } };
+  } catch {}
+  return {};
+}
+
+async function loadCached(dir) {
+  const scan = (await savedScans())[dir];
+  return scan && Array.isArray(scan.files) ? makeIndex(dir, scan.files, scan.at) : null;
+}
+
+async function saveScan(dir, at, files) {
+  const scans = { ...(await savedScans()), [dir]: { at, files } };
+  const kept = Object.entries(scans).sort((a, b) => (b[1].at ?? 0) - (a[1].at ?? 0)).slice(0, KEEP_SCANS);
+  await writeAtomic(cacheFile, JSON.stringify({ scans: Object.fromEntries(kept) }));
 }
 
 function build(dir) {
@@ -192,7 +209,7 @@ function build(dir) {
   const promise = (async () => {
     const rels = await walk(dir);
     index = makeIndex(dir, rels, Date.now());
-    if (cacheFile) writeAtomic(cacheFile, JSON.stringify({ dir, at: index.at, files: rels })).catch(() => {});
+    if (cacheFile) saveScan(dir, index.at, rels).catch(() => {});
     return index;
   })().finally(() => {
     if (building?.promise === promise) building = null;

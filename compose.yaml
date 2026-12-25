@@ -17,6 +17,8 @@ services:
       ALLOWED_HOSTS: ${ALLOWED_HOSTS:-}
       # Careful: 1 = no password, every address may use it (a network you fully trust)
       PLAYLISTER_OPEN: ${PLAYLISTER_OPEN:-}
+      # (Names of settings an older .env still has that aren't read any more: the log says so.)
+      PLAYLISTER_OLD_ENV: "${MUSIC_DIR:+MUSIC_DIR} ${SPOTIFY_CLIENT_ID:+SPOTIFY_CLIENT_ID} ${SPOTIFY_CLIENT_SECRET:+SPOTIFY_CLIENT_SECRET}"
     volumes:
       # The library: tracks, playlists, plays, settings, backups. The container runs as uid 1000:
       # this folder must be writable by it (or set `user:` below to your own uid:gid).

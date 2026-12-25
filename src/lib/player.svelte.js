@@ -747,7 +747,7 @@ class Player {
     const full = Math.abs(d - known) <= Math.max(5, known * 0.05);
     if (preview && setSpotifyPreviews(true)) {
       toast(
-        'Spotify only plays short previews in this browser (for full tracks, log in to Spotify here with Premium). Playlister now plays the YouTube, Bandcamp or local version first, and looks for YouTube versions of tracks that only have Spotify. (Settings → Playback)',
+        'Spotify only plays short previews in this browser (for full tracks, log in to Spotify here with Premium). Playlister now plays the YouTube, Bandcamp, SoundCloud or local version first, and looks for YouTube versions of tracks that only have Spotify. (Settings → Playback)',
         'wait',
         { duration: 16_000 },
       );

@@ -169,8 +169,11 @@ export async function addLinkUrl(url, playlistId = null) {
     const origin = ORIGIN[r.source];
     // A SoundCloud set: its tracks come from SoundCloud's player (the link details don't list them).
     if (r.source === 'soundcloud' && r.kind === 'set') {
-      const tracks = await soundCloudSetTracks(r.url, { name: r.name });
+      const { tracks, total } = await soundCloudSetTracks(r.url, { name: r.name });
       if (!tracks.length) return toast('SoundCloud’s player didn’t list any tracks for that set', 'error');
+      if (tracks.length < total) {
+        toast(`SoundCloud’s player only gave the details of ${tracks.length} of the set’s ${total} tracks: the others may be private or removed`, 'wait', { duration: 10_000 });
+      }
       const rows = (await api('/inspect/existing', { method: 'POST', body: { tracks } }).catch(() => null))?.tracks ?? tracks;
       return openBatch({ title: `Add set “${r.name}”`, playlistId, items: rows, origin });
     }
@@ -1373,20 +1376,23 @@ export async function exportTuneMyMusic(target) {
   }
 }
 
-/** This page's own preferences (sidebar width, open folders, volume…), kept in backups too. */
+/**
+ * This browser's own preferences (sidebar width, open folders, volume…), kept in backups too. Not
+ * the plays it's still to send to the server (Stats counts them where they were played).
+ */
+const isPagePref = (k) => typeof k === 'string' && k.startsWith('playlister:') && !k.startsWith('playlister:listening:') && k !== 'playlister:plays-pending';
 function pagePrefs() {
   const prefs = {};
   try {
     for (let i = 0; i < localStorage.length; i++) {
       const k = localStorage.key(i);
-      // (Not a play in progress in this tab: Stats counts it here.)
-      if (k?.startsWith('playlister:') && !k.startsWith('playlister:listening:')) prefs[k] = localStorage.getItem(k);
+      if (isPagePref(k)) prefs[k] = localStorage.getItem(k);
     }
   } catch {}
   return prefs;
 }
 
-/** Downloads a backup of everything; `includeSecrets: false` leaves the credentials out (Spotify key and account, a Settings password). */
+/** Downloads a backup of everything; `includeSecrets: false` leaves the credentials out (the Spotify key and account). */
 export async function downloadBackup({ includeSecrets = true } = {}) {
   try {
     const name = await download('/backup', { prefs: pagePrefs(), includeSecrets });
@@ -1412,20 +1418,17 @@ export async function restoreBackup(file) {
   try {
     const r = await store.restore(file);
     // This browser's preferences become the backup's (one set since, that the backup doesn't have,
-    // goes back to its default), except a play in progress, which Stats still has to count.
+    // goes back to its default); plays still to be sent stay (see isPagePref).
     if (r.prefs && typeof r.prefs === 'object') {
       try {
         const mine = Array.from({ length: localStorage.length }, (_, i) => localStorage.key(i));
-        for (const k of mine) if (k?.startsWith('playlister:') && !k.startsWith('playlister:listening:') && !(k in r.prefs)) localStorage.removeItem(k);
-        for (const [k, v] of Object.entries(r.prefs)) {
-          if (k.startsWith('playlister:') && !k.startsWith('playlister:listening:') && typeof v === 'string') localStorage.setItem(k, v);
-        }
+        for (const k of mine) if (isPagePref(k) && !(k in r.prefs)) localStorage.removeItem(k);
+        for (const [k, v] of Object.entries(r.prefs)) if (isPagePref(k) && typeof v === 'string') localStorage.setItem(k, v);
       } catch {}
     }
     let message = `Restored ${plural(r.playlists, 'playlist')}${r.folders ? ` (in ${plural(r.folders, 'folder')})` : ''} and ${plural(r.tracks, 'track')}`;
     if (r.musicDirChosen && r.musicDirFound) message += `. Its music folder (${r.musicDirChosen}) isn’t in this container: your music here (${r.musicDir}) is used`;
     else if (!r.musicDirFound) message += `. Your local music folder (${r.musicDir}) isn’t on this computer: choose it in Settings`;
-    if (r.passwordRestored) message += '. The backup’s password is the password now';
     toastAfterReload(message, r.musicDirFound ? 'info' : 'error');
     location.reload(); // so the restored page preferences (sidebar, folders, volume) apply too
     return true;

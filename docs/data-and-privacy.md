@@ -26,12 +26,12 @@ what you've made (all of it in a [backup](#backups)); in `backups/`, automatic b
 | `removed.csv` | Tracks you took out of playlists and playlists you deleted (a newer Spotify import asks before bringing them back) | Yes |
 | `inbox.csv` | Each track seen in your Spotify playlist named *Playlister* (by Spotify ID, with its title, artist and album) and what became of it: put into a playlist (which), already in one, left out, or still to do. See [the inbox](user-guide.md#home-and-the-inbox) | Yes |
 | `plays.csv` | What you've listened to in Playlister, for [Stats](user-guide.md#stats): one row per play (when, for how long, from which source, the track's title, artist and album, and the playlist it played from). Also your Spotify listening history, if you [added it](user-guide.md#adding-your-spotify-listening-history): only when, for how long, and the title, artist and album; Spotify's file also has IP addresses, countries and devices, which are never read into it. Kept through *Start over*; delete the file to clear your history | Yes |
-| `settings.json` | Local music folder, how the library was set up, copies on this computer, the order sources play in (if you changed it), the playlists the inbox never suggests; and the credentials: the Spotify API key, your Spotify account's sign-in, a password set in Settings | Yes (the credentials if you tick *Include credentials*) |
+| `settings.json` | Local music folder, how the library was set up, copies on this computer, the order sources play in (if you changed it), the playlists the inbox never suggests; the credentials: the Spotify API key and your Spotify account's sign-in; a password set in Settings | Yes (the credentials if you tick *Include credentials*; never the password) |
 | `backups/` | Automatic backups (zip), made before any import, restore or start over | No: they're backups |
 | `local-copies/` | Copies of the audio files your tracks use, when the music folder is on a network share (see [Sources and playback](sources-and-playback.md#local-files)) | No: copied again |
 | `.cache/autolink-review.json` | Auto-link matches waiting for review | Yes |
 | `.cache/autolink-memory.json` | Remembered search results (30 days) | Yes |
-| `.cache/music-index.json` | The list of audio files in your local music folder (rebuilt in the background) | Yes (saves rescanning a big or network folder) |
+| `.cache/music-index.json` | The list of audio files in your local music folder, for the last few folders used (so switching between running in Docker, with the music at `/music`, and without, doesn't rescan); rebuilt in the background | Yes (saves rescanning a big or network folder, at the same path) |
 | `.cache/fill-tried.json` | Length and cover lookups that found nothing (not retried) | No: made again |
 | `.cache/limits.json` | Waits a service asked for that outlast a restart | No |
 | `.cache/art/` | Local files' covers, one per album folder | No: read again from your files |
@@ -103,8 +103,8 @@ right back where you were, on this computer or on a fresh install (once its serv
 - the inbox's record, `inbox.csv` (which tracks from your Spotify *Playlister* playlist were handled, and how);
 - `settings.json`, every setting: the local music folder, the order sources play in, copies on this
   computer, the playlists the inbox skips; and, if **Include credentials** is ticked (it is at
-  first), the Spotify API key, your Spotify account's sign-in and a password set in Settings. Untick
-  it before sharing a backup with anyone;
+  first), the Spotify API key and your Spotify account's sign-in. Untick it before sharing a backup
+  with anyone. (Never the password: who may sign in belongs to the install where it's set);
 - unreviewed auto-link matches, remembered search results and the music-folder scan;
 - what the browser you download it in keeps for itself (above): its layout, volume, which players
   show and the other preferences, what was playing, and the waveforms it measured.
@@ -113,9 +113,10 @@ right back where you were, on this computer or on a fresh install (once its serv
 saves what's there now to `backups/` first, then:
 
 - the library, the inbox, the auto-link matches and the scan become the backup's;
-- every setting becomes the backup's, including ones you changed since; except that the Spotify key
-  and sign-in stay as they are when the backup has none, and a password in force (from `.env` or
-  Settings) stays: an install without one takes the backup's;
+- every setting becomes the backup's, including ones you changed since (a zip without
+  `settings.json` leaves them as they are); except that the Spotify key and sign-in stay as they are
+  when the backup has none (an older backup with only the sign-in keeps this install's key for it),
+  and the password: a restore never changes who may sign in;
 - the browser you restore in gets the backup's preferences;
 - the music folder is the backup's. If it isn't on this computer: in Docker, your music at
   `/music` plays instead (the setting stays as it was); otherwise you're told, and can choose it in
@@ -146,8 +147,8 @@ to a service when a feature needs it, and only sends what that feature needs:
 Your music files, your local file paths, your playlists as a whole and the CSV files are never
 sent anywhere. TuneMyMusic only gets a file if you upload one yourself.
 
-The embedded Spotify and YouTube players are those services' own players, so they follow those
-services' own privacy policies (YouTube's is loaded in its privacy-enhanced "nocookie" mode).
+The embedded Spotify, YouTube and SoundCloud players are those services' own players, so they follow
+those services' own privacy policies (YouTube's is loaded in its privacy-enhanced "nocookie" mode).
 
 ## Security
 
@@ -162,8 +163,8 @@ services' own privacy policies (YouTube's is loaded in its privacy-enhanced "noc
   session cookie (HttpOnly, 30 days), signed with a key in `.cache/session-key`; changing or
   removing the password signs every other device out. Wrong passwords are slowed down, and after
   10 in 15 minutes from one address, refused for a while. Forgot it? Remove `password` from
-  `settings.json` (or change `PLAYLISTER_PASSWORD`) and restart. A backup without the Spotify key
-  leaves the password out too, and restoring a backup never changes the password.
+  `settings.json` (or change `PLAYLISTER_PASSWORD`) and restart. Backups never hold the password,
+  and restoring one never changes it.
 - **On the internet,** put it behind HTTPS (a reverse proxy such as Caddy), or keep it on a private
   network like Tailscale: a password sent over plain HTTP can be read along the way.
 - API requests need a custom header that other websites can't send. Names other than IP

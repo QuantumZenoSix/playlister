@@ -61,7 +61,7 @@ in `tracks.csv` gets its own icon and field (links only; they open on that platf
   in to Spotify in this browser. Through your connected account, it's always full tracks: see
   [Full tracks or previews](spotify.md#full-tracks-or-previews).)
   Spotify's player doesn't say, but the length it reports does: half a minute or less for a track
-  that's minutes long. Playlister notices, the track carries on from its YouTube, Bandcamp or local
+  that's minutes long. Playlister notices, the track carries on from its YouTube, Bandcamp, SoundCloud or local
   version, and from then on Spotify goes **last** in that browser, whatever the order in Settings;
   opening a playlist also looks for YouTube versions of tracks that only have Spotify. A track only
   Spotify has still plays its preview, then the next track starts. A Spotify track that plays in

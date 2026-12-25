@@ -13,7 +13,8 @@ import { expandHome, tildify } from './util.js';
  *   signs in with it (PLAYLISTER_PASSWORD; Settings → Password can't change it then); open: without
  *   a password, answer every address, not just this computer (PLAYLISTER_OPEN=1). See auth.js.
  *   musicMount: in a container, where the music is mounted (PLAYLISTER_MUSIC_MOUNT, set by the
- *   image: /music). The rest is set in the app (Settings), and kept in the data folder.
+ *   image: /music). oldEnv: variables set that aren't read any more (a warning each). The rest is
+ *   set in the app (Settings), and kept in the data folder.
  */
 export function playlister(options = {}) {
   let api;
@@ -39,6 +40,25 @@ export function playlister(options = {}) {
       const uid = process.getuid?.();
       server.config.logger.warn(
         `  ⚠ Can't write to ${dataDir}: nothing can be saved. Make it writable by the user Playlister runs as${uid != null ? ` (uid ${uid})` : ''}.\n`,
+      );
+    }
+    // (In a container, nothing mounted at /music: DOCKER_MUSIC_DIR isn't set, or isn't your music.)
+    const mount = options.musicMount && path.resolve(options.musicMount);
+    if (mount && !(await fsp.readdir(mount).catch(() => [])).length) {
+      server.config.logger.warn(
+        `  ⚠ ${mount} is empty: your music isn't mounted there. Set DOCKER_MUSIC_DIR in .env to the folder with your music, then docker compose up -d.\n`,
+      );
+    }
+    // (Settings that moved out of .env: they'd do nothing there now.)
+    const old = new Set(options.oldEnv ?? []);
+    if (old.has('MUSIC_DIR')) {
+      server.config.logger.warn(
+        `  ⚠ MUSIC_DIR in .env isn't used any more: ${mount ? 'rename it DOCKER_MUSIC_DIR (until then, /music is ~/Music)' : 'the music folder is set in Settings → Local music folder'}.\n`,
+      );
+    }
+    if (old.has('SPOTIFY_CLIENT_ID') || old.has('SPOTIFY_CLIENT_SECRET')) {
+      server.config.logger.warn(
+        '  ⚠ SPOTIFY_CLIENT_ID / SPOTIFY_CLIENT_SECRET in .env aren\'t used any more: the Spotify API key is set in Settings → Spotify API (enter it there once, then remove them).\n',
       );
     }
   }

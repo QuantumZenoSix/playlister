@@ -21,7 +21,7 @@ all work without it. You need it for three things, all Spotify's rules:
 
 - **Full Spotify tracks**, in Spotify's embedded player or through your connected account (which
   also works on phones). Without Premium, Spotify plays short previews; Playlister notices that
-  and plays the track's YouTube, Bandcamp or local version first instead, and looks for YouTube
+  and plays the track's YouTube, Bandcamp, SoundCloud or local version first instead, and looks for YouTube
   versions of tracks that only have Spotify.
 - **The Spotify API key** (searching Spotify, *Auto-link Spotify*): since February 2026, only a
   Premium account can make and keep a Spotify developer app.
