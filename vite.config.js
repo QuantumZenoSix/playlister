@@ -3,7 +3,9 @@ import { svelte } from '@sveltejs/vite-plugin-svelte';
 import { playlister } from './server/plugin.js';
 
 export default defineConfig(({ mode }) => {
-  // Optional defaults from the environment or a local .env file (the in-app settings win).
+  // The server's own setup, from the environment or a local .env file: what has to be known before
+  // Playlister starts. Everything else (music folder, Spotify key…) is set in the app: Settings,
+  // saved in the data folder.
   const env = loadEnv(mode, process.cwd(), '');
   const host = env.HOST || '127.0.0.1';
   // Names other than localhost and IP addresses you'll open it by (Vite refuses unknown names, which
@@ -14,10 +16,7 @@ export default defineConfig(({ mode }) => {
     plugins: [
       svelte(),
       playlister({
-        musicDir: env.MUSIC_DIR,
         dataDir: env.DATA_DIR,
-        spotifyClientId: env.SPOTIFY_CLIENT_ID,
-        spotifyClientSecret: env.SPOTIFY_CLIENT_SECRET,
         password: env.PLAYLISTER_PASSWORD,
         open: env.PLAYLISTER_OPEN === '1',
       }),

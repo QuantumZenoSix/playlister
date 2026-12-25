@@ -13,30 +13,38 @@ like, and exactly what Playlister sends to other services.
 
 ## Where everything is stored
 
-Everything lives in `data/` (or wherever `DATA_DIR` points).
+Everything lives in `data/` (or wherever `DATA_DIR` points), organized by what it is: at the top,
+what you've made (all of it in a [backup](#backups)); in `backups/`, automatic backups; in
+`local-copies/` and `.cache/`, what Playlister makes again by itself.
 
-| File | What's in it |
-| --- | --- |
-| `tracks.csv` | Every track and its links |
-| `playlists.csv` | Playlists |
-| `playlist_tracks.csv` | Which tracks are in which playlist; row order is playlist order |
-| `folders.csv` | Sidebar folders |
-| `removed.csv` | Tracks you took out of playlists and playlists you deleted (a newer Spotify import asks before bringing them back) |
-| `inbox.csv` | Each track seen in your Spotify playlist named *Playlister* (by Spotify ID, with its title, artist and album) and what became of it: put into a playlist (which), already in one, left out, or still to do. See [the inbox](user-guide.md#home-and-the-inbox) |
-| `plays.csv` | What you've listened to in Playlister, for [Stats](user-guide.md#stats): one row per play (when, for how long, from which source, the track's title, artist and album, and the playlist it played from). Also your Spotify listening history, if you [added it](user-guide.md#adding-your-spotify-listening-history): only when, for how long, and the title, artist and album; Spotify's file also has IP addresses, countries and devices, which are never read into it. Kept through *Start over*; delete the file to clear your history |
-| `settings.json` | Local music folder, how the library was set up, the Spotify API key and account sign-in (if added), the playlists the inbox never suggests, the order sources play in (if you changed it) |
-| `backups/` | Automatic backups (zip), made before any import, restore or start over |
-| `local-copies/` | Copies of the files your tracks use, when the music folder is on a network share (see [Sources and playback](sources-and-playback.md#local-files)); not in backups, they're made again |
-| `.cache/music-index.json` | The list of audio files in your local music folder (rebuilt in the background) |
-| `.cache/autolink-review.json` | Auto-link matches waiting for review |
-| `.cache/autolink-memory.json` | Remembered search results (30 days) |
-| `.cache/fill-tried.json` | Length and cover lookups that found nothing (not retried) |
-| `.cache/limits.json` | Waits a service asked for that outlast a restart |
-| `.cache/art/` | Local files' covers, one per album folder |
-| `.cache/spotify-inbox.json` | Where the inbox playlist is on Spotify and when it was last read |
-| `.cache/artist-genres.json` | Artists' genres from Deezer, for the inbox's suggestions (asked again after four months) |
-| `.cache/artist-art/` | Artists' pictures (`artist.jpg`, or downloaded from Spotify or Deezer), and which artists have none (asked again after 30 days) |
-| `.cache/spotify-pages.json` | Spotify artist/album pages looked up for the clickable names |
+| File | What's in it | In a backup? |
+| --- | --- | --- |
+| `tracks.csv` | Every track and its links | Yes |
+| `playlists.csv` | Playlists | Yes |
+| `playlist_tracks.csv` | Which tracks are in which playlist; row order is playlist order | Yes |
+| `folders.csv` | Sidebar folders | Yes |
+| `removed.csv` | Tracks you took out of playlists and playlists you deleted (a newer Spotify import asks before bringing them back) | Yes |
+| `inbox.csv` | Each track seen in your Spotify playlist named *Playlister* (by Spotify ID, with its title, artist and album) and what became of it: put into a playlist (which), already in one, left out, or still to do. See [the inbox](user-guide.md#home-and-the-inbox) | Yes |
+| `plays.csv` | What you've listened to in Playlister, for [Stats](user-guide.md#stats): one row per play (when, for how long, from which source, the track's title, artist and album, and the playlist it played from). Also your Spotify listening history, if you [added it](user-guide.md#adding-your-spotify-listening-history): only when, for how long, and the title, artist and album; Spotify's file also has IP addresses, countries and devices, which are never read into it. Kept through *Start over*; delete the file to clear your history | Yes |
+| `settings.json` | Local music folder, how the library was set up, copies on this computer, the order sources play in (if you changed it), the playlists the inbox never suggests; and the credentials: the Spotify API key, your Spotify account's sign-in, a password set in Settings | Yes (the credentials if you tick *Include credentials*) |
+| `backups/` | Automatic backups (zip), made before any import, restore or start over | No: they're backups |
+| `local-copies/` | Copies of the audio files your tracks use, when the music folder is on a network share (see [Sources and playback](sources-and-playback.md#local-files)) | No: copied again |
+| `.cache/autolink-review.json` | Auto-link matches waiting for review | Yes |
+| `.cache/autolink-memory.json` | Remembered search results (30 days) | Yes |
+| `.cache/music-index.json` | The list of audio files in your local music folder (rebuilt in the background) | Yes (saves rescanning a big or network folder) |
+| `.cache/fill-tried.json` | Length and cover lookups that found nothing (not retried) | No: made again |
+| `.cache/limits.json` | Waits a service asked for that outlast a restart | No |
+| `.cache/art/` | Local files' covers, one per album folder | No: read again from your files |
+| `.cache/spotify-inbox.json` | Where the inbox playlist is on Spotify and when it was last read | No: found again |
+| `.cache/artist-genres.json` | Artists' genres from Deezer, for the inbox's suggestions (asked again after four months) | No: asked again |
+| `.cache/artist-art/` | Artists' pictures (`artist.jpg`, or downloaded from Spotify or Deezer), and which artists have none (asked again after 30 days) | No: fetched again |
+| `.cache/spotify-pages.json` | Spotify artist/album pages looked up for the clickable names | No: looked up again |
+| `.cache/session-key` | Signs sign-in sessions (a new one signs everyone out) | No |
+
+Two things aren't in `data/` at all: **your music files** (your music folder; `data/` keeps paths
+relative to it), and **the server's own setup**, `.env` next to `compose.yaml`: its password
+(`PLAYLISTER_PASSWORD`), the names it answers to (`ALLOWED_HOSTS`), where Docker finds your music
+(`DOCKER_MUSIC_DIR`). See [A home lab with Tailscale](docker.md#a-home-lab-with-tailscale) for an example.
 
 A few things live in the browser instead, each browser its own: the sidebar's width and whether
 it's hidden, open folders, volume, which embedded players are shown, whether Spotify gives full
@@ -86,21 +94,35 @@ by `position`.
 
 ## Backups
 
-**Settings → Download backup** saves a `.zip` with:
+**Settings → Download backup** saves a `.zip` of everything you've set up, so restoring it puts you
+right back where you were, on this computer or on a fresh install (once its server is set up: see
+[Running Playlister in Docker](docker.md)):
 
 - the library: `tracks.csv`, `playlists.csv`, `playlist_tracks.csv`, `folders.csv`, `removed.csv`;
 - your play history, `plays.csv` (restoring a backup adds its plays to yours: none are lost);
 - the inbox's record, `inbox.csv` (which tracks from your Spotify *Playlister* playlist were handled, and how);
-- `settings.json`: the local music folder, how the library was set up, and the Spotify API key and
-  account sign-in (untick *Include the Spotify API key* before sharing a backup with anyone);
+- `settings.json`, every setting: the local music folder, the order sources play in, copies on this
+  computer, the playlists the inbox skips; and, if **Include credentials** is ticked (it is at
+  first), the Spotify API key, your Spotify account's sign-in and a password set in Settings. Untick
+  it before sharing a backup with anyone;
 - unreviewed auto-link matches, remembered search results and the music-folder scan;
-- what the browser you download it in keeps for itself (above): its layout, volume and other
-  preferences, what was playing, and the waveforms it measured. Restoring the backup in a browser
-  puts them back there.
+- what the browser you download it in keeps for itself (above): its layout, volume, which players
+  show and the other preferences, what was playing, and the waveforms it measured.
 
-The cover cache isn't included: it's rebuilt from your files when needed. Restoring a backup (on the
-welcome screen, or **Settings → Restore from backup…**) saves the current library to `backups/`
-first.
+**Restoring** (the welcome screen's *Restore a backup*, or **Settings → Restore from backup…**)
+saves what's there now to `backups/` first, then:
+
+- the library, the inbox, the auto-link matches and the scan become the backup's;
+- every setting becomes the backup's, including ones you changed since; except that the Spotify key
+  and sign-in stay as they are when the backup has none, and a password in force (from `.env` or
+  Settings) stays: an install without one takes the backup's;
+- the browser you restore in gets the backup's preferences;
+- if the backup's music folder isn't on this computer but this install has one of its own (in
+  Docker, the folder mounted at `/music`), that one is used; local links are relative to the music
+  folder, so they carry over. Otherwise you're told, and can choose it in Settings.
+
+Not in a backup: what Playlister makes again by itself (the table above), your music files, and
+`.env`.
 
 ## What leaves your computer
 
@@ -155,20 +177,27 @@ services' own privacy policies (YouTube's is loaded in its privacy-enhanced "noc
 
 ## Configuration
 
-Optional defaults go in `.env` (copy `.env.example`). The local music folder set in the app wins
-over `MUSIC_DIR`, and a Spotify key saved in Settings over `SPOTIFY_CLIENT_ID` / `_SECRET`.
-Playlister serves on port 4173 however it runs (`npm run dev`, `npm start`, Docker): Vite's
-default for serving the built app.
+Every setting has one home:
+
+- **Settings, in the app** (saved in `data/settings.json`, so backups carry it): the local music
+  folder, copies on this computer, the Spotify API key and your Spotify account, the play order,
+  the players, the playlists the inbox skips, and the rest.
+- **`.env`** (copy `.env.example`), the server's own setup: what Playlister needs before it starts,
+  and what belongs to this machine. Nothing in it can be set in Settings too, except the password:
+  set in `.env`, Settings → Password only shows that it is (and can't change it); without one there,
+  Settings → Password can set it.
 
 ```sh
-MUSIC_DIR=/mnt/media/music   # folder with your Artist/Album folders
-DATA_DIR=data                # where the library lives
-SPOTIFY_CLIENT_ID=…          # optional, for searching Spotify (or set it in Settings)
-SPOTIFY_CLIENT_SECRET=…
-PLAYLISTER_PASSWORD=…        # everyone signs in with it (or set one in Settings → Password)
-HOST=0.0.0.0                 # listen on the network too (default: this computer only)
+PLAYLISTER_PASSWORD=…        # everyone signs in with it
+HOST=0.0.0.0                 # listen on the network too (default: this computer only; Docker sets it)
 ALLOWED_HOSTS=nas.tail1234.ts.net,nas   # names you'll open it by, besides IP addresses (one line)
+DOCKER_MUSIC_DIR=/mnt/media/music       # Docker only: your music, mounted in the container as /music
+DATA_DIR=data                # where the library lives (Docker: data/, as /data)
 PLAYLISTER_OPEN=1            # no password, every address may use it (a network you trust)
 ```
+
+Playlister serves on port 4173 however it runs (`npm run dev`, `npm start`, Docker): Vite's default
+for serving the built app. Its music folder, until you choose one in Settings, is `/music` where
+there is one (Docker), else `~/Music`.
 
 To run it on a server (Docker, or as a service), see [Running Playlister in Docker](docker.md).

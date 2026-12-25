@@ -272,7 +272,7 @@ function checkFolder(d, id) {
   return id || '';
 }
 
-export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, spotifyApi: defaultSpotifyApi = null }) {
+export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, passwordFromEnv = false }) {
   const db = createDb(dataDir);
   files.useIndexCache(path.join(dataDir, '.cache', 'music-index.json'));
   const settingsPath = path.join(dataDir, 'settings.json');
@@ -508,7 +508,9 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, spotif
     const entries = Object.fromEntries(Object.entries(raw).map(([k, v]) => [k, new Uint8Array(v)]));
     const { spotifyApi, spotifyUser: account, password, ...withoutSecret } = settings;
     const json = (v) => strToU8(JSON.stringify(v, null, 2) + '\n');
-    entries['settings.json'] = json(includeSecrets ? settings : withoutSecret);
+    // (A password saved in Settings isn't the one in force while .env sets one: left out then.)
+    const credentials = { spotifyApi, spotifyUser: account, ...(passwordFromEnv ? {} : { password }) };
+    entries['settings.json'] = json(includeSecrets ? { ...withoutSecret, ...credentials } : withoutSecret);
     if (job?.proposals?.some((p) => !p.linked)) {
       const { cancel, ...rest } = job;
       entries['autolink-review.json'] = json({ ...rest, status: rest.status === 'running' ? 'cancelled' : rest.status });
@@ -756,11 +758,11 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, spotif
   }
 
   // ── Spotify Web API credentials (optional; for Spotify auto-link) ──────
+  // Settings → Spotify API, kept in settings.json (and in backups, with their credentials).
   async function spotifyCreds() {
     const { settings } = await config();
     const saved = isObject(settings.spotifyApi) ? settings.spotifyApi : null;
-    const creds = saved?.clientId && saved?.clientSecret ? saved : defaultSpotifyApi;
-    return creds?.clientId && creds?.clientSecret ? { clientId: String(creds.clientId), clientSecret: String(creds.clientSecret), from: creds === saved ? 'settings' : 'env' } : null;
+    return saved?.clientId && saved?.clientSecret ? { clientId: String(saved.clientId), clientSecret: String(saved.clientSecret) } : null;
   }
 
   // ── Your Spotify account (optional; for "add what I'm playing") ────────
@@ -1997,7 +1999,7 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, spotif
         library: settings.library ?? null,
         spotifyApi: await (async () => {
           const c = await spotifyCreds();
-          return c ? { configured: true, from: c.from, clientId: `${c.clientId.slice(0, 6)}…` } : { configured: false };
+          return c ? { configured: true, clientId: `${c.clientId.slice(0, 6)}…` } : { configured: false };
         })(),
         spotifyUser: settings.spotifyUser?.refreshToken
           ? { connected: true, name: settings.spotifyUser.name ?? '', canStream: spotifyUser.canStream(settings.spotifyUser.scope) }
@@ -2294,11 +2296,22 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, spotif
           return null;
         }
       };
-      // Settings come back as they were (music folder, how the library was set up, the Spotify
-      // API key if the backup has one); anything the backup doesn't mention is left alone.
+      // Settings become the backup's, all of them (music folder, play order, copies, the playlists
+      // the inbox skips…): one you changed since, or that the backup leaves at its default, goes
+      // back too. Kept from this install: the Spotify key and account when the backup was made
+      // without credentials, and who may sign in: a password in force stays; an install without
+      // one takes the backup's (only this computer can use an install without a password).
       const saved = parse('settings.json');
-      const patch = isObject(saved) ? { ...saved } : {};
-      delete patch.password; // (a restore never changes who may sign in)
+      const current = await readSettings();
+      const patch = Object.fromEntries(Object.keys(current).map((k) => [k, undefined]));
+      Object.assign(patch, isObject(saved) ? saved : {});
+      if (!isObject(saved?.spotifyApi) && !isObject(saved?.spotifyUser)) {
+        patch.spotifyApi = current.spotifyApi;
+        patch.spotifyUser = current.spotifyUser;
+      }
+      const passwordInForce = passwordFromEnv || Boolean(isObject(current.password) && current.password.hash);
+      const passwordRestored = !passwordInForce && isObject(saved?.password) && Boolean(saved.password.salt && saved.password.hash);
+      patch.password = passwordRestored ? saved.password : current.password;
       patch.library = { ...(isObject(saved?.library) ? saved.library : {}), restoredAt: new Date().toISOString() };
       await writeSettings(patch);
 
@@ -2324,10 +2337,22 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, spotif
       const scan = find('music-index.json');
       if (scan) await writeAtomic(indexFile, scan);
       files.invalidateIndex();
-      const { musicDir } = await config();
-      const musicDirFound = Boolean((await fsp.stat(musicDir).catch(() => null))?.isDirectory());
+      const isDir = async (dir) => Boolean((await fsp.stat(dir).catch(() => null))?.isDirectory());
+      let { musicDir } = await config();
+      let musicDirFound = await isDir(musicDir);
+      // The backup's music folder isn't here, but this install has one of its own with music in
+      // it (in Docker, the folder mounted at /music): that one, then. Local links are relative to
+      // the music folder, so they carry over.
+      let musicDirFrom = null;
+      if (!musicDirFound && musicDir !== defaultMusicDir && (await fsp.readdir(defaultMusicDir).catch(() => [])).length) {
+        musicDirFrom = tildify(musicDir);
+        await writeSettings({ musicDir: undefined });
+        ({ musicDir } = await config());
+        musicDirFound = await isDir(musicDir);
+      }
       if (musicDirFound) files.warmIndex(musicDir);
       kickFill();
+      kickCopies();
 
       return {
         tracks: next.tracks.rows.length,
@@ -2337,6 +2362,8 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, spotif
         prefs: parse('ui-prefs.json'),
         musicDir: tildify(musicDir),
         musicDirFound,
+        musicDirFrom,
+        passwordRestored,
       };
     },
 

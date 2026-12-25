@@ -119,7 +119,7 @@ import { mediaType } from './files.js';
 import { HttpError } from './util.js';
 
 export function createApi({ password = '', open = false, ...options }) {
-  const library = createLibrary(options);
+  const library = createLibrary({ ...options, passwordFromEnv: Boolean(password) });
   const auth = createAuth({
     dataDir: options.dataDir,
     readSettings: library.settingsStore.read,
@@ -153,7 +153,17 @@ export function createApi({ password = '', open = false, ...options }) {
       });
       res.end(body);
     }],
-    ['POST', 'backup/restore', ({ req }) => readBody(req, 200_000_000).then(library.restore)],
+    [
+      'POST',
+      'backup/restore',
+      async ({ req, res }) => {
+        const r = await library.restore(await readBody(req, 200_000_000));
+        // (An install without a password took the backup's: the browser restoring it, which could
+        // use it without one, stays signed in.)
+        if (r.passwordRestored) await auth.trustSession(req, res);
+        return r;
+      },
+    ],
     ['PUT', 'settings', ({ json }) => json().then(library.saveSettings)],
 
     ['POST', 'tracks', ({ json }) => json().then(library.createTrack)],

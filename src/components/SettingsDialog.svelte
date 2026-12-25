@@ -27,7 +27,7 @@
   let sp = $state({ clientId: '', clientSecret: '' }); // Spotify API (secret is write-only)
   let error = $state('');
   let saving = $state(false);
-  let withKey = $state(true); // put the Spotify API key in downloaded backups
+  let withKey = $state(true); // put the credentials (Spotify key and account, a Settings password) in downloaded backups
   let pw = $state({ current: '', next: '', busy: false, error: '' }); // the password section
   let order = $state([...DEFAULT_PLAY_ORDER]); // Playback: the order sources are tried in (saved as it changes)
   let orderError = $state('');
@@ -42,6 +42,14 @@
     lengths: store.tracks.filter((t) => Number(t.duration) > 0).length,
   });
   const when = (iso) => (iso ? new Date(iso).toLocaleDateString(undefined, { dateStyle: 'medium' }) : '');
+  /** What "Include credentials" puts in a backup (what's saved in Settings: a password from .env isn't in the data folder). */
+  const credentials = $derived(
+    [
+      info.spotifyApi?.configured && 'the Spotify API key',
+      info.spotifyUser?.connected && 'your Spotify account’s sign-in',
+      auth.required && !auth.fromEnv && 'the password',
+    ].filter(Boolean),
+  );
 
   $effect(() => {
     if (!ui.settings) {
@@ -257,8 +265,8 @@
           <h3><Icon name="spotify" />Spotify API <small>optional: search Spotify, auto-link, add what you’re playing</small></h3>
           {#if info.spotifyApi?.configured}
             <p class="note ok">
-              <Icon name="check" />Connected (Client ID <code>{info.spotifyApi.clientId}</code>{info.spotifyApi.from === 'env' ? ', from .env' : ''}).
-              {#if info.spotifyApi.from !== 'env'}<button type="button" class="linklike" onclick={removeSpotify}>Disconnect</button>{/if}
+              <Icon name="check" />Connected (Client ID <code>{info.spotifyApi.clientId}</code>).
+              <button type="button" class="linklike" onclick={removeSpotify}>Disconnect</button>
             </p>
           {/if}
           <div class="pair">
@@ -481,17 +489,18 @@
                 <input type="file" accept=".zip,application/zip" hidden onchange={onRestore} />
               </label>
             </div>
-            {#if info.spotifyApi?.configured && info.spotifyApi.from !== 'env'}
+            {#if credentials.length}
               <label class="check">
                 <input type="checkbox" bind:checked={withKey} />
-                Include the Spotify API key <small>(uncheck before sharing a backup with someone)</small>
+                Include credentials: {credentials.join(', ')} <small>(untick before sharing a backup with someone)</small>
               </label>
             {/if}
             <p class="note">
-              A backup is a .zip of everything: playlists, folders, tracks and their links, settings (local music folder, Spotify API
-              key), unreviewed auto-link matches, the music-folder scan and this page’s layout. Restore it, even on a fresh install, to
-              pick up exactly where you left off. Restoring replaces the current library, which is saved to
-              <code>{info.dataDir}/backups/</code> first.
+              A backup is a .zip of everything you’ve set up: playlists, folders, tracks and their links, your play history (Stats), the
+              inbox, every setting (music folder, play order, copies, and your credentials if ticked), unreviewed auto-link matches,
+              the music-folder scan, and this browser’s layout and preferences. Restoring it, even on a fresh install, puts all of that
+              back as it was (what’s here now is saved to <code>{info.dataDir}/backups/</code> first). Not in it: your music files and
+              their copies (made again), and the server’s own setup (<code>.env</code>).
             </p>
           </section>
 

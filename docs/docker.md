@@ -45,7 +45,7 @@ From the project folder:
 mkdir -p data                                          # create it yourself (see "Folders")
 cat >> .env <<'EOF'                                    # (adds to .env, or makes it)
 PLAYLISTER_PASSWORD=choose-a-good-one
-MUSIC_DIR=/mnt/media/music
+DOCKER_MUSIC_DIR=/mnt/media/music
 EOF
 docker compose up -d --build
 ```
@@ -85,18 +85,21 @@ Leave `yt-dlp` out of the image (it brings Python along; about 440 MB without it
 
 ## Settings
 
+`.env` holds only the server's own setup: what Playlister needs before it starts, and what belongs to
+this machine. Everything else (the music folder, the Spotify key, the play order…) is set in
+Playlister itself, **Settings**, and kept in the data folder, so a [backup](data-and-privacy.md#backups)
+carries it. Nothing is set in both places.
+
 Set in `.env` (Compose reads it) or with `-e`:
 
 | Variable | What it does |
 | --- | --- |
-| `PLAYLISTER_PASSWORD` | Everyone signs in with it. Needed to use Playlister from anywhere but the container itself. Set this way, it can't be changed in Settings. |
-| `MUSIC_DIR` | Compose only: the folder on the machine that becomes `/music` (default `~/Music`). |
+| `PLAYLISTER_PASSWORD` | Everyone signs in with it. Needed to use Playlister from anywhere but the container itself. Settings → Password shows it's set here, and can't change it. |
+| `DOCKER_MUSIC_DIR` | The folder on this machine with your music (Artist/Album folders), mounted in the container as `/music` (default `~/Music`). Inside, `/music` is the music folder unless you pick another in Settings. |
 | `ALLOWED_HOSTS` | Names you'll open it by, other than IP addresses, comma-separated: `nas.tail1234.ts.net,music.example.com`. Others are refused. |
-| `SPOTIFY_CLIENT_ID`, `SPOTIFY_CLIENT_SECRET` | A Spotify developer app (optional; can also be set in Settings). See [Spotify](spotify.md). |
 | `PLAYLISTER_OPEN=1` | No password, every address may use it. Only for a network you fully trust: the file picker can list any folder the container can read. |
 
-Set by the image, and best left alone: `DATA_DIR=/data`, `MUSIC_DIR=/music` (inside the container),
-`HOST=0.0.0.0`. The port inside is 4173, as with `npm run dev`; publish it as any port you like
+Set by the image, and best left alone: `DATA_DIR=/data`, `HOST=0.0.0.0`. The port inside is 4173, as with `npm run dev`; publish it as any port you like
 (`-p 8080:4173`; connecting your Spotify account then needs `http://127.0.0.1:8080/` among your
 Spotify app's Redirect URIs too).
 
@@ -112,8 +115,9 @@ Spotify app's Redirect URIs too).
   run as your own user: `user: "1001:1001"` in `compose.yaml` (`--user 1001:1001` with
   `docker run`), with your `id -u` and `id -g`.
 
-- **`/music`**: the folder holding your `Artist/Album` folders, mounted read-only (Playlister
-  never changes your music). A new library's *Local music folder* is `/music` already.
+- **`/music`**: the folder holding your `Artist/Album` folders (`DOCKER_MUSIC_DIR` in `.env`),
+  mounted read-only (Playlister never changes your music). A new library's *Local music folder* is
+  `/music` already.
 
 - **Files you pick** (a Spotify export, your listening history): the file picker shows the
   container's folders, so put the file in `data/` (it's at `/data` inside), or mount another
@@ -123,9 +127,12 @@ Spotify app's Redirect URIs too).
 
 Either:
 
-- **A backup** (simplest): on the old Playlister, *Settings → Download backup*; on the new one,
-  *Restore a backup* on the first screen (or *Settings → Restore from backup…*). Then set
-  *Settings → Local music folder* to `/music`.
+- **A backup** (simplest): on the old Playlister, *Settings → Download backup* (with *Include
+  credentials* ticked, to bring your Spotify key and sign-in along); on the new one, *Restore a
+  backup* on the first screen (or *Settings → Restore from backup…*). Everything comes back as it
+  was: the library, play history, every setting and that browser's preferences. When the old music
+  folder's path isn't there in the container, the music mounted at `/music` is used instead, by
+  itself. (What a backup holds: [Your data and privacy](data-and-privacy.md#backups).)
 - **The data folder**: stop the old Playlister, copy its `data/` folder to the new machine's
   `data/`, and make it writable by uid 1000 (see above). Its *Local music folder* setting still
   points at the old path: either change it to `/music` in Settings, or mount your music at that
@@ -213,23 +220,20 @@ they aren't); and a password for Playlister (`PLAYLISTER_PASSWORD`, or *Settings
    remove any firewall rule for the port. The `https://` address is then the only way in from
    other devices.
 
-**The `.env` for this setup** (in the project folder; `.gitignore` keeps it out of Git), with
-`npm run dev` on a desktop and a phone over Tailscale:
+**The `.env` for this setup** (in the project folder; `.gitignore` keeps it out of Git), on a
+desktop with a phone over Tailscale:
 
 ```sh
 PLAYLISTER_PASSWORD=choose-a-good-one        # everyone signs in with it (other devices can't get in without one)
 ALLOWED_HOSTS=quark.tail1234.ts.net,quark    # the full MagicDNS name (and the short one, for http://quark:4173)
-HOST=0.0.0.0                                 # only for plain http:// by address or name: tailscale serve doesn't need it
-SPOTIFY_CLIENT_ID=…                          # your Spotify developer app (optional; or in Settings → Spotify API)
-SPOTIFY_CLIENT_SECRET=…
+DOCKER_MUSIC_DIR=/mnt/data/Music             # Docker: your music, seen inside as /music
+HOST=0.0.0.0                                 # npm run dev only, for plain http:// by address or name (tailscale serve doesn't need it)
 ```
 
-With Docker, add `MUSIC_DIR=/path/to/your/music` (mounted as `/music`), and leave `HOST` out (the
-container sets it). The Spotify key works from either place: `.env` makes it part of the setup you
-copy around; a key saved in *Settings* wins when both are there. What isn't in `.env`: the music
-folder (with npm, set in *Settings*) and your Spotify account's connection, both kept in
-`data/settings.json`. Every other variable is in [Settings](#settings) and
-[Configuration](data-and-privacy.md#configuration).
+That's all `.env` holds: the server's own setup. The rest is set in Playlister, in **Settings**,
+and kept in `data/` (so a backup carries it): the music folder (`/music`, with Docker), the Spotify
+API key and your Spotify account's connection, the play order, and so on. Every variable is in
+[Settings](#settings) and [Configuration](data-and-privacy.md#configuration).
 
 **Other services on the same machine** can share its MagicDNS name, on other HTTPS ports:
 
@@ -332,8 +336,8 @@ Any machine with Node.js 20.19+ can run it as a service. From the project folder
 
 ```sh
 npm install
-printf 'HOST=0.0.0.0\nPLAYLISTER_PASSWORD=choose-a-good-one\nMUSIC_DIR=/mnt/media/music\n' >> .env
-npm start                          # builds, then serves on port 4173
+printf 'HOST=0.0.0.0\nPLAYLISTER_PASSWORD=choose-a-good-one\n' >> .env
+npm start                          # builds, then serves on port 4173 (choose the music folder in Settings)
 ```
 
 As a systemd service (`/etc/systemd/system/playlister.service`):

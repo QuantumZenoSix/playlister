@@ -8,10 +8,11 @@ import { expandHome, tildify } from './util.js';
  * Vite plugin that mounts the Playlister API on both `vite` (dev) and `vite preview`,
  * so a single command runs the whole app.
  *
- * @param {{ musicDir?: string, dataDir?: string, spotifyClientId?: string, spotifyClientSecret?: string,
- *   password?: string, open?: boolean }} options defaults; the in-app settings win. password: everyone
- *   signs in with it (PLAYLISTER_PASSWORD); open: without a password, answer every address, not just
- *   this computer (PLAYLISTER_OPEN=1). See auth.js.
+ * @param {{ dataDir?: string, password?: string, open?: boolean }} options the server's own setup
+ *   (from .env): dataDir: where the library lives (DATA_DIR); password: everyone signs in with it
+ *   (PLAYLISTER_PASSWORD; Settings → Password can't change it then); open: without a password,
+ *   answer every address, not just this computer (PLAYLISTER_OPEN=1). See auth.js. The rest is
+ *   set in the app (Settings), and kept in the data folder.
  */
 export function playlister(options = {}) {
   let api;
@@ -57,15 +58,12 @@ export function playlister(options = {}) {
     configResolved(config) {
       const resolve = (p) => path.resolve(config.root, expandHome(p));
       dataDir = resolve(options.dataDir || 'data');
-      const spotifyApi =
-        options.spotifyClientId && options.spotifyClientSecret
-          ? { clientId: options.spotifyClientId, clientSecret: options.spotifyClientSecret }
-          : null;
       api = createApi({
         root: config.root,
         dataDir,
-        musicDir: resolve(options.musicDir || '~/Music'),
-        spotifyApi,
+        // The music folder until one is chosen in Settings: /music where there is one (in Docker,
+        // where the music is mounted), else ~/Music.
+        musicDir: fs.existsSync('/music') ? '/music' : resolve('~/Music'),
         password: options.password || '',
         open: Boolean(options.open),
       });

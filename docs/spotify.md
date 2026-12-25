@@ -104,9 +104,9 @@ asks the first time you use one of these, with these steps:
 4. Paste both into Playlister and press **Connect**. They're checked with Spotify right away.
 
 The key is only used to search Spotify's catalog (the client-credentials flow, which has no access
-to any account). It's stored in `data/settings.json` on this computer, never sent to the page, and
-included in backups unless you untick that. You can put it in `.env` instead
-(`SPOTIFY_CLIENT_ID`, `SPOTIFY_CLIENT_SECRET`).
+to any account). It's stored in `data/settings.json` on this computer (only there: it's set in
+Settings, not `.env`), never sent to the page, and included in backups with their credentials
+unless you untick *Include credentials*.
 
 ## Your Spotify account
 

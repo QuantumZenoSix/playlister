@@ -179,7 +179,16 @@ export function createAuth({ dataDir, readSettings, writeSettings, envPassword =
     return { required: true, signedIn: true, fromEnv: false, open, local: isLocal(req) };
   }
 
-  return { status, check, login, logout, setPassword };
+  /**
+   * Signs this request's browser in with the password now in force, without asking for it: only
+   * for a request that was let in without one (see restore in api.js).
+   */
+  async function trustSession(req, res) {
+    const pw = await current();
+    if (pw) await startSession(req, res, pw);
+  }
+
+  return { status, check, login, logout, setPassword, trustSession };
 }
 
 function cookies(req) {

@@ -1379,13 +1379,14 @@ function pagePrefs() {
   try {
     for (let i = 0; i < localStorage.length; i++) {
       const k = localStorage.key(i);
-      if (k?.startsWith('playlister:')) prefs[k] = localStorage.getItem(k);
+      // (Not a play in progress in this tab: Stats counts it here.)
+      if (k?.startsWith('playlister:') && !k.startsWith('playlister:listening:')) prefs[k] = localStorage.getItem(k);
     }
   } catch {}
   return prefs;
 }
 
-/** Downloads a backup of everything; `includeSecrets: false` leaves the Spotify API key out. */
+/** Downloads a backup of everything; `includeSecrets: false` leaves the credentials out (Spotify key and account, a Settings password). */
 export async function downloadBackup({ includeSecrets = true } = {}) {
   try {
     const name = await download('/backup', { prefs: pagePrefs(), includeSecrets });
@@ -1402,7 +1403,7 @@ export async function restoreBackup(file) {
   if (store.info.initialized) {
     const ok = await ask({
       title: 'Restore this backup?',
-      message: `Your current library and settings are replaced by the ones in ${file.name}. They’re backed up to ${store.info.dataDir}/backups/ first.`,
+      message: `Your current library, settings and this browser’s preferences are replaced by the ones in ${file.name}. The library and settings are backed up to ${store.info.dataDir}/backups/ first.`,
       confirm: 'Restore',
       danger: true,
     });
@@ -1410,13 +1411,21 @@ export async function restoreBackup(file) {
   }
   try {
     const r = await store.restore(file);
-    try {
-      for (const [k, v] of Object.entries(r.prefs ?? {})) {
-        if (k.startsWith('playlister:') && typeof v === 'string') localStorage.setItem(k, v);
-      }
-    } catch {}
+    // This browser's preferences become the backup's (one set since, that the backup doesn't have,
+    // goes back to its default), except a play in progress, which Stats still has to count.
+    if (r.prefs && typeof r.prefs === 'object') {
+      try {
+        const mine = Array.from({ length: localStorage.length }, (_, i) => localStorage.key(i));
+        for (const k of mine) if (k?.startsWith('playlister:') && !k.startsWith('playlister:listening:') && !(k in r.prefs)) localStorage.removeItem(k);
+        for (const [k, v] of Object.entries(r.prefs)) {
+          if (k.startsWith('playlister:') && !k.startsWith('playlister:listening:') && typeof v === 'string') localStorage.setItem(k, v);
+        }
+      } catch {}
+    }
     let message = `Restored ${plural(r.playlists, 'playlist')}${r.folders ? ` (in ${plural(r.folders, 'folder')})` : ''} and ${plural(r.tracks, 'track')}`;
-    if (!r.musicDirFound) message += `. Your local music folder (${r.musicDir}) isn’t on this computer: choose it in Settings`;
+    if (r.musicDirFrom && r.musicDirFound) message += `. The backup’s music folder (${r.musicDirFrom}) isn’t on this computer, so this one’s is used: ${r.musicDir}`;
+    else if (!r.musicDirFound) message += `. Your local music folder (${r.musicDir}) isn’t on this computer: choose it in Settings`;
+    if (r.passwordRestored) message += '. The backup’s password is the password now';
     toastAfterReload(message, r.musicDirFound ? 'info' : 'error');
     location.reload(); // so the restored page preferences (sidebar, folders, volume) apply too
     return true;

@@ -30,7 +30,6 @@ RUN npm run build \
 # HOST=0.0.0.0 listens beyond the container; Playlister itself still only answers other addresses
 # once it has a password (PLAYLISTER_PASSWORD, or Settings → Password), or with PLAYLISTER_OPEN=1.
 ENV DATA_DIR=/data \
-    MUSIC_DIR=/music \
     HOST=0.0.0.0
 USER node
 EXPOSE 4173
