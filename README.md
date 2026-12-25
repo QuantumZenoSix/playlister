@@ -130,9 +130,16 @@ docker compose up -d --build                            # then open http://local
 ```
 
 From another device: `http://<that computer's address>:4173` (a name, such as a Tailscale MagicDNS
-name, goes in `ALLOWED_HOSTS`). With Tailscale, `tailscale serve` gives it an `https://` address,
-which full Spotify tracks on your phone need: see
-**[A home lab with Tailscale](docs/docker.md#a-home-lab-with-tailscale)**. **[Running Playlister in Docker](docs/docker.md)** has the rest:
+name, goes in `ALLOWED_HOSTS`). 
+With Tailscale, `tailscale serve` gives it an `https://` address, which full Spotify tracks on your phone need: see
+**[A home lab with Tailscale](docs/docker.md#a-home-lab-with-tailscale)**
+
+```shell
+sudo tailscale serve reset      # if you already ran the server command before
+sudo tailscale serve --bg 4173
+```
+
+. **[Running Playlister in Docker](docs/docker.md)** has the rest:
 `docker run` without Compose, the settings, folders and permissions, moving your library over,
 opening it from other devices (Tailscale, HTTPS with Caddy), connecting your Spotify account,
 updating, and troubleshooting.
