@@ -62,6 +62,26 @@ class Copies {
     else this.#update(v);
   }
 
+  /**
+   * Where a track's local file plays from, when copies are on ('' otherwise): its copy here, or the
+   * share, and what copying is doing about it right now. From the server's latest word (refreshed
+   * while copying, and when a file gets copied), so it never says "being copied" once it's done.
+   */
+  note(track) {
+    if (!track?.local) return '';
+    // (All of them copied: this one too, even if its mark hasn't reached the page yet.)
+    if (track.local_copy || (this.on && this.view.status === 'done')) return 'Plays from its copy on this computer';
+    if (!this.on) return '';
+    const v = this.view;
+    if (v.current?.key === track.local) {
+      const pct = v.current.size > 0 ? Math.min(99, Math.floor((v.current.done / v.current.size) * 100)) : null;
+      return `Plays from the network share: being copied here now${pct === null ? '' : ` (${pct}%)`}`;
+    }
+    if (v.status === 'paused') return 'Plays from the network share: not copied here yet (copying is paused)';
+    if (v.status === 'full') return 'Plays from the network share: not copied here (no room left on this computer)';
+    return 'Plays from the network share: not copied here yet';
+  }
+
   /** Copy these tracks' files first (3: playing, 2: coming up, 1: on screen). */
   prioritize(tracks, priority) {
     if (!this.on || this.view.status === 'done') return;
@@ -88,10 +108,14 @@ class Copies {
       toast(`All ${v.files} local files are on this computer now: they play instantly, even without the share`);
     }
     this.#wasCopying = copying;
-    if (copying && before?.copied !== v.copied) store.followChanges(0); // their tracks' "copied" marks
-    // (Copies on but not started yet, as right after the server starts: soon again.)
+    // A file got copied (or a copy dropped): its tracks' "copied" marks. Whatever copying is doing
+    // now: the last file leaves it "done", and a file saved as it played can be copied while
+    // copying is paused.
+    if (before && before.copied !== v.copied) store.followChanges(0);
+    // (Copies on but not started yet, as right after the server starts: soon again. A file playing
+    // from the share is saved as it goes by: followed as closely as copying.)
     const starting = v.status === 'off' && v.mode && v.mode !== 'off';
-    this.#schedule(this.#watching ? 1500 : copying ? 3000 : starting ? 5000 : 60_000);
+    this.#schedule(this.#watching ? 1500 : copying || v.fromShare?.length ? 3000 : starting ? 5000 : 60_000);
   }
 
   #schedule(ms) {

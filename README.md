@@ -55,7 +55,7 @@ your subscription's audio quality. Playlister is where the playlists you already
   account), YouTube in its embedded player, Bandcamp streams come from Bandcamp, and only your own
   files are served from your disk.
 - **Not a way around anyone's rules.** Each service's terms still apply: Spotify plays full tracks
-  only with Premium (otherwise previews), YouTube may show its ads, Bandcamp artists decide what can
+  only with Premium (otherwise previews; [where Premium is needed](docs/spotify.md#where-you-need-spotify-premium)), YouTube may show its ads, Bandcamp artists decide what can
   be streamed. Playlister doesn't block ads or unlock anything.
 - **Not a cloud app.** There's no account and no server of ours: your library stays on your
   computer. The services it talks to, and what it sends them, are listed in
@@ -166,8 +166,9 @@ You choose how to begin:
 
 Then set your **local music folder** in ⚙ Settings (the folder holding your `Artist/Album/`
 folders), if you have one; with Docker it's already set (`MUSIC_DIR`, seen inside as `/music`).
-Optionally, add a free [Spotify API key](docs/spotify.md) to search Spotify and auto-link whole
-playlists.
+Optionally, add a [Spotify API key](docs/spotify.md) to search Spotify and auto-link whole
+playlists (it needs a Spotify Premium account: see
+[where you need Premium](docs/spotify.md#where-you-need-spotify-premium)).
 
 ## Documentation
 

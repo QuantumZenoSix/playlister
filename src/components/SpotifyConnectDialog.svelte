@@ -9,7 +9,7 @@
 
   /**
    * Setting up Spotify, in two steps, each only when it's needed:
-   *   key      your free Spotify API key (search, auto-link), with the steps to get one;
+   *   key      your Spotify API key (search, auto-link), with the steps to get one;
    *   account  your Spotify account (adding what you're playing), via Spotify's sign-in page.
    * ui.spotifyConnect = { need: 'key' | 'account', then? }: `then` runs once what was needed is there.
    */
@@ -86,7 +86,8 @@
           <div>
             <h2>Set up Spotify <small>optional</small></h2>
             <p>
-              A free Spotify API key (a <b>Client ID</b> and <b>Client secret</b> from your own Spotify app) lets Playlister:
+              A Spotify API key (a <b>Client ID</b> and <b>Client secret</b> from your own Spotify app: free, but it needs a Spotify
+              Premium account) lets Playlister:
             </p>
             <ul class="perks">
               <li><b>Search Spotify</b> without leaving the page: find a track’s Spotify version, or add tracks</li>

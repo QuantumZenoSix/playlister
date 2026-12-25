@@ -1,4 +1,5 @@
 <script>
+  import { untrack } from 'svelte';
   import { fly } from 'svelte/transition';
   import Icon from './Icon.svelte';
   import TrackArt from './TrackArt.svelte';
@@ -22,6 +23,17 @@
    */
   let panel = $state();
   const track = $derived(player.current);
+  // Where its local file plays from (a network share's copies): asked for afresh when the panel opens.
+  const copyNote = $derived(copies.note(track));
+  const localKey = $derived(track?.local || null);
+  $effect(() => {
+    if (!ui.nowPlaying || !localKey) return;
+    untrack(() => {
+      if (!copies.on) return;
+      copies.refresh();
+      store.followChanges(0);
+    });
+  });
   const SOURCES = ['spotify', 'youtube', 'bandcamp', 'local'];
 
   const sources = $derived(
@@ -104,9 +116,7 @@
               {#if src.playing}<em>playing now</em>{:else if !src.can}<em title={src.why}>won’t play: {src.why}</em>{/if}
               {#if src.s === 'local'}
                 <small class="path">{track.local}</small>
-                {#if track.local_copy || copies.on}
-                  <small class="where">{track.local_copy ? 'Plays from its copy on this computer' : 'Plays from the network share (being copied here)'}</small>
-                {/if}
+                {#if copyNote}<small class="where">{copyNote}</small>{/if}
               {/if}
             </span>
             {#if src.can && !src.playing}

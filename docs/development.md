@@ -159,7 +159,11 @@ compose.yaml        the same with Docker Compose (PLAYLISTER_PASSWORD, volumes)
   `GET /api/local-copies?next=60` every 1.5 s while it's open (`copies.watch()`). Browsing the
   music folder and reading a file in it for you (`browse`, `localMatches`, `searchFiles`,
   `inspectLocal`, linking a file) call `copies.holdFor()`: the file under way pauses its reads
-  (keeping what it has) until 20 s after the last of them.
+  (keeping what it has) until 20 s after the last of them. The page learns a file was copied from
+  `/api/changes` (`local_copy`), asked for whenever the copied count it polls changes, whatever the
+  status (the last file leaves it `done`; a file saved as it plays can be copied while paused);
+  `copies.note(track)` turns that into "plays from its copy / from the share, and why", for the
+  panel about the track and the local source icon.
 - **Rate limits** (`limits.js`): every call to an outside service goes through `whenReady(key)`
   (wait, or fail fast, while the service asked us to wait), `noteLimit(key, ms)` on a "429", and
   `pace(key, gap)` to space requests out. Background work pauses on a limit and carries on with the

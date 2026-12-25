@@ -7,7 +7,8 @@
 <ol class="steps">
   <li>
     Open the <a href="https://developer.spotify.com/dashboard" target="_blank" rel="noopener noreferrer">Spotify Developer Dashboard</a>
-    and log in with your usual Spotify account (free accounts work). The first time, accept the developer terms, and confirm your
+    and log in with your usual Spotify account: it must have <b>Spotify Premium</b> (Spotify’s rule for these apps since February
+    2026; if Premium lapses, the app stops working until it’s back). The first time, accept the developer terms, and confirm your
     email if Spotify asks.
   </li>
   <li>

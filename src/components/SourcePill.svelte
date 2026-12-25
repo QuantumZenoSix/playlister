@@ -12,6 +12,7 @@
   /** Sources with an in-page search: a missing link's icon opens it. */
   const FIND = { youtube: findOnYouTube, spotify: findOnSpotify, bandcamp: findOnBandcamp };
   const value = $derived(track[source]);
+  const copyNote = $derived(source === 'local' ? copies.note(track) : '');
   const href = $derived(source === 'local' ? null : sourceHref(source, value));
   const playable = $derived(canPlayFrom(track, source));
   const blocked = $derived((source === 'spotify' && spotifyBlocked(track)) || (source === 'youtube' && youtubeBlocked(track)));
@@ -53,7 +54,7 @@
     <button class={['src on', state]} style:--c={meta.color}
     oncontextmenu={(e) => openSourceMenu(e, track, source)}
     {@attach press}
-    title="{verb} the local file — {value}{track.local_copy ? ' (from its copy on this computer)' : copies.on ? ' (from the network share: it’s being copied here)' : ''}"
+    title="{verb} the local file — {value}{copyNote ? `. ${copyNote}` : ''}"
     onclick={() => player.toggle(track, 'local')}>
       <Icon name={meta.icon} />
     </button>

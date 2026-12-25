@@ -17,7 +17,7 @@ Bandcamp release and a file from your own collection, and play them one after an
 
 | Source | Plays in | Needs |
 | --- | --- | --- |
-| **Spotify** | This page, as a Spotify player of its own, through your connected Spotify account (any browser, phones too); else Spotify's embedded player | **Premium** for full tracks; for the embedded player, a Spotify login in this browser (otherwise short previews). See [Full tracks or previews](spotify.md#full-tracks-or-previews) |
+| **Spotify** | This page, as a Spotify player of its own, through your connected Spotify account (any browser, phones too); else Spotify's embedded player | **Premium** for full tracks; for the embedded player, a Spotify login in this browser (otherwise short previews). See [Full tracks or previews](spotify.md#full-tracks-or-previews), and [where else Premium is needed](spotify.md#where-you-need-spotify-premium) |
 | **YouTube** | YouTube's embedded player | The video's owner allowing it to play on other sites (most do); YouTube may show its ads |
 | **Bandcamp** | The page itself, streamed from Bandcamp | The artist allowing the track to be streamed |
 | **Local file** | The page itself, streamed from your disk | The file being in your local music folder |

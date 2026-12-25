@@ -16,12 +16,19 @@ recommendations, charts or radio; your streaming services are much better at dis
 
 ### Do I need Spotify Premium?
 
-Only to hear **full** tracks from Spotify: that's Spotify's rule, for its embedded player and for
-playing through your account alike (which also works on phones: see
-[Full tracks or previews](spotify.md#full-tracks-or-previews)). Without Premium, Spotify plays
-short previews; Playlister notices that and plays the track's YouTube,
-Bandcamp or local version first instead, and looks for YouTube versions of tracks that only have
-Spotify. See [Full tracks or previews](spotify.md#full-tracks-or-previews).
+Not for Playlister itself: your playlists, imports, Stats, YouTube, Bandcamp and your own files
+all work without it. You need it for three things, all Spotify's rules:
+
+- **Full Spotify tracks**, in Spotify's embedded player or through your connected account (which
+  also works on phones). Without Premium, Spotify plays short previews; Playlister notices that
+  and plays the track's YouTube, Bandcamp or local version first instead, and looks for YouTube
+  versions of tracks that only have Spotify.
+- **The Spotify API key** (searching Spotify, *Auto-link Spotify*): since February 2026, only a
+  Premium account can make and keep a Spotify developer app.
+- **Connecting your Spotify account** (*Add what you're playing*, Home's inbox), which goes through
+  that app.
+
+The full list: [Where you need Spotify Premium](spotify.md#where-you-need-spotify-premium).
 
 ### Does Playlister remove ads or unlock paid features?
 

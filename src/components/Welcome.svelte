@@ -96,8 +96,8 @@
       <div class="text">
         <h2>Spotify developer app <span class="tag">optional</span></h2>
         <p>
-          Spotify playback, imports, covers and lengths work without it. With a free app from Spotify’s developer dashboard (a couple of
-          minutes, once; the steps are shown), Playlister can also:
+          Spotify playback, imports, covers and lengths work without it. With an app from Spotify’s developer dashboard (free, but it
+          needs a Spotify Premium account; a couple of minutes, once; the steps are shown), Playlister can also:
         </p>
         <ul>
           <li><b>Search Spotify</b> without leaving the page, to add tracks or find a track’s Spotify version</li>
