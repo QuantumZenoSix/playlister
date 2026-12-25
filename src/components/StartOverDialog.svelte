@@ -25,7 +25,7 @@
   let busy = $state(false);
   let error = $state('');
 
-  const linked = $derived(store.tracks.filter((t) => t.local || t.youtube || t.bandcamp).length);
+  const linked = $derived(store.tracks.filter((t) => t.local || t.youtube || t.bandcamp || t.soundcloud).length);
   const ready = $derived((mode === 'empty' || picked) && typed.trim().toLowerCase() === PHRASE && !busy);
 
   $effect(() => {
@@ -102,7 +102,7 @@
           <Icon name="alert" />
           <p>
             This erases <b>all {fmtCount(store.lists.length)} playlists and {fmtCount(store.tracks.length)} tracks</b> in
-            Playlister and its folders, including the local files and YouTube/Bandcamp links of {fmtCount(linked)} tracks and everything you added by hand.
+            Playlister and its folders, including the local files and YouTube/Bandcamp/SoundCloud links of {fmtCount(linked)} tracks and everything you added by hand.
             Your music files and your Spotify account aren’t touched.
           </p>
         </div>
@@ -138,7 +138,7 @@
             <ExportHelp />
             <label class="keep">
               <input type="checkbox" bind:checked={keepLinks} />
-              Keep local files and YouTube/Bandcamp links for tracks that are in the new export
+              Keep local files and YouTube/Bandcamp/SoundCloud links for tracks that are in the new export
             </label>
           {/if}
           <label class={['choice', { on: mode === 'empty' }]}>

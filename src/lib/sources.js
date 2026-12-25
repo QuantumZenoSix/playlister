@@ -25,8 +25,9 @@ export const SOURCE_META = {
   soundcloud: {
     label: 'SoundCloud',
     color: '#ff7a1a',
-    icon: 'cloud',
-    search: (q) => `https://soundcloud.com/search?q=${q}`,
+    icon: 'soundcloud',
+    placeholder: 'https://soundcloud.com/artist/track',
+    search: (q) => `https://soundcloud.com/search/sounds?q=${q}`,
   },
   bandcamp: {
     label: 'Bandcamp',
@@ -136,6 +137,42 @@ export const bandcampTrack = remembered((v) => {
   }
 });
 
+// soundcloud.com/<first>/… that aren't someone's page, and soundcloud.com/<user>/<second> that are
+// the user's own pages (as in server/soundcloud.js).
+const SC_NOT_USERS = new Set('discover search stream you upload charts pages settings messages notifications people terms-of-use jobs imprint popular tags mobile login signin signup logout go artists for press creators community-guidelines feed home'.split(' '));
+const SC_USER_PAGES = new Set('sets tracks albums likes reposts popular-tracks following followers comments spotlight playlists toptracks'.split(' '));
+
+/** A SoundCloud *track* page, tidied (https://soundcloud.com/<user>/<track>, a private one's secret part kept), else null. */
+export const soundcloudTrack = remembered((v) => {
+  let url;
+  try {
+    url = new URL(/^[a-z]+:\/\//i.test(v) ? v : `https://${v}`);
+  } catch {
+    return null;
+  }
+  if (!/^https?:$/.test(url.protocol) || !/^(www\.|m\.)?soundcloud\.com$/i.test(url.hostname)) return null;
+  const parts = url.pathname.split('/').filter(Boolean);
+  const [user, track, secret] = parts;
+  if (!user || !track || parts.length > 3 || SC_NOT_USERS.has(user.toLowerCase()) || SC_USER_PAGES.has(track.toLowerCase())) return null;
+  if (secret && !/^s-[A-Za-z0-9]+$/.test(secret)) return null;
+  return `https://soundcloud.com/${user.toLowerCase()}/${track.toLowerCase()}${secret ? `/${secret}` : ''}`;
+});
+
+/** A SoundCloud set (playlist or album) page, tidied, else null. */
+export const soundcloudSet = remembered((v) => {
+  let url;
+  try {
+    url = new URL(/^[a-z]+:\/\//i.test(v) ? v : `https://${v}`);
+  } catch {
+    return null;
+  }
+  if (!/^https?:$/.test(url.protocol) || !/^(www\.|m\.)?soundcloud\.com$/i.test(url.hostname)) return null;
+  const [user, sets, name, secret, ...rest] = url.pathname.split('/').filter(Boolean);
+  if (!user || sets?.toLowerCase() !== 'sets' || !name || rest.length || SC_NOT_USERS.has(user.toLowerCase())) return null;
+  if (secret && !/^s-[A-Za-z0-9]+$/.test(secret)) return null;
+  return `https://soundcloud.com/${user.toLowerCase()}/sets/${name.toLowerCase()}${secret ? `/${secret}` : ''}`;
+});
+
 /** Spotify has the track but won't play it here (checked, and not 'ok'). */
 export const spotifyBlocked = (t) => Boolean(t?.spotify && t.spotify_status && t.spotify_status !== 'ok');
 
@@ -153,6 +190,28 @@ const YOUTUBE_REASONS = {
   NOT_EMBEDDABLE: 'its owner doesn’t allow playing it on other sites',
   NOT_FOUND: 'the video was removed or made private',
 };
+
+/** The track's SoundCloud link won't play here (gone, private, or its owner keeps it on SoundCloud). */
+export const soundcloudBlocked = (t) => Boolean(t?.soundcloud && t.soundcloud_status && t.soundcloud_status !== 'ok');
+
+const SOUNDCLOUD_REASONS = {
+  NOT_EMBEDDABLE: 'its owner doesn’t allow playing it outside SoundCloud',
+  NOT_FOUND: 'it was removed or made private',
+};
+
+/** Why SoundCloud won't play a track here, in a few words. */
+export function soundcloudReason(t) {
+  const s = String(t?.soundcloud_status ?? '');
+  return SOUNDCLOUD_REASONS[s] ?? (s ? `SoundCloud says ${s.toLowerCase().replace(/_/g, ' ')}` : '');
+}
+
+/** A link of `source` known not to play here (Spotify's, YouTube's and SoundCloud's are checked). */
+export const sourceBlocked = (t, source) =>
+  source === 'spotify' ? spotifyBlocked(t) : source === 'youtube' ? youtubeBlocked(t) : source === 'soundcloud' ? soundcloudBlocked(t) : false;
+
+/** Why a source's link won't play here, in a few words ('' if it does, or isn't checked). */
+export const sourceReason = (t, source) =>
+  source === 'spotify' ? spotifyReason(t) : source === 'youtube' ? youtubeReason(t) : source === 'soundcloud' ? soundcloudReason(t) : '';
 
 /** Why YouTube won't play a track's video here, in a few words. */
 export function youtubeReason(t) {

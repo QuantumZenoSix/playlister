@@ -93,7 +93,7 @@
         }
       }
       if (!form.duration && Number(d.duration) > 0) form.duration = len(d.duration);
-      for (const k of ['youtube', 'bandcamp', 'spotify']) if (d[k] && !form[k]) form[k] = d[k];
+      for (const k of ['youtube', 'bandcamp', 'soundcloud', 'spotify']) if (d[k] && !form[k]) form[k] = d[k];
       if (d.existing) note = `Heads-up: “${d.existing.title}” in your library already uses this.`;
       else if (filled) note = message;
     } catch (err) {
@@ -129,7 +129,7 @@
   /** Pasting a link into an empty new track fills in its details. */
   function onLinkChange(s) {
     const url = form[s]?.trim();
-    if (!isNew || !url || form.title.trim() || !['youtube', 'bandcamp', 'spotify'].includes(s)) return;
+    if (!isNew || !url || form.title.trim() || !['youtube', 'bandcamp', 'soundcloud', 'spotify'].includes(s)) return;
     suggest(
       async () => (await api(`/inspect/link?url=${encodeURIComponent(url)}`)).tracks[0],
       'Filled in from the link. Change anything you like, then Save.',

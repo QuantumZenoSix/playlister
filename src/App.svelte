@@ -243,7 +243,7 @@
         <div class="drop-card">
           <Icon name="plus" />
           <b>Drop to add to {store.currentList ? `“${store.currentList.name}”` : 'your library'}</b>
-          <span>Audio files from your local music folder, or a Spotify, YouTube or Bandcamp link</span>
+          <span>Audio files from your local music folder, or a Spotify, YouTube, Bandcamp or SoundCloud link</span>
         </div>
       </div>
     {/if}

@@ -28,7 +28,7 @@ adding your Spotify listening history to Stats, which comes from a data download
 | --- | --- |
 | Importing your Spotify export, your listening history in Stats | No |
 | Covers, lengths, "won't play here" checks | No |
-| YouTube, Bandcamp and your own files | No: they're not Spotify |
+| YouTube, Bandcamp, SoundCloud and your own files | No: they're not Spotify |
 | Spotify tracks in Spotify's embedded player | For **full** tracks, logged in to Spotify in the same browser; previews (30 seconds or less) otherwise |
 | **Full tracks through your Spotify account** (any browser, phones too) | **Yes**, for the account you connect |
 | **The Spotify API key** (search Spotify, *Auto-link Spotify*, more covers) | **Yes**, for the account that makes the app: Spotify's rule for personal apps since February 2026. If Premium lapses, the app stops working until it's back |

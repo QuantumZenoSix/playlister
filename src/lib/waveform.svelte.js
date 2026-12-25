@@ -5,7 +5,7 @@ import { SvelteMap } from 'svelte/reactivity';
  *
  * For a local file it's the real thing: the browser decodes the file (at a low sample rate, so it
  * stays small) and measures each of POINTS stretches: its loudness and its peaks. Once per track,
- * kept in this browser. Spotify, YouTube and Bandcamp play in their own players, whose sound the
+ * kept in this browser. Spotify, YouTube, SoundCloud and Bandcamp play in their own players, whose sound the
  * page can't read: their tracks get a stylised wave, the same every time for a track
  * (`real: false`). `shape` turns either into the bars the seek bar draws.
  *

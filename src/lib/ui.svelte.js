@@ -51,7 +51,7 @@ export const ui = $state({
   linkSearch: null, // YouTube / Bandcamp search window: { source, query, track: { title, artist, album }, resolve }
   review: false, // auto-link (YouTube / Spotify) review
   spotifyConnect: null, // { then } — asks for a Spotify API key, then runs then()
-  prompt: null, // { title, message, value, placeholder, confirm, danger, resolve }
+  prompt: null, // { title, message, link: { href, label }, value, placeholder, confirm, danger, resolve }
   menu: null, // { anchor: HTMLElement | { x, y }, items, search? }
   sidebarOpen: false,
   queueOpen: false, // the queue panel

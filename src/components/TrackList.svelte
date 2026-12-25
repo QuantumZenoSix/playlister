@@ -369,6 +369,7 @@
     <button class="btn ghost" onclick={() => addFromLink('spotify', playlistId)}><Icon name="spotify" />Spotify link</button>
     <button class="btn ghost" onclick={() => addFromLink('youtube', playlistId)}><Icon name="youtube" />YouTube link</button>
     <button class="btn ghost" onclick={() => addFromLink('bandcamp', playlistId)}><Icon name="bandcamp" />Bandcamp link</button>
+    <button class="btn ghost" onclick={() => addFromLink('soundcloud', playlistId)}><Icon name="soundcloud" />SoundCloud link</button>
     <button class="btn ghost" onclick={() => newTrack({ playlistId, origin: 'manual' })}><Icon name="edit" />Type it in</button>
   </div>
   <p class="drop-hint">…or drop audio files from your local music folder, or a link from another tab, anywhere here.</p>

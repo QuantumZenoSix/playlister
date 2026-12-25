@@ -4,7 +4,7 @@
   import { coverSrc } from '../lib/covers.js';
 
   /**
-   * A track's cover (album art from Spotify/Bandcamp, the local file's, or the YouTube thumbnail),
+   * A track's cover (album art from Spotify/Bandcamp, SoundCloud artwork, the local file's, or the YouTube thumbnail),
    * or a tinted note when there's none. `size` is the CSS size in px; a smaller image is picked
    * for small sizes where the source has one.
    */

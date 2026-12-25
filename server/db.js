@@ -1,7 +1,7 @@
 /**
  * The library database: CSV files in the data folder.
  *
- *   tracks.csv           id,title,artist,album,duration,origin,spotify,spotify_status,local,youtube,youtube_status,bandcamp,art,chosen_cover,unlinked,added_at
+ *   tracks.csv           id,title,artist,album,duration,origin,spotify,spotify_status,local,youtube,youtube_status,bandcamp,soundcloud,soundcloud_status,art,chosen_cover,unlinked,added_at
  *   playlists.csv        id,name,description,folder_id,position,created_at,export_name
  *   playlist_tracks.csv  playlist_id,track_id,added_at     (row order = playlist order)
  *   folders.csv          id,name,parent_id,position,created_at
@@ -12,15 +12,16 @@
  * (kind "playlist", by name), so importing a newer export asks before bringing them back.
  *
  * `origin` is how a track got here: spotify (the export; details locked), local, youtube,
- * bandcamp, spotify_link or manual. `spotify_status` is blank (not checked yet), `ok`, or why Spotify
+ * bandcamp, soundcloud, spotify_link or manual. `spotify_status` is blank (not checked yet), `ok`, or why Spotify
  * won't play it here (e.g. COUNTRY_RESTRICTED). `art` is a cover image URL (from Spotify/Bandcamp);
  * `chosen_cover` is one the user picked ("Choose cover…"), shown instead and never replaced.
  * `youtube_status` is like `spotify_status` for the YouTube link: blank, `ok`, `NOT_EMBEDDABLE`
- * (its owner doesn't let it play on other sites) or `NOT_FOUND` (removed or private).
+ * (its owner doesn't let it play on other sites) or `NOT_FOUND` (removed or private), and
+ * `soundcloud_status` the same for the SoundCloud link (a track's page on soundcloud.com).
  * `unlinked` lists links the user removed ("youtube:<id> local:<path>…"), never suggested again.
  * Folders nest; folders and playlists that share a parent are
  * ordered together by `position`.
- * Extra columns added by hand are kept; link columns like `soundcloud` show up as sources.
+ * Extra columns added by hand are kept; link columns like `apple_music` show up as sources.
  */
 import fsp from 'node:fs/promises';
 import path from 'node:path';
@@ -31,8 +32,12 @@ export const TABLES = {
   tracks: {
     file: 'tracks.csv',
     // art: the cover found for it (Spotify/Bandcamp); chosen_cover: one you picked (shown instead).
-    // youtube_status: blank (not checked), ok, or why its video won't play here (NOT_EMBEDDABLE…).
-    columns: ['id', 'title', 'artist', 'album', 'duration', 'origin', 'spotify', 'spotify_status', 'local', 'youtube', 'youtube_status', 'bandcamp', 'art', 'chosen_cover', 'unlinked', 'added_at'],
+    // youtube_status: blank (not checked), ok, or why its video won't play here (NOT_EMBEDDABLE…);
+    // soundcloud_status: the same for its SoundCloud track.
+    columns: [
+      'id', 'title', 'artist', 'album', 'duration', 'origin', 'spotify', 'spotify_status', 'local', 'youtube', 'youtube_status',
+      'bandcamp', 'soundcloud', 'soundcloud_status', 'art', 'chosen_cover', 'unlinked', 'added_at',
+    ],
   },
   playlists: { file: 'playlists.csv', columns: ['id', 'name', 'description', 'folder_id', 'position', 'created_at', 'export_name'] },
   entries: { file: 'playlist_tracks.csv', columns: ['playlist_id', 'track_id', 'added_at'] },

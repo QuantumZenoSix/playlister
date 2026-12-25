@@ -6,7 +6,20 @@ import { ui, ask, openMenu, pickPath, searchLinks, searchOnYouTube } from './ui.
 import { toast, toastAfterReload } from './toast.svelte.js';
 import { undoable } from './undo.js';
 import { api, download } from './api.js';
-import { sourceHref, sourceMeta, spotifyBlocked, spotifyReason, spotifyTrackId, youtubeBlocked, youtubeReason } from './sources.js';
+import {
+  searchUrl,
+  soundcloudBlocked,
+  soundcloudReason,
+  soundcloudSet,
+  sourceHref,
+  sourceMeta,
+  spotifyBlocked,
+  spotifyReason,
+  spotifyTrackId,
+  youtubeBlocked,
+  youtubeReason,
+} from './sources.js';
+import { soundCloudSetTracks } from './engines.js';
 import { spotifyNow } from './spotifynow.svelte.js';
 import { copyText, dirname, fmtCount, fmtWait, playlistHref } from './util.js';
 
@@ -122,7 +135,7 @@ export async function addFromLocal(playlistId = null) {
   if (paths?.length) await addLocalPaths(paths, playlistId);
 }
 
-// ── Links (Spotify / YouTube / Bandcamp) ─────────────────────────────────
+// ── Links (Spotify / YouTube / Bandcamp / SoundCloud) ────────────────────
 
 const LINK_PROMPTS = {
   spotify: {
@@ -140,8 +153,13 @@ const LINK_PROMPTS = {
     message: 'Paste a Bandcamp track or album link. Albums add every track.',
     placeholder: 'https://artist.bandcamp.com/track/…',
   },
+  soundcloud: {
+    title: 'Add from SoundCloud',
+    message: 'Paste a SoundCloud track or set link (Share → Copy link). Sets add every track.',
+    placeholder: 'https://soundcloud.com/artist/track',
+  },
 };
-const ORIGIN = { spotify: 'spotify_link', youtube: 'youtube', bandcamp: 'bandcamp' };
+const ORIGIN = { spotify: 'spotify_link', youtube: 'youtube', bandcamp: 'bandcamp', soundcloud: 'soundcloud' };
 
 /** Looks up a link: one track → the track dialog; an album/playlist → the batch review. */
 export async function addLinkUrl(url, playlistId = null) {
@@ -149,6 +167,13 @@ export async function addLinkUrl(url, playlistId = null) {
   try {
     const r = await api(`/inspect/link?url=${encodeURIComponent(url)}`);
     const origin = ORIGIN[r.source];
+    // A SoundCloud set: its tracks come from SoundCloud's player (the link details don't list them).
+    if (r.source === 'soundcloud' && r.kind === 'set') {
+      const tracks = await soundCloudSetTracks(r.url, { name: r.name });
+      if (!tracks.length) return toast('SoundCloud’s player didn’t list any tracks for that set', 'error');
+      const rows = (await api('/inspect/existing', { method: 'POST', body: { tracks } }).catch(() => null))?.tracks ?? tracks;
+      return openBatch({ title: `Add set “${r.name}”`, playlistId, items: rows, origin });
+    }
     if (r.tracks.length === 1) {
       const t = r.tracks[0];
       if (t.existing) return offerExisting(t.existing, playlistId);
@@ -162,6 +187,31 @@ export async function addLinkUrl(url, playlistId = null) {
     } else {
       openBatch({ title: `Add ${r.kind} “${r.name}”`, playlistId, items: r.tracks, origin });
     }
+  } catch (err) {
+    report(err);
+  }
+}
+
+/**
+ * Links a track to SoundCloud (undoable). SoundCloud has no search Playlister can use, so this asks
+ * for the track's link, with a search on SoundCloud (a new tab) to find it.
+ */
+export async function findOnSoundCloud(track) {
+  const href = searchUrl('soundcloud', track);
+  const url = await ask({
+    title: track.soundcloud ? 'Change the SoundCloud link' : 'Link to SoundCloud',
+    message: `Paste the SoundCloud link of “${track.title}”: the track’s page, or Share → Copy link on SoundCloud.`,
+    link: href ? { href, label: `Search SoundCloud for “${`${track.artist ?? ''} ${track.title ?? ''}`.trim()}”` } : null,
+    value: track.soundcloud ?? '',
+    placeholder: sourceMeta('soundcloud').placeholder,
+    confirm: 'Link it',
+  });
+  if (!url || url === track.soundcloud) return;
+  if (soundcloudSet(url)) return toast('That’s a SoundCloud set: paste the link of one of its tracks', 'error');
+  const before = track.soundcloud ?? '';
+  try {
+    await store.updateTrack(track.id, { soundcloud: url });
+    undoable(`Linked ${named(track)} to SoundCloud`, () => store.updateTrack(track.id, { soundcloud: before }));
   } catch (err) {
     report(err);
   }
@@ -319,6 +369,7 @@ export const addMenuItems = (playlistId = null) => [
   { label: 'Spotify link…', icon: 'spotify', run: () => addFromLink('spotify', playlistId) },
   { label: 'YouTube link…', icon: 'youtube', run: () => addFromLink('youtube', playlistId) },
   { label: 'Bandcamp link…', icon: 'bandcamp', run: () => addFromLink('bandcamp', playlistId) },
+  { label: 'SoundCloud link…', icon: 'soundcloud', run: () => addFromLink('soundcloud', playlistId) },
   '-',
   { label: 'Type in the details…', icon: 'edit', run: () => newTrack({ playlistId, origin: 'manual' }) },
 ];
@@ -760,6 +811,30 @@ export function openYouTubeFix(anchor, track) {
   ]);
 }
 
+/** Asks SoundCloud again whether a track's link plays here (its owner may have changed that). */
+async function checkSoundCloudAgain(track) {
+  try {
+    const { status } = await api('/tracks/soundcloud-check', { method: 'POST', body: { id: track.id } });
+    if (!status) return toast('SoundCloud didn’t answer: try again in a moment', 'error');
+    store.patchTracks({ [track.id]: { soundcloud_status: status } });
+    const ok = status === 'ok';
+    toast(ok ? 'SoundCloud plays it here now' : `Still won’t play here: ${soundcloudReason({ soundcloud_status: status })}`, ok ? 'info' : 'error');
+  } catch (err) {
+    toast(err.message, 'error');
+  }
+}
+
+/** A SoundCloud track that won't play here: link another, check again, or open it on SoundCloud. */
+export function openSoundCloudFix(anchor, track) {
+  const href = sourceHref('soundcloud', track.soundcloud);
+  openMenu(anchor, [
+    { heading: `SoundCloud: ${soundcloudReason(track)}` },
+    { label: 'Link another SoundCloud track…', icon: 'edit', run: () => findOnSoundCloud(track) },
+    { label: 'Check again', icon: 'reset', run: () => checkSoundCloudAgain(track) },
+    ...(href ? [{ label: 'Open it on SoundCloud', icon: 'external', run: () => window.open(href, '_blank', 'noopener') }] : []),
+  ]);
+}
+
 export const openReview = () => (ui.review = true);
 
 /** Menu entries for auto-linking links (+ reviewing matches that are waiting). */
@@ -840,7 +915,14 @@ export function openSourceMenu(e, track, source) {
     );
   }
   else if (source === 'bandcamp') items.push({ label: track.bandcamp ? 'Change Bandcamp link…' : 'Find on Bandcamp…', icon: 'search', run: () => findOnBandcamp(track) });
-  else if (source === 'local') items.push({ label: track.local ? 'Change local file…' : 'Choose local file…', icon: 'folder', run: () => chooseLocalFile(track) });
+  else if (source === 'soundcloud') {
+    items.push(
+      soundcloudBlocked(track)
+        ? { label: 'Link another SoundCloud track…', icon: 'edit', hint: soundcloudReason(track), run: () => findOnSoundCloud(track) }
+        : { label: track.soundcloud ? 'Change SoundCloud link…' : 'Link to SoundCloud…', icon: 'search', run: () => findOnSoundCloud(track) },
+    );
+    if (soundcloudBlocked(track)) items.push({ label: 'Check again', icon: 'reset', run: () => checkSoundCloudAgain(track) });
+  } else if (source === 'local') items.push({ label: track.local ? 'Change local file…' : 'Choose local file…', icon: 'folder', run: () => chooseLocalFile(track) });
   else if (source === 'spotify') {
     items.push(
       spotifyBlocked(track)
@@ -848,7 +930,7 @@ export function openSourceMenu(e, track, source) {
         : { label: track.spotify ? 'Find another version…' : 'Find on Spotify…', icon: 'search', run: () => findOnSpotify(track) },
     );
   }
-  if (source !== 'local') items.push({ label: 'Paste a link…', icon: 'edit', run: () => editTrack(track) });
+  if (source !== 'local' && source !== 'soundcloud') items.push({ label: 'Paste a link…', icon: 'edit', run: () => editTrack(track) });
   if (removableSources(track).includes(source)) {
     items.push('-', { label: source === 'local' ? 'Unlink local file' : `Remove ${meta.label} link`, icon: 'unlink', danger: true, run: () => removeLinks([track], source) });
   }
@@ -1068,13 +1150,14 @@ export function trackMenuItems(rows, { reorder = false } = {}) {
       const active = player.currentId === t.id && !player.paused;
       items.push({ label: active ? 'Pause' : 'Play', icon: active ? 'pause' : 'play', run: () => player.toggle(t) });
       const sources = playableSources(t);
-      if (sources.length > 1 || spotifyBlocked(t) || youtubeBlocked(t)) {
+      if (sources.length > 1 || spotifyBlocked(t) || youtubeBlocked(t) || soundcloudBlocked(t)) {
         items.push({
           label: 'Play from',
           icon: 'wave',
           items: [
             ...(spotifyBlocked(t) ? [{ label: 'Spotify', icon: 'spotify', hint: `Not playable: ${spotifyReason(t)}`, disabled: true }] : []),
             ...(youtubeBlocked(t) ? [{ label: 'YouTube', icon: 'youtube', hint: `Not playable: ${youtubeReason(t)}`, disabled: true }] : []),
+            ...(soundcloudBlocked(t) ? [{ label: 'SoundCloud', icon: 'soundcloud', hint: `Not playable: ${soundcloudReason(t)}`, disabled: true }] : []),
             ...sources.map((src) => ({
               label: sourceMeta(src).label,
               icon: sourceMeta(src).icon,
@@ -1125,6 +1208,11 @@ export function trackMenuItems(rows, { reorder = false } = {}) {
         : { label: t.youtube ? 'Change YouTube link…' : 'Find on YouTube…', icon: 'youtube', run: () => findOnYouTube(t) },
     );
     items.push({ label: t.bandcamp ? 'Change Bandcamp link…' : 'Find on Bandcamp…', icon: 'bandcamp', run: () => findOnBandcamp(t) });
+    items.push(
+      soundcloudBlocked(t)
+        ? { label: 'Link another SoundCloud track…', icon: 'soundcloud', hint: `This one: ${soundcloudReason(t)}`, run: () => findOnSoundCloud(t) }
+        : { label: t.soundcloud ? 'Change SoundCloud link…' : 'Link to SoundCloud…', icon: 'soundcloud', run: () => findOnSoundCloud(t) },
+    );
     if (spotifyBlocked(t) || !t.spotify) {
       items.push({
         label: spotifyBlocked(t) ? 'Find a playable version on Spotify…' : 'Find on Spotify…',

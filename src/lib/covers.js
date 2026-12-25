@@ -1,6 +1,7 @@
 /**
  * The image to load for a cover URL shown at `px` CSS pixels: Spotify serves each cover at 64, 300
- * and 640 px, Bandcamp at _3 (100 px), _9 (210 px) and up; others are used as they are.
+ * and 640 px, Bandcamp at _3 (100 px), _9 (210 px) and up, SoundCloud at -large (100 px), -t300x300
+ * and -t500x500; others are used as they are.
  * → { src, srcset? }
  */
 export function coverSrc(url, px) {
@@ -10,6 +11,7 @@ export function coverSrc(url, px) {
     return px <= 24 ? { src: small } : { src: small, srcset: `${small} 1x, ${url} 2x` };
   }
   if (px <= 48 && /bcbits\.com\/img\/a\d+_\d+\.jpg$/.test(url)) return { src: url.replace(/_\d+\.jpg$/, '_3.jpg') };
+  if (px <= 48 && /sndcdn\.com\/artworks-.+-t500x500\.(jpg|png)$/.test(url)) return { src: url.replace(/-t500x500\./, '-large.') };
   return { src: url };
 }
 

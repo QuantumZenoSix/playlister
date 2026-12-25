@@ -4,6 +4,7 @@
  * - Spotify: the public embed page (track, album or playlist) carries the data as JSON
  * - Bandcamp: track and album pages carry schema.org JSON-LD
  * - YouTube: oEmbed (see youtube.js)
+ * - SoundCloud: oEmbed (see soundcloud.js); a set's tracks are read by the page, from SoundCloud's player
  *
  * Every lookup resolves to { source, kind: 'track' | 'album' | 'playlist', name?, tracks: [...] }
  * where each track is { title, artist, album, duration (seconds), <source link> }.
@@ -11,6 +12,7 @@
 import { HttpError } from './util.js';
 import { limitError, limitLeft, noteLimit } from './limits.js';
 import { videoId, youtubeDetails } from './youtube.js';
+import { soundcloudDetails, soundcloudRef } from './soundcloud.js';
 
 const HEADERS = {
   'User-Agent': 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36',
@@ -304,6 +306,7 @@ export function linkSource(value) {
   if (spotifyRef(value)) return 'spotify';
   if (/youtu\.?be/i.test(String(value)) && videoId(value)) return 'youtube';
   if (bandcampUrl(value)) return 'bandcamp';
+  if (soundcloudRef(value)) return 'soundcloud';
   return null;
 }
 
@@ -311,9 +314,10 @@ export async function linkDetails(value) {
   const source = linkSource(value);
   if (source === 'spotify') return spotifyDetails(value);
   if (source === 'bandcamp') return bandcampDetails(value);
+  if (source === 'soundcloud') return soundcloudDetails(value);
   if (source === 'youtube') {
     const d = await youtubeDetails(value);
     return { source, kind: 'track', tracks: [{ title: d.title, artist: d.artist, album: '', duration: '', youtube: d.youtube }] };
   }
-  throw new HttpError(400, 'Paste a Spotify, YouTube or Bandcamp link');
+  throw new HttpError(400, 'Paste a Spotify, YouTube, Bandcamp or SoundCloud link');
 }

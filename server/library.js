@@ -34,22 +34,35 @@ import { createGenres } from './genres.js';
 import { bestSpotifyMatch, checkCredentials, findOnSpotify, searchSpotify } from './spotifyapi.js';
 import { judgeVideos, pickVideo, searchYouTube, videoId, watchUrl, youtubeEmbeddable, youtubeLength } from './youtube.js';
 import { judgeBandcamp, pickBandcamp, rankBandcamp, searchBandcamp } from './bandcamp.js';
+import { soundcloudCheck, soundcloudLink, soundcloudUrl } from './soundcloud.js';
 import { createArtCache } from './art.js';
 import * as spotifyUser from './spotifyuser.js';
 import { LONG_WAIT, currentLimits, fmtWait, keepLimitsIn, labelOf } from './limits.js';
 import { HttpError, expandHome, isInside, isObject, sleep, tildify, writeAtomic } from './util.js';
 
 /** The sources a track can play from, in the usual order (also the Sources column's). */
-const PLAY_SOURCES = ['spotify', 'youtube', 'bandcamp', 'local'];
+const PLAY_SOURCES = ['spotify', 'youtube', 'bandcamp', 'soundcloud', 'local'];
 const isPlayOrder = (o) => Array.isArray(o) && o.length === PLAY_SOURCES.length && PLAY_SOURCES.every((s) => o.includes(s));
-/** The order tracks play from their sources (Settings → Playback), or the usual one. */
-const playOrderOf = (settings) => (isPlayOrder(settings?.playOrder) ? [...settings.playOrder] : [...PLAY_SOURCES]);
+/**
+ * The order tracks play from their sources (Settings → Playback), or the usual one. An order saved
+ * before a source was added (SoundCloud) gets it where the usual order has it: after the one before it.
+ */
+function playOrderOf(settings) {
+  const saved = Array.isArray(settings?.playOrder) ? settings.playOrder.filter((s, i, a) => PLAY_SOURCES.includes(s) && a.indexOf(s) === i) : [];
+  if (saved.length < 2) return [...PLAY_SOURCES];
+  for (const [i, s] of PLAY_SOURCES.entries()) {
+    if (saved.includes(s)) continue;
+    const before = PLAY_SOURCES.slice(0, i).findLast((x) => saved.includes(x));
+    saved.splice(before ? saved.indexOf(before) + 1 : 0, 0, s);
+  }
+  return saved;
+}
 
-const LINK_SOURCES = new Set(['youtube', 'bandcamp', 'youtube_music', 'soundcloud', 'apple_music', 'tidal', 'deezer']);
+const LINK_SOURCES = new Set(['youtube', 'bandcamp', 'soundcloud', 'youtube_music', 'apple_music', 'tidal', 'deezer']);
 const CORE = new Set(TABLES.tracks.columns);
 const DETAILS = ['title', 'artist', 'album', 'duration'];
 /** How a track got into the library; `spotify` (the export) is the only locked one. */
-const ADDED_VIA = new Set(['local', 'youtube', 'bandcamp', 'spotify_link', 'manual']);
+const ADDED_VIA = new Set(['local', 'youtube', 'bandcamp', 'soundcloud', 'spotify_link', 'manual']);
 
 const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
 /** Runs `fn` over `list`, `n` at a time. */
@@ -64,7 +77,7 @@ const today = () => new Date().toISOString().slice(0, 10);
 const oneLine = (v) => String(v ?? '').replace(/\s*[\r\n]+\s*/g, ' ').trim();
 const nameOf = (v) => String(v ?? '').replace(/\s+/g, ' ').trim();
 const linkColumns = (columns) =>
-  columns.filter((c) => c === 'youtube' || c === 'bandcamp' || (!CORE.has(c) && (LINK_SOURCES.has(c) || /_(url|link)$/.test(c))));
+  columns.filter((c) => c === 'youtube' || c === 'bandcamp' || c === 'soundcloud' || (!CORE.has(c) && (LINK_SOURCES.has(c) || /_(url|link)$/.test(c))));
 
 /**
  * Links the user removed (or replaced) are remembered in the track's `unlinked` column as
@@ -73,13 +86,29 @@ const linkColumns = (columns) =>
 function linkKey(source, value) {
   const v = String(value ?? '').trim();
   if (!v) return '';
-  const key = source === 'youtube' ? videoId(v) : source === 'spotify' ? spotifyTrackId(v) : source === 'bandcamp' ? bandcampUrl(v) : v;
+  const key =
+    source === 'youtube'
+      ? videoId(v)
+      : source === 'spotify'
+        ? spotifyTrackId(v)
+        : source === 'bandcamp'
+          ? bandcampUrl(v)
+          : source === 'soundcloud'
+            ? soundcloudUrl(v)
+            : v;
   return key ? `${source}:${encodeURIComponent(key)}` : '';
 }
 const unlinkedOf = (row) => new Set(String(row?.unlinked ?? '').split(' ').filter(Boolean));
 const isUnlinked = (row, source, value) => unlinkedOf(row).has(linkKey(source, value));
 /** The track's YouTube video won't play here (its owner doesn't allow other sites, or it's gone). */
 const ytBlocked = (row) => Boolean(row?.youtube && row.youtube_status && row.youtube_status !== 'ok');
+/** Likewise its SoundCloud track (gone, private, or its owner keeps it on SoundCloud). */
+const scBlocked = (row) => Boolean(row?.soundcloud && row.soundcloud_status && row.soundcloud_status !== 'ok');
+/** A link of `source` that's known not to play here (YouTube's and SoundCloud's are checked). */
+const linkBlocked = (row, source) => (source === 'youtube' ? ytBlocked(row) : source === 'soundcloud' ? scBlocked(row) : false);
+/** The column saying whether a source's link plays here (and its link's key, to tell links apart). */
+const STATUS_OF = { youtube: 'youtube_status', soundcloud: 'soundcloud_status' };
+const sameLink = (source, a, b) => (source === 'youtube' ? videoId(a) === videoId(b) : source === 'soundcloud' ? soundcloudUrl(a) === soundcloudUrl(b) : a === b);
 /** A verdict without one video (the track's current one, which won't play here). */
 function withoutVideo(verdict, id) {
   if (!id || !verdict?.candidates?.some((c) => c.id === id)) return verdict;
@@ -108,11 +137,11 @@ function withoutUnlinked(verdict, row, source) {
   return { ...verdict, kind, candidates };
 }
 
-const TWIN_SOURCES = ['spotify', 'youtube', 'bandcamp', 'local']; // sources a copy of a track can share
+const TWIN_SOURCES = ['spotify', 'youtube', 'bandcamp', 'soundcloud', 'local']; // sources a copy of a track can share
 
 /**
  * Other copies of tracks in the library. `same(r)`: tracks with an identical link (the same Spotify
- * track, YouTube video, Bandcamp track or file) and a title that agrees, so certainly the same
+ * track, YouTube video, Bandcamp or SoundCloud track, or file) and a title that agrees, so certainly the same
  * track, followed through (A shares a link with B, B another with C). `alike(r)`: the same song by
  * title, length and artist (see sameSong), not already among `same`.
  */
@@ -154,6 +183,21 @@ function twinIndex(rows) {
       return (byTitle.get(norm(r.title)) ?? []).filter((o) => !same.has(o) && sameSong(r, o));
     },
   };
+}
+
+/**
+ * A pasted SoundCloud share link (on.soundcloud.com/…) becomes the link of the track it leads to
+ * (cleanSources keeps tracks' own links only). → `input`, or a copy with the followed link
+ */
+async function withSoundCloudLink(input) {
+  const v = oneLine(input?.soundcloud);
+  if (!v || soundcloudUrl(v)) return input;
+  const ref = await soundcloudLink(v).catch((err) => {
+    if (err.status === 429) throw err;
+    return null;
+  });
+  if (ref?.kind === 'set') throw new HttpError(400, 'That’s a SoundCloud set: link one of its tracks (a set’s link adds all its tracks from the + menu)');
+  return ref ? { ...input, soundcloud: ref.url } : input;
 }
 
 /** What the page shows as a track's cover after a patch, when that changes it (see coverOf). */
@@ -363,6 +407,11 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, spotif
         const url = bandcampUrl(v);
         if (v && !url) throw new HttpError(400, 'That Bandcamp link doesn’t look right');
         out.bandcamp = url ?? '';
+      } else if (k === 'soundcloud') {
+        // (A share link, on.soundcloud.com/…, was followed to the track before: see withSoundCloudLinks.)
+        const url = soundcloudUrl(v);
+        if (v && !url) throw new HttpError(400, 'That SoundCloud link doesn’t look like a track link');
+        out.soundcloud = url ?? '';
       } else if (LINK_SOURCES.has(k) || linkColumns(columns).includes(k)) out[k] = v;
     }
     return out;
@@ -384,9 +433,11 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, spotif
             ? 'youtube'
             : sources.bandcamp
               ? 'bandcamp'
-              : sources.spotify
-                ? 'spotify_link'
-                : 'manual';
+              : sources.soundcloud
+                ? 'soundcloud'
+                : sources.spotify
+                  ? 'spotify_link'
+                  : 'manual';
       return { ...details, ...sources, id: newId(taken), origin, added_at: today() };
     });
     for (const r of rows) d.tracks.rows.push({ ...blankRow(d.tracks), ...r });
@@ -430,13 +481,15 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, spotif
     const vid = t.youtube && videoId(t.youtube);
     const sid = t.spotify && spotifyTrackId(t.spotify);
     const bc = t.bandcamp && bandcampUrl(t.bandcamp);
+    const sc = t.soundcloud && soundcloudUrl(t.soundcloud);
     const local = t.local && files.toStoredLocal(musicDir, t.local);
     const row = rows.find(
       (r) =>
         (local && r.local && files.toStoredLocal(musicDir, r.local) === local) ||
         (vid && r.youtube && videoId(r.youtube) === vid) ||
         (sid && r.spotify && spotifyTrackId(r.spotify) === sid) ||
-        (bc && r.bandcamp && bandcampUrl(r.bandcamp) === bc),
+        (bc && r.bandcamp && bandcampUrl(r.bandcamp) === bc) ||
+        (sc && r.soundcloud && soundcloudUrl(r.soundcloud) === sc),
     );
     return row ? { id: row.id, title: row.title, artist: row.artist } : null;
   }
@@ -1160,6 +1213,38 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, spotif
     for (const [id, patch] of patches) publish(id, patch);
   }
 
+  /**
+   * Saves what SoundCloud said about tracks' links ({ trackId → { link, status, art } }): whether each
+   * plays here (for links that haven't changed meanwhile) and its artwork, as the cover of a track
+   * without a better one (see scArtWanted). The same safety catch as for YouTube, for "not allowed
+   * on other sites": many of those at once means SoundCloud is turning Playlister away.
+   */
+  const scChecked = { all: 0, refused: 0 };
+  async function saveSoundCloudChecks(found) {
+    for (const f of found.values()) {
+      scChecked.all++;
+      if (f.status === 'NOT_EMBEDDABLE') scChecked.refused++;
+    }
+    const suspicious = scChecked.all >= 5 && scChecked.refused / scChecked.all > 0.3;
+    const patches = await db.mutate(['tracks'], (d) => {
+      const out = [];
+      for (const r of d.tracks.rows) {
+        const f = found.get(r.id);
+        if (!f || soundcloudUrl(r.soundcloud) !== f.link) continue;
+        const patch = {};
+        if (f.status && r.soundcloud_status !== f.status && !(f.status === 'NOT_EMBEDDABLE' && suspicious)) {
+          patch.soundcloud_status = r.soundcloud_status = f.status;
+        }
+        if (f.art && !r.art && scArtWanted(r)) patch.cover = r.art = f.art;
+        if (Object.keys(patch).length) out.push([r.id, patch]);
+      }
+      return out;
+    });
+    for (const [id, patch] of patches) publish(id, patch);
+  }
+  /** A SoundCloud track's artwork is its cover when nothing better has one: Spotify, Bandcamp, its file's folder. */
+  const scArtWanted = (r) => !spotifyTrackId(r.spotify) && !/\/track\//.test(r.bandcamp ?? '') && !r.local;
+
   async function saveFound(found) {
     if (!found.size) return;
     const changed = await db.mutate(['tracks'], (d) => {
@@ -1251,7 +1336,15 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, spotif
       if (t) {
         await saveFound(new Map([[id, { duration: t.duration, art: t.art }]]));
         haveLength ||= t.duration > 0;
+        haveArt ||= Boolean(t.art);
       }
+    }
+    // SoundCloud: whether it plays here, and its artwork (oEmbed doesn't give lengths: the player
+    // does, when it plays; see soundcloudPlayed).
+    const sc = soundcloudUrl(r.soundcloud);
+    if (sc && (!r.soundcloud_status || (!haveArt && scArtWanted(r)))) {
+      const c = await soundcloudCheck(sc).catch(() => null);
+      if (c) await saveSoundCloudChecks(new Map([[id, { ...c, link: sc }]]));
     }
     if (haveLength) return;
     const { musicDir } = await config();
@@ -1308,11 +1401,11 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, spotif
       const copies = twins.same(r);
       for (const source of TWIN_SOURCES) {
         if (r[source] || removedBefore(r, source)) continue;
-        const o = copies.find((o) => o[source] && !isUnlinked(r, source, o[source]) && !(source === 'youtube' && ytBlocked(o)));
+        const o = copies.find((o) => o[source] && !isUnlinked(r, source, o[source]) && !linkBlocked(o, source));
         if (!o) continue;
         plan[source] = o[source];
         if (source === 'spotify') plan.spotify_status = o.spotify_status ?? '';
-        if (source === 'youtube') plan.youtube_status = o.youtube_status ?? '';
+        if (STATUS_OF[source]) plan[STATUS_OF[source]] = o[STATUS_OF[source]] ?? '';
       }
       if (copies.length) {
         if (!hasLength(r)) plan.duration = copies.find(hasLength)?.duration;
@@ -1324,8 +1417,9 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, spotif
         const file = r.local && files.resolveLocal(musicDir, r.local);
         if (k && artByAlbum.has(k) && !(file && covers.known(file))) plan.art = artByAlbum.get(k);
       }
-      for (const k of Object.keys(plan)) if (!plan[k] && k !== 'spotify_status' && k !== 'youtube_status') delete plan[k];
-      if (Object.keys(plan).some((k) => k !== 'spotify_status' && k !== 'youtube_status')) plans.set(r.id, plan);
+      const isStatus = (k) => k === 'spotify_status' || Object.values(STATUS_OF).includes(k);
+      for (const k of Object.keys(plan)) if (!plan[k] && !isStatus(k)) delete plan[k];
+      if (Object.keys(plan).some((k) => !isStatus(k))) plans.set(r.id, plan);
     }
     if (!plans.size) return false;
     // Only files that play here are worth copying.
@@ -1339,10 +1433,10 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, spotif
         if (!plan) continue;
         const patch = {};
         for (const [k, v] of Object.entries(plan)) {
-          if (k === 'spotify_status' || k === 'youtube_status' || (k === 'duration' ? hasLength(row) : row[k])) continue; // (filled meanwhile)
+          if (k === 'spotify_status' || Object.values(STATUS_OF).includes(k) || (k === 'duration' ? hasLength(row) : row[k])) continue; // (filled meanwhile)
           patch[k] = row[k] = v;
           if (k === 'spotify') patch.spotify_status = row.spotify_status = plan.spotify_status;
-          if (k === 'youtube') patch.youtube_status = row.youtube_status = plan.youtube_status;
+          if (STATUS_OF[k]) patch[STATUS_OF[k]] = row[STATUS_OF[k]] = plan[STATUS_OF[k]];
         }
         if (patch.local) patch.local_status = 'ok';
         if (Object.keys(patch).length) out.set(row.id, { ...patch, ...coverPatch(row, patch) });
@@ -1396,7 +1490,11 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, spotif
     const albums = rows.filter((r) => albumNeeded(r) && fresh(r, 'album', spotifyTrackId(r.spotify)));
     // YouTube links not checked yet: does the video play outside YouTube (its owner may not allow it)?
     const youtubeChecks = rows.filter((r) => videoId(r.youtube) && !r.youtube_status && fresh(r, 'youtube-ok', videoId(r.youtube)));
-    const total = local.length + spotify.length + youtubeChecks.length + bandcamp.length + youtube.length + localCovers.length + albums.length;
+    // SoundCloud links not checked yet (gone, private, kept on SoundCloud?), or whose artwork would be the cover.
+    const soundcloudNeeded = (r) => Boolean(soundcloudUrl(r.soundcloud)) && (!r.soundcloud_status || (!r.art && scArtWanted(r)));
+    const soundcloudChecks = rows.filter((r) => soundcloudNeeded(r) && fresh(r, 'soundcloud', soundcloudUrl(r.soundcloud)));
+    const total =
+      local.length + spotify.length + youtubeChecks.length + soundcloudChecks.length + bandcamp.length + youtube.length + localCovers.length + albums.length;
     if (!total) return;
     const f = (fill = { total, done: 0, status: 'running', cancel: false });
     // The latest version of a row (other work, like quiet linking or on-screen checks, may have
@@ -1473,6 +1571,16 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, spotif
       };
       lookupYouTubeOk.key = (r) => ['youtube-ok', videoId(r.youtube)];
       await pass('youtube-check', youtubeChecks, 2, 400, lookupYouTubeOk, saveYouTubeChecks, (r) => Boolean(videoId(r.youtube)) && !r.youtube_status);
+      // 1c. SoundCloud: may it play here, and its artwork (one small oEmbed request each).
+      const lookupSoundCloud = async (r) => {
+        const link = soundcloudUrl(r.soundcloud);
+        const c = await soundcloudCheck(link);
+        if (!c.status) return null; // (couldn't tell: another time)
+        if (!c.art || !scArtWanted(r)) tried.add(key(r, 'soundcloud', link)); // (nothing more to get from it)
+        return { ...c, link };
+      };
+      lookupSoundCloud.key = (r) => ['soundcloud', soundcloudUrl(r.soundcloud)];
+      await pass('soundcloud', soundcloudChecks, 2, 400, lookupSoundCloud, saveSoundCloudChecks, soundcloudNeeded);
       // 2. Local files' tags, one at a time: on a network share each read holds a file thread for seconds.
       const lookupLocal = async (r) =>
         (await files.localStatus(musicDir, r.local)) === 'ok' ? files.readDuration(musicDir, r.local) : null;
@@ -1650,11 +1758,11 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, spotif
       const twins = [...twinsOf.same(t), ...twinsOf.alike(t)]; // identical links first
       if (!twins.length) continue;
       const plan = {};
-      for (const source of ['youtube', 'bandcamp', 'local']) {
-        if ((t[source] && !(source === 'youtube' && ytBlocked(t))) || removedBefore(t, source)) continue;
+      for (const source of ['youtube', 'bandcamp', 'soundcloud', 'local']) {
+        if ((t[source] && !linkBlocked(t, source)) || removedBefore(t, source)) continue;
         for (const o of twins) {
           if (!o[source] || isUnlinked(t, source, o[source])) continue;
-          if (source === 'youtube' && (ytBlocked(o) || videoId(o.youtube) === videoId(t.youtube))) continue;
+          if (STATUS_OF[source] && (linkBlocked(o, source) || sameLink(source, o[source], t[source]))) continue;
           if (source === 'local' && !(await playsLocal(o.local))) continue;
           plan[source] = { value: o[source], from: o };
           break;
@@ -1682,9 +1790,9 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, spotif
             patch.spotify_status = row.spotify_status = 'ok';
             patch.art = row.art = from.art || '';
           } else {
-            if (row[source] && !(source === 'youtube' && ytBlocked(row))) continue;
+            if (row[source] && !linkBlocked(row, source)) continue;
             patch[source] = row[source] = value;
-            if (source === 'youtube') patch.youtube_status = row.youtube_status = from.youtube_status ?? '';
+            if (STATUS_OF[source]) patch[STATUS_OF[source]] = row[STATUS_OF[source]] = from[STATUS_OF[source]] ?? '';
           }
         }
         if (!hasLength(row) && Number(Object.values(plan)[0].from.duration) > 0) patch.duration = row.duration = String(Object.values(plan)[0].from.duration);
@@ -1896,7 +2004,7 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, spotif
           : { connected: false },
         playOrder: playOrderOf(settings),
       };
-      if (!data) return { tracks: [], playlists: [], folders: [], sources: ['spotify', 'youtube', 'bandcamp', 'local'], info };
+      if (!data) return { tracks: [], playlists: [], folders: [], sources: [...PLAY_SOURCES], info };
 
       const known = new Set(data.tracks.rows.map((t) => t.id));
       const folderIds = new Set(data.folders.rows.map((f) => f.id));
@@ -1947,6 +2055,7 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, spotif
           put('spotify_status', r.spotify_status);
           for (const c of links) put(c, r[c]);
           put('youtube_status', r.youtube_status);
+          put('soundcloud_status', r.soundcloud_status);
           if (r.local) {
             t.local = r.local;
             t.local_status = await files.localStatus(musicDir, r.local);
@@ -2272,6 +2381,7 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, spotif
     /** One track: { title, artist, …, playlistId? }. */
     async createTrack(input) {
       if (!isObject(input)) throw new HttpError(400, 'Expected a JSON object');
+      input = await withSoundCloudLink(input);
       const { musicDir } = await config();
       const playlistId = input.playlistId ? String(input.playlistId) : null;
       return db.mutate(['tracks', 'entries', 'removed'], (d) => {
@@ -2290,8 +2400,9 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, spotif
      * appended to it in order (tracks already in it are skipped).
      */
     async createTracks(input) {
-      const items = Array.isArray(input?.items) ? input.items : null;
+      let items = Array.isArray(input?.items) ? input.items : null;
       if (!items?.length) throw new HttpError(400, 'No tracks given');
+      items = await Promise.all(items.map((it) => (isObject(it) ? withSoundCloudLink(it) : it)));
       const { musicDir } = await config();
       const playlistId = input.playlistId ? String(input.playlistId) : null;
       return db.mutate(['tracks', 'entries', 'removed'], (d) => {
@@ -2308,6 +2419,7 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, spotif
 
     async updateTrack(id, input) {
       if (!isObject(input)) throw new HttpError(400, 'Expected a JSON object');
+      input = await withSoundCloudLink(input);
       const { musicDir } = await config();
       if (input.local) copies.holdFor(); // (its length is read from the file next)
       return db.mutate(['tracks'], (d) => {
@@ -2321,14 +2433,16 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, spotif
           if (changed) throw new HttpError(403, 'Tracks imported from Spotify can’t be edited (their links and local file can).');
         }
         addColumns(d.tracks, Object.keys(sources));
-        const before = { spotify: row.spotify, bandcamp: row.bandcamp, youtube: row.youtube };
+        const before = { spotify: row.spotify, bandcamp: row.bandcamp, youtube: row.youtube, soundcloud: row.soundcloud };
         for (const [k, v] of Object.entries(sources)) if (v !== row[k]) noteLinkChange(row, k, row[k], v);
         Object.assign(row, details, sources);
         if (row.spotify !== before.spotify) {
           row.spotify_status = ''; // a new link hasn't been checked yet
           row.art = ''; // …and its cover may differ
         } else if (row.bandcamp !== before.bandcamp && !spotifyTrackId(row.spotify)) row.art = '';
+        else if ((row.soundcloud ?? '') !== (before.soundcloud ?? '') && scArtWanted(row)) row.art = ''; // (its artwork was the cover)
         if (row.youtube !== before.youtube) row.youtube_status = ''; // a new video: checked soon
+        if ((row.soundcloud ?? '') !== (before.soundcloud ?? '')) row.soundcloud_status = ''; // likewise
         return { ok: true };
       }).finally(() => fillOne(id).catch(() => {}));
     },
@@ -2373,13 +2487,18 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, spotif
       }
       // Its own links.
       if (r.chosen_cover) add({ url: r.chosen_cover, label: 'The one you chose', from: 'Chosen' });
-      if (r.art) add({ url: r.art, label: 'Found for it', from: spotifyTrackId(r.spotify) ? 'Spotify' : r.bandcamp ? 'Bandcamp' : 'Your library' });
+      if (r.art) {
+        const from = spotifyTrackId(r.spotify) ? 'Spotify' : r.bandcamp ? 'Bandcamp' : r.soundcloud ? 'SoundCloud' : 'Your library';
+        add({ url: r.art, label: 'Found for it', from });
+      }
       const tasks = [];
       const sid = spotifyTrackId(r.spotify);
       if (sid) tasks.push(spotifyAvailability(sid).then((a) => a.art && { url: a.art, label: 'Its Spotify track', from: 'Spotify' }));
       if (r.bandcamp) {
         tasks.push(bandcampDetails(r.bandcamp).then((d) => (d.tracks?.[0]?.art || d.art) && { url: d.tracks?.[0]?.art || d.art, label: 'Its Bandcamp page', from: 'Bandcamp' }));
       }
+      const sc = soundcloudUrl(r.soundcloud);
+      if (sc) tasks.push(soundcloudCheck(sc).then((c) => c.art && { url: c.art, label: 'Its SoundCloud track', from: 'SoundCloud' }));
       const file = r.local && localStatus === 'ok' ? files.resolveLocal(musicDir, r.local) : null;
       if (file) tasks.push(covers.get(file).then((e) => e && { url: `/api/art/${covers.key(file)}`, label: 'Its music folder', from: 'Local file' }));
       for (const res of await Promise.allSettled(tasks)) if (res.status === 'fulfilled') add(res.value);
@@ -2416,6 +2535,43 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, spotif
       return { status };
     },
 
+    /**
+     * Asks SoundCloud now whether a track's link plays outside SoundCloud (the icon's "Check again",
+     * or after SoundCloud's player couldn't play it). Saves the answer. → { status } ('ok',
+     * 'NOT_FOUND', 'NOT_EMBEDDABLE' or null)
+     */
+    async checkSoundCloud(input) {
+      const data = await requireDb();
+      const row = data.tracks.rows.find((r) => r.id === String(input?.id ?? ''));
+      const link = row && soundcloudUrl(row.soundcloud);
+      if (!link) throw new HttpError(404, 'That track has no SoundCloud link');
+      const { status, art } = await soundcloudCheck(link);
+      if (!status) return { status: null };
+      await saveSoundCloudChecks(new Map([[row.id, { status, art, link }]]));
+      return { status };
+    },
+
+    /**
+     * SoundCloud's player played a track's link: it plays here, and the player knows its length,
+     * saved when the track has none (oEmbed doesn't say). { id, link, seconds } → { ok }
+     */
+    async soundcloudPlayed(input) {
+      const id = String(input?.id ?? '');
+      const link = soundcloudUrl(input?.link);
+      const seconds = Math.round(Number(input?.seconds) || 0);
+      if (!id || !link) throw new HttpError(400, 'Expected { id, link, seconds }');
+      const patch = await db.mutate(['tracks'], (d) => {
+        const r = d.tracks.rows.find((x) => x.id === id);
+        if (!r || soundcloudUrl(r.soundcloud) !== link) return null;
+        const p = {};
+        if (r.soundcloud_status !== 'ok') p.soundcloud_status = r.soundcloud_status = 'ok';
+        if (seconds > 0 && seconds < 24 * 3600 && !(Number(r.duration) > 0)) p.duration = r.duration = String(seconds);
+        return Object.keys(p).length ? p : null;
+      });
+      if (patch) publish(id, patch);
+      return { ok: true };
+    },
+
     /** Sets, or with '' goes back to the automatic, the cover of tracks: { changes: [{ id, url }] } → { changed, before } */
     async setCover(input) {
       const changes = Array.isArray(input?.changes) ? input.changes : null;
@@ -2448,8 +2604,11 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, spotif
     },
 
     async setLinks(input) {
-      const changes = Array.isArray(input?.changes) ? input.changes : null;
+      let changes = Array.isArray(input?.changes) ? input.changes : null;
       if (!changes?.length) throw new HttpError(400, 'No changes given');
+      changes = await Promise.all(
+        changes.map(async (c) => (c?.source === 'soundcloud' && c.value ? { ...c, value: (await withSoundCloudLink({ soundcloud: c.value })).soundcloud } : c)),
+      );
       const { musicDir } = await config();
       const result = await db.mutate(['tracks'], (d) => {
         const byId = new Map(d.tracks.rows.map((r) => [r.id, r]));
@@ -2458,7 +2617,7 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, spotif
         for (const c of changes) {
           const row = byId.get(String(c?.id));
           const source = String(c?.source ?? '');
-          if (!row || !(source === 'local' || source === 'spotify' || source === 'youtube' || source === 'bandcamp' || linkColumns(d.tracks.columns).includes(source))) continue;
+          if (!row || !(source === 'local' || source === 'spotify' || PLAY_SOURCES.includes(source) || linkColumns(d.tracks.columns).includes(source))) continue;
           const value = cleanSources({ [source]: c.value ?? '' }, d.tracks.columns, musicDir)[source] ?? '';
           if (value === (row[source] ?? '')) continue;
           before.push({ id: row.id, source, value: row[source] ?? '' });
@@ -2467,6 +2626,10 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, spotif
           if (source === 'spotify') [row.spotify_status, row.art] = ['', ''];
           else if (source === 'youtube') row.youtube_status = '';
           else if (source === 'bandcamp' && !spotifyTrackId(row.spotify)) row.art = '';
+          else if (source === 'soundcloud') {
+            if (scArtWanted(row)) row.art = ''; // (its artwork may have been the cover)
+            row.soundcloud_status = '';
+          }
           changed++;
         }
         return { changed, before };
@@ -2824,13 +2987,26 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, spotif
       return out;
     },
 
-    /** Details for a Spotify/YouTube/Bandcamp link (a track, or every track of an album/playlist). */
+    /** Details for a Spotify/YouTube/Bandcamp/SoundCloud link (a track, or every track of an album/playlist; a SoundCloud set's are read by the page). */
     async inspectLink(url) {
       if (!oneLine(url)) throw new HttpError(400, 'Paste a link');
       const { musicDir } = await config();
       const result = await linkDetails(oneLine(url));
       const rows = (await db.load())?.tracks.rows ?? [];
       return { ...result, tracks: result.tracks.map((t) => ({ ...t, existing: existingFor(rows, musicDir, t) })) };
+    },
+
+    /**
+     * Tracks found by the page (a SoundCloud set's, read from SoundCloud's player), each with the
+     * library's track that already has its link, as inspectLink gives them. { tracks } → { tracks }
+     */
+    async inspectExisting(input) {
+      const list = Array.isArray(input?.tracks) ? input.tracks.slice(0, 2000).filter(isObject) : null;
+      if (!list) throw new HttpError(400, 'No tracks given');
+      const { musicDir } = await config();
+      const rows = (await db.load())?.tracks.rows ?? [];
+      const pick = (t) => Object.fromEntries(['title', 'artist', 'album', 'duration', 'soundcloud', 'art'].map((k) => [k, oneLine(t[k])]));
+      return { tracks: list.map((t) => ({ ...pick(t), existing: existingFor(rows, musicDir, pick(t)) })) };
     },
 
     /** Files dropped from the desktop → the matching files in the music folder. */

@@ -99,7 +99,7 @@ out of it on Spotify changes nothing here. What became of each track is kept in
   the sidebar, the sidebar's empty space, or the playlist header. On a touch screen, **press and
   hold** a track, a playlist or folder, or a source icon instead; the header's options are on its
   ⋯, the sidebar's on its buttons (see [On a phone](#on-a-phone)).
-- **Filter by source:** the pills under a playlist's title (Spotify, YouTube, Bandcamp, Local)
+- **Filter by source:** the pills under a playlist's title (Spotify, YouTube, Bandcamp, SoundCloud, Local)
   cycle through *has it* → *missing it* → *all*.
 - **Sort** by clicking a column header; click again to reverse, a third time to go back to the
   playlist's own order.
@@ -115,7 +115,7 @@ out of it on Spotify changes nothing here. What became of each track is kept in
   - playlists and folders in the sidebar to reorder them or move them into folders (hovering a
     closed folder opens it);
   - audio files from your file manager (they must be inside your local music folder) or a Spotify,
-    YouTube or Bandcamp link from another tab, anywhere on the page.
+    YouTube, Bandcamp or SoundCloud link from another tab, anywhere on the page.
 - **Reorder a playlist** by hand, with a finger as well as a mouse: see
   [Reordering a playlist](#reordering-a-playlist).
 - **Rename in place:** click a playlist's title in its header, or double-click a playlist or folder
@@ -165,16 +165,17 @@ right-click it), or from the playlist's **⋯**. Then:
 - **Local files:** pick one or several files (Shift for a range, *Select all* for a whole album).
   Title, artist, album and length are filled in from each file's tags (or its folders and name);
   change anything, then **Save**.
-- **A Spotify / YouTube / Bandcamp link:** paste it and the details are filled in from the page (a
-  Spotify track's album too). Spotify albums and playlists and Bandcamp albums add every track, in
-  a review table where you can edit rows or set the artist/album for all of them. Albums a Spotify
-  playlist didn't name are filled in later, in the background.
+- **A Spotify / YouTube / Bandcamp / SoundCloud link:** paste it and the details are filled in from
+  the page (a Spotify track's album too). Spotify albums and playlists, Bandcamp albums and
+  SoundCloud sets add every track, in a review table where you can edit rows or set the
+  artist/album for all of them. Albums a Spotify playlist didn't name are filled in later, in the
+  background. (SoundCloud can't be searched from here: [why](sources-and-playback.md#soundcloud).)
 - **Type in the details** for anything else, and link sources to it afterwards.
 
 If a file or link is already in your library, you're offered that track instead of a duplicate.
 
 Tracks imported from Spotify are **locked**: their title, artist and album stay as Spotify has them,
-but all their links can be changed (add a local file or YouTube/Bandcamp links; change or remove the
+but all their links can be changed (add a local file or YouTube/Bandcamp/SoundCloud links; change or remove the
 Spotify link too). Tracks you add yourself are fully editable (right-click → *Edit details…*).
 
 **Artist and album names** open their page on Spotify in a new tab (for tracks without a Spotify
@@ -184,12 +185,12 @@ link, a Spotify search for them).
 
 - Each track shows its album cover: Spotify's (found along with its length and playability), the
   Bandcamp page's, the local file's (a cover/folder image in its folder, or the art embedded in the
-  file), or else the YouTube thumbnail. The player shows it too.
+  file), the SoundCloud track's artwork, or else the YouTube thumbnail. The player shows it too.
 - A cover already found for another track of the same album (same main artist and album name) is
   used before fetching anything, so tracks of one album look alike; YouTube-only tracks get their
   album's cover this way instead of the video thumbnail.
 - **Choose cover…** (right-click a track) shows:
-  - the covers its own links have (Spotify, Bandcamp, its music folder, the YouTube video);
+  - the covers its own links have (Spotify, Bandcamp, SoundCloud, its music folder, the YouTube video);
   - the ones other tracks of its album, or other copies of it, show;
   - album covers found on Apple Music, Spotify (with the API key) and Bandcamp (change the search
     words if they're off);
@@ -209,12 +210,12 @@ link, a Spotify search for them).
 - Every track list has a sortable **Length** column, and the playlist header shows the total.
 - Missing lengths are filled in once, in the background: from Spotify for tracks with a Spotify link
   (the same small lookup also tells whether Spotify plays it here), and for the rest from the local
-  file's tags, the Bandcamp page or YouTube. New links bring their length with them. Settings →
-  Library shows the progress.
+  file's tags, the Bandcamp page or YouTube. New links bring their length with them (a SoundCloud
+  track's comes from its player, the first time it plays). Settings → Library shows the progress.
 
 ## The player
 
-- **Which source plays:** a track with several (Spotify, YouTube, Bandcamp, a local file) plays from
+- **Which source plays:** a track with several (Spotify, YouTube, Bandcamp, SoundCloud, a local file) plays from
   the first it has in **Settings → Playback**, where you can drag them into any order (or use the
   arrows), say local files first. [More](sources-and-playback.md#how-a-source-is-chosen).
 - **The title** takes you to the playlist the track is playing from.
@@ -226,16 +227,16 @@ link, a Spotify search for them).
   A click outside or Esc closes it.
 - **The cover** shows it large. Esc or a click closes it.
 - **The seek bar** takes each track's colour, glows softly where it's at, and shows how much of the
-  track has loaded ahead (local files, Bandcamp, YouTube). **Point at it** and it opens into the
+  track has loaded ahead (local files, Bandcamp, YouTube, SoundCloud). **Point at it** and it opens into the
   track's waveform (the full-screen player on a phone always shows it). For a local file it's the
   real thing: how loud each part of the file is, measured once in your browser and kept there.
-  Spotify, YouTube and Bandcamp play in their own players, whose sound Playlister can't read, so
+  Spotify, YouTube, SoundCloud and Bandcamp play in their own players, whose sound Playlister can't read, so
   their tracks get a stylised wave (always the same for a track), not their actual sound. It shows the
   time under the pointer; drag it (with a finger, in the full-screen player on a phone) and it
   shows where you'll land. Focused (Tab), ← and → skip 5 seconds, Page Up / Page Down 30, Home
   and End go to the start or the end. **Click the length** on its right to see the time left
   instead (and back); it's remembered.
-- **The small player button** (only for Spotify and YouTube) shows or hides that service's own
+- **The small player button** (only for Spotify, YouTube and SoundCloud) shows or hides that service's own
   player, bottom right; it keeps playing either way.
 - **Windows** (Settings, choosing a file, and the rest) keep clear of the player, and it stays
   usable while one is open: play, pause, skip, seek, volume, the queue and the panel about the
@@ -321,7 +322,7 @@ Playlister works on a phone (or a tablet) in its browser; touch works like a mus
     with the period before), and how many days in a row you've played something;
   - listening time per day (or month, or year);
   - your top tracks, artists, albums and playlists;
-  - where you listened (Spotify, YouTube, Bandcamp or local files) and when (weekday and hour);
+  - where you listened (Spotify, YouTube, Bandcamp, SoundCloud or local files) and when (weekday and hour);
   - what you played recently.
 
   Click a top track to play it, a playlist to open it, or an artist or album to find it in your

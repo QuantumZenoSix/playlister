@@ -37,6 +37,7 @@
   const counts = $derived({
     local: store.tracks.filter((t) => t.local_status === 'ok').length,
     youtube: store.tracks.filter((t) => t.youtube).length,
+    soundcloud: store.tracks.filter((t) => t.soundcloud).length,
     blocked: store.tracks.filter(spotifyBlocked).length,
     lengths: store.tracks.filter((t) => Number(t.duration) > 0).length,
   });
@@ -68,6 +69,7 @@
     spotify: 'full tracks through your Spotify account (connected with permission to play), or when you’re logged in to Spotify (Premium) in this browser; previews otherwise',
     youtube: 'the video, in the player window bottom right',
     bandcamp: 'streamed from Bandcamp',
+    soundcloud: 'in SoundCloud’s player (tucked away bottom right; the player bar shows it)',
     local: 'the file in your music folder (or its copy on this computer)',
   };
   /** Why a source goes last in this browser whatever the order (see playOrder in player.svelte.js). */
@@ -431,7 +433,8 @@
                 Started from scratch on {when(lib.at)}.
               {/if}
               <b>{fmtCount(store.lists.length)}</b> playlists, <b>{fmtCount(store.tracks.length)}</b> tracks:
-              <b>{fmtCount(counts.local)}</b> with a local file, <b>{fmtCount(counts.youtube)}</b> with a YouTube link{#if counts.blocked}, <b
+              <b>{fmtCount(counts.local)}</b> with a local file, <b>{fmtCount(counts.youtube)}</b> with a YouTube link{#if counts.soundcloud},
+                <b>{fmtCount(counts.soundcloud)}</b> with a SoundCloud link{/if}{#if counts.blocked}, <b
                   >{fmtCount(counts.blocked)}</b
                 > Spotify won’t play{/if}; <b>{fmtCount(counts.lengths)}</b> with a known length{#if store.fill?.status === 'running'}
                 (filling in the rest in the background: {fmtCount(store.fill.done)} of {fmtCount(store.fill.total)} looked up){:else if store.fill?.status === 'waiting'}

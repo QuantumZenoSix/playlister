@@ -1,12 +1,12 @@
 /**
- * When a service (Spotify, YouTube, Bandcamp) answers "too many requests", everything that talks
+ * When a service (Spotify, YouTube, Bandcamp, SoundCloud) answers "too many requests", everything that talks
  * to it waits until it's ready again instead of asking over and over (which only makes the wait
  * longer), and the page can say why things are slow (GET /api/limits).
  */
 import fs from 'node:fs';
 import { HttpError, sleep, writeAtomic } from './util.js';
 
-const LABELS = { 'spotify-api': 'Spotify', 'spotify-web': 'Spotify', youtube: 'YouTube', bandcamp: 'Bandcamp' };
+const LABELS = { 'spotify-api': 'Spotify', 'spotify-web': 'Spotify', youtube: 'YouTube', bandcamp: 'Bandcamp', soundcloud: 'SoundCloud' };
 const waits = new Map(); // key → until (ms)
 const paces = new Map(); // key → { next, gap }: spacing between requests
 let file = null;

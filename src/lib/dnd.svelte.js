@@ -29,6 +29,6 @@ function dragImage(e, label) {
 const types = (e) => [...(e.dataTransfer?.types ?? [])];
 /** Files dragged in from the desktop / file manager. */
 export const isFileDrag = (e) => !drag.item && types(e).includes('Files');
-/** A link dragged in from another tab (Spotify/YouTube/Bandcamp). */
+/** A link dragged in from another tab (Spotify/YouTube/Bandcamp/SoundCloud). */
 export const isLinkDrag = (e) => !drag.item && !types(e).includes('Files') && types(e).includes('text/uri-list');
 export const isExternalDrag = (e) => isFileDrag(e) || isLinkDrag(e);

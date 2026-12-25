@@ -5,7 +5,7 @@
  * So these move into the topmost open window while there is one (as its last children, outside
  * any form in it), and back where they were when it closes. They're position: fixed, so nothing
  * moves on screen. A window that's just opening is waited for: mid-animation its transform would
- * carry them along. (The dock's YouTube and Spotify players stay put: moving an iframe reloads it.)
+ * carry them along. (The dock's YouTube, SoundCloud and Spotify players stay put: moving an iframe reloads it.)
  *
  * Use it on a wrapper (display: contents) that Svelte never re-creates or walks past: one placed
  * directly in a component's markup, not as the first or last node of an {#if} or {#each}.

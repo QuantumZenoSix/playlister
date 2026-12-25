@@ -53,7 +53,7 @@ tab. Make a backup first if you're doing something big.
 
 | File | Columns |
 | --- | --- |
-| `tracks.csv` | `id, title, artist, album, duration, origin, spotify, spotify_status, local, youtube, youtube_status, bandcamp, art, chosen_cover, unlinked, added_at` |
+| `tracks.csv` | `id, title, artist, album, duration, origin, spotify, spotify_status, local, youtube, youtube_status, bandcamp, soundcloud, soundcloud_status, art, chosen_cover, unlinked, added_at` |
 | `playlists.csv` | `id, name, description, folder_id, position, created_at, export_name` |
 | `playlist_tracks.csv` | `playlist_id, track_id, added_at` |
 | `folders.csv` | `id, name, parent_id, position, created_at` |
@@ -62,7 +62,7 @@ tab. Make a backup first if you're doing something big.
 About `tracks.csv`:
 
 - `origin` is how a track got here: `spotify` (the export; title/artist/album locked), `local`,
-  `youtube`, `bandcamp`, `spotify_link` or `manual`.
+  `youtube`, `bandcamp`, `soundcloud`, `spotify_link` or `manual`.
 - `duration` is in seconds.
 - `local` is relative to your local music folder (`Artist/Album/01 - Song.flac`), so you can move
   the folder and just update the setting. Absolute, `~/…` and `file://` paths work too.
@@ -70,12 +70,15 @@ About `tracks.csv`:
   (`COUNTRY_RESTRICTED`, `NOT_FOUND`, …).
 - `youtube_status` is the same for the YouTube link: blank, `ok`, `NOT_EMBEDDABLE` (its owner
   doesn't allow playing it on other sites) or `NOT_FOUND` (removed or private).
-- `art` is the cover image found for the track (Spotify or Bandcamp); `chosen_cover` is one you
+- `soundcloud` is a SoundCloud track's page (`https://soundcloud.com/artist/track`), and
+  `soundcloud_status` the same as `youtube_status`, for it. (Before SoundCloud was a source, a
+  `soundcloud` column you added by hand was a link only; its links now play.)
+- `art` is the cover image found for the track (Spotify, Bandcamp or SoundCloud); `chosen_cover` is one you
   picked with *Choose cover…*, which is shown instead.
 - `unlinked` lists links you removed (`youtube:<id> local:<path> …`), which auto-link and quiet
   linking won't suggest again.
-- Extra columns are kept. A `soundcloud`, `apple_music`, `tidal`, `deezer` or `youtube_music`
-  column gives that platform its own icon and field.
+- Extra columns are kept. An `apple_music`, `tidal`, `deezer` or `youtube_music` column gives that
+  platform its own icon and field.
 
 In `playlists.csv`, `export_name` is the playlist's name in the Spotify export (so a newer import
 still finds it after you rename it). Folders and playlists that share a parent are ordered together
@@ -112,9 +115,11 @@ to a service when a feature needs it, and only sends what that feature needs:
 | **YouTube** (youtube.com, youtube-nocookie.com) | Playing a YouTube track; searching YouTube (the Find window, quiet linking, *Auto-link YouTube*); looking up a video's length or a pasted link; checking whether a linked video may play outside YouTube | Search words (artist and title); the video ID |
 | **`yt-dlp`** (if installed) | When YouTube's search page doesn't answer | The same search words, to YouTube |
 | **Bandcamp** | Playing a Bandcamp track; searching Bandcamp; reading a pasted link or a track's page | Search words; the Bandcamp link |
+| **SoundCloud** (soundcloud.com's oEmbed, the page sites use to embed it) | Reading a pasted link; checking whether a linked track may play outside SoundCloud (once, in the background), and its artwork; following a share link (`on.soundcloud.com`) to its track | The SoundCloud link |
+| **SoundCloud's player** (w.soundcloud.com, and SoundCloud's servers) | Playing a SoundCloud track; reading a set's tracks when you add one | What SoundCloud's own embedded player sends: the track or set played (and SoundCloud's cookies in this browser, if you use SoundCloud here) |
 | **Apple Music** (itunes.apple.com) | Only when you open *Choose cover…* | The artist and album name |
 | **Deezer** (api.deezer.com, and its image server) | An artist's picture, once per artist, when they have no `artist.jpg` and no Spotify picture; artists' genres, once per artist, when the inbox needs them to suggest a playlist | The artist's name and one of their track titles |
-| **Cover images** | Showing covers | Your browser loads them from Spotify's, Bandcamp's, YouTube's or Apple's image servers, or from a link you pasted. (Artist pictures are downloaded by Playlister once and shown from this computer.) |
+| **Cover images** | Showing covers | Your browser loads them from Spotify's, Bandcamp's, SoundCloud's, YouTube's or Apple's image servers, or from a link you pasted. (Artist pictures are downloaded by Playlister once and shown from this computer.) |
 
 Your music files, your local file paths, your playlists as a whole and the CSV files are never
 sent anywhere. TuneMyMusic only gets a file if you upload one yourself.

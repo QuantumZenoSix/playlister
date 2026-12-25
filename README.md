@@ -3,7 +3,7 @@
 **Your playlists, playable from wherever the music actually is.**
 
 Playlister is a playlist manager that sits on top of the services you already use. A track in a
-Playlister playlist can link to **Spotify, YouTube, Bandcamp and a file on your own computer**, all
+Playlister playlist can link to **Spotify, YouTube, Bandcamp, SoundCloud and a file on your own computer**, all
 at once, and you choose where it plays from. One playlist can mix all of them.
 
 It runs on your computer, keeps your library in plain CSV files, and plays everything through each
@@ -17,7 +17,7 @@ Playlister is for people who **know exactly what they want to listen to**: you h
 playlists, built up over years, and you want to play them, all of them, every track, wherever each
 one happens to live. It isn't for discovering new music. There are no recommendations, no charts,
 no radio. It's the one place that **unifies all your music**: what's on Spotify, what's only on
-YouTube or Bandcamp, and what's in your own folders.
+YouTube, Bandcamp or SoundCloud, and what's in your own folders.
 
 ## An extension, not a replacement
 
@@ -36,7 +36,7 @@ them**, because every service has gaps:
   page, with its covers and tags.
 - **Choosing the streaming service.** This is the key idea: a track isn't "a Spotify track" or "a
   YouTube video", it's *the song*, with every place it can be played. Playlister plays the first
-  source that works (Spotify, YouTube, Bandcamp, your file) and falls back to the next when one
+  source that works (Spotify, YouTube, Bandcamp, SoundCloud, your file) and falls back to the next when one
   doesn't (pulled from Spotify, not playable in your country, a missing file). You can pick a
   source for any track, and if Spotify only gives you previews (no Premium), Playlister notices and
   plays the full versions from elsewhere first.
@@ -52,11 +52,12 @@ your subscription's audio quality. Playlister is where the playlists you already
 
 - **Not a streaming service or a downloader.** It doesn't host, rip or download audio. Spotify plays
   through its official players (its embedded player, or its Web Playback SDK through your own
-  account), YouTube in its embedded player, Bandcamp streams come from Bandcamp, and only your own
-  files are served from your disk.
+  account), YouTube and SoundCloud in their embedded players, Bandcamp streams come from Bandcamp, and
+  only your own files are served from your disk.
 - **Not a way around anyone's rules.** Each service's terms still apply: Spotify plays full tracks
   only with Premium (otherwise previews; [where Premium is needed](docs/spotify.md#where-you-need-spotify-premium)), YouTube may show its ads, Bandcamp artists decide what can
-  be streamed. Playlister doesn't block ads or unlock anything.
+  be streamed, and SoundCloud Go+ tracks play 30-second previews. Playlister doesn't block ads or
+  unlock anything.
 - **Not a cloud app.** There's no account and no server of ours: your library stays on your
   computer. The services it talks to, and what it sends them, are listed in
   [Your data and privacy](docs/data-and-privacy.md#what-leaves-your-computer).
@@ -66,8 +67,8 @@ your subscription's audio quality. Playlister is where the playlists you already
 - **Start from your Spotify export**: every playlist and track, in one go (or start empty, or from
   a backup).
 - **Give tracks more places to play**: link local files (matched for you), find tracks on YouTube or
-  Bandcamp without leaving the page, and let Playlister link the obvious ones by itself, quietly,
-  when you open a playlist.
+  Bandcamp without leaving the page, paste SoundCloud links (or add whole sets), and let Playlister
+  link the obvious ones by itself, quietly, when you open a playlist.
 - **Organize** with folders, drag and drop, multi-select, fuzzy search, a Spotify-style queue,
   covers and lengths for everything.
 - **Play** from any source, in the order you choose (say local files first), with automatic
@@ -114,7 +115,7 @@ next or previous track.
 ## Quick start
 
 Playlister isn't a static site: the page needs its server (your library, local files, the lookups
-on Spotify, YouTube and Bandcamp). Run it on your own computer, or on a home server, a NAS or a
+on Spotify, YouTube, Bandcamp and SoundCloud). Run it on your own computer, or on a home server, a NAS or a
 small VPS.
 
 ### With Docker (recommended)

@@ -8,6 +8,7 @@
  *
  * - AudioEngine: an <audio> element (local files, Bandcamp streams)
  * - YouTubeEngine: the YouTube IFrame Player API (needs a visible host element)
+ * - SoundCloudEngine: SoundCloud's embedded player (its Widget API)
  * - SpotifyEngine: Spotify's iFrame (embed) API. Full tracks when you're logged in to Spotify in
  *   this browser, 30-second previews otherwise. It has no volume control.
  */
@@ -203,6 +204,234 @@ export class YouTubeEngine {
     this.p?.stopVideo?.();
   }
 }
+
+// ── SoundCloud ───────────────────────────────────────────────────────────
+
+let soundCloudApi = null;
+/** SoundCloud's Widget API (its embedded player, driven from the page). */
+export function loadSoundCloudApi() {
+  soundCloudApi ??= (window.SC?.Widget ? Promise.resolve() : loadScript('https://w.soundcloud.com/player/api.js')).then(
+    () => window.SC,
+    (err) => {
+      soundCloudApi = null;
+      throw err;
+    },
+  );
+  return soundCloudApi;
+}
+
+/** The embedded player: the compact one (title and waveform: the page shows the artwork), without what doesn't belong here. */
+const SC_OPTIONS = {
+  auto_play: true,
+  visual: false,
+  show_artwork: false,
+  show_user: true,
+  show_comments: false,
+  show_reposts: false,
+  show_teaser: false,
+  hide_related: true,
+  sharing: false,
+  buying: false,
+  download: false,
+  single_active: false,
+};
+export const soundCloudPlayerUrl = (url, options = SC_OPTIONS) => `https://w.soundcloud.com/player/?${new URLSearchParams({ url, ...options })}`;
+
+/** Like YouTube's (YT_START_WITHIN): a track that hasn't started after this long counts as failed. */
+const SC_START_WITHIN = 15_000;
+
+/**
+ * SoundCloud's embedded player (its Widget API). Besides what every engine reports, it tells
+ * `on.sound({ seconds, preview })` what it loaded: the track's full length, and whether it only
+ * plays a preview here (tracks for SoundCloud Go+ listeners play 30 seconds outside it).
+ */
+export class SoundCloudEngine {
+  constructor(on, host) {
+    this.on = on;
+    this.host = host;
+    this.w = null;
+    this.loads = 0;
+    this.timer = 0;
+    this.duration = 0; // ms, what the player plays (a preview's 30 s)
+    this.position = 0;
+    this.loadedPart = 0;
+    this.volume = 80;
+    this.muted = false;
+    this.started = false;
+    this.held = false;
+    this.waited = 0;
+    this.startAt = 0;
+    this.endedFor = 0;
+  }
+  async load(url, { at = 0 } = {}) {
+    const SC = await loadSoundCloudApi();
+    const n = ++this.loads;
+    Object.assign(this, { duration: 0, position: 0, loadedPart: 0, started: false, held: false, waited: 0, startAt: at > 0 ? at : 0 });
+    await new Promise((resolve, reject) => {
+      const t = setTimeout(() => reject(new Error('the SoundCloud player didn’t load')), 20_000);
+      const ready = () => {
+        clearTimeout(t);
+        resolve();
+      };
+      if (!this.w) {
+        const iframe = document.createElement('iframe');
+        iframe.allow = 'autoplay; encrypted-media';
+        iframe.title = 'SoundCloud player';
+        iframe.src = soundCloudPlayerUrl(url);
+        this.host.replaceChildren(iframe);
+        this.w = SC.Widget(iframe);
+        this.#listen(SC.Widget.Events);
+        this.w.bind(SC.Widget.Events.READY, () => {
+          this.w.unbind(SC.Widget.Events.READY);
+          ready();
+        });
+      } else {
+        this.w.load(url, { ...SC_OPTIONS, callback: ready });
+      }
+    });
+    if (n !== this.loads) return;
+    this.#apply();
+    this.w.play();
+    this.w.getCurrentSound((s) => n === this.loads && this.#sound(s));
+    this.w.getDuration((ms) => n === this.loads && ms > 0 && (this.duration = ms));
+    clearInterval(this.timer);
+    this.timer = setInterval(() => {
+      // Not started yet: give it a while, then call it failed (see SC_START_WITHIN).
+      if (n !== this.loads || this.started || this.held || document.hidden) return;
+      this.waited += 500;
+      if (this.waited >= SC_START_WITHIN) {
+        this.held = true; // (once)
+        this.on.error('it didn’t start', { soundcloud: 'stalled' });
+      }
+    }, 500);
+  }
+  #listen(E) {
+    const w = this.w;
+    w.bind(E.PLAY, () => {
+      this.on.state(false);
+      // Starting partway in: once it plays (a seek before that doesn't take).
+      if (this.startAt) {
+        w.seekTo(Math.round(this.startAt * 1000));
+        this.startAt = 0;
+      }
+      if (!this.duration) w.getDuration((ms) => ms > 0 && (this.duration = ms));
+    });
+    w.bind(E.PAUSE, () => this.on.state(true));
+    w.bind(E.FINISH, () => {
+      this.on.state(true);
+      if (this.endedFor === this.loads) return;
+      this.endedFor = this.loads;
+      this.on.ended();
+    });
+    w.bind(E.PLAY_PROGRESS, (e) => {
+      this.position = Number(e?.currentPosition) || 0;
+      if (this.position > 300 && !this.startAt) this.started = true;
+      this.on.time(this.position / 1000, this.duration / 1000);
+    });
+    w.bind(E.LOAD_PROGRESS, (e) => {
+      this.loadedPart = Number(e?.loadProgress) || 0;
+    });
+    // (Shown on the player: the track can't be played, isn't there any more, …)
+    w.bind(E.ERROR, () => this.on.error('SoundCloud’s player couldn’t play it', { soundcloud: 'error' }));
+  }
+  /** What SoundCloud's player loaded: its full length, and whether it's only a preview (or blocked) here. */
+  #sound(s) {
+    if (!s) return;
+    const full = Number(s.full_duration) || Number(s.duration) || 0;
+    const plays = Number(s.duration) || 0;
+    if (s.policy === 'BLOCK') return this.on.error('SoundCloud doesn’t play it in your country', { soundcloud: 'blocked' });
+    const preview = s.policy === 'SNIP' || (plays > 0 && plays <= 31_000 && full - plays > 10_000);
+    this.on.sound?.({ seconds: Math.round(full / 1000), preview });
+  }
+  #apply() {
+    this.w?.setVolume(this.muted ? 0 : this.volume);
+  }
+  play() {
+    this.held = false;
+    this.w?.play();
+  }
+  pause() {
+    this.held = true;
+    this.w?.pause();
+  }
+  seek(s) {
+    this.w?.seekTo(Math.round(s * 1000));
+  }
+  loaded() {
+    return (this.loadedPart * this.duration) / 1000;
+  }
+  setVolume(v) {
+    this.volume = Math.round(v * 100);
+    this.#apply();
+  }
+  setMuted(m) {
+    this.muted = m;
+    this.#apply();
+  }
+  stop() {
+    clearInterval(this.timer);
+    this.loads++; // (whatever it was doing for the last track no longer counts)
+    this.w?.pause();
+  }
+}
+
+/**
+ * The tracks of a SoundCloud set (a playlist or album), read from SoundCloud's player, in a hidden
+ * window of its own: oEmbed doesn't list them. → [{ title, artist, album, duration, soundcloud, art }]
+ */
+export async function soundCloudSetTracks(url, { name = '' } = {}) {
+  const SC = await loadSoundCloudApi();
+  const iframe = document.createElement('iframe');
+  iframe.title = 'SoundCloud set';
+  iframe.setAttribute('aria-hidden', 'true');
+  iframe.tabIndex = -1;
+  Object.assign(iframe.style, { position: 'fixed', left: '-10000px', top: '0', width: '300px', height: '300px', border: '0', opacity: '0' });
+  iframe.src = soundCloudPlayerUrl(url, { ...SC_OPTIONS, auto_play: false });
+  document.body.append(iframe);
+  try {
+    const w = SC.Widget(iframe);
+    await new Promise((resolve, reject) => {
+      const t = setTimeout(() => reject(new Error('SoundCloud’s player didn’t load the set')), 20_000);
+      w.bind(SC.Widget.Events.READY, () => {
+        clearTimeout(t);
+        resolve();
+      });
+    });
+    // The player fills in a long set's tracks a few at a time: ask until they're all there (or ~20 s).
+    const getSounds = () => new Promise((resolve) => w.getSounds((s) => resolve(Array.isArray(s) ? s : [])));
+    let sounds = await getSounds();
+    for (let i = 0; i < 40 && sounds.some((s) => !s?.title); i++) {
+      await new Promise((r) => setTimeout(r, 500));
+      sounds = await getSounds();
+    }
+    return sounds.filter((s) => s?.title && s.permalink_url).map((s) => soundTrack(s, name));
+  } finally {
+    iframe.remove();
+  }
+}
+
+/** A sound from SoundCloud's player as a track: "Artist - Title" uploads split, else the uploader's the artist. */
+function soundTrack(s, album) {
+  const tidy = (v) => String(v ?? '').replace(/\s+/g, ' ').trim();
+  let title = tidy(s.title);
+  let artist = tidy(s.publisher_metadata?.artist);
+  if (!artist) {
+    const m = /^(.+?)\s+[-–—]\s+(.+)$/.exec(title);
+    if (m) [artist, title] = [m[1].trim(), m[2].trim()];
+    else artist = tidy(s.user?.username);
+  }
+  const ms = Number(s.full_duration) || Number(s.duration) || 0;
+  return {
+    title,
+    artist,
+    album: tidy(s.publisher_metadata?.album_title) || album,
+    duration: ms > 0 ? String(Math.round(ms / 1000)) : '',
+    soundcloud: s.permalink_url,
+    art: /^https:\/\/[^/]+\.sndcdn\.com\/artworks-/.test(s.artwork_url ?? '') ? s.artwork_url.replace(/-large\./, '-t500x500.') : '',
+  };
+}
+
+// ── Spotify ──────────────────────────────────────────────────────────────
 
 let spotifyApi = null;
 function loadSpotifyApi() {

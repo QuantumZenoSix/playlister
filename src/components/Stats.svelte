@@ -17,7 +17,7 @@
   import { api } from '../lib/api.js';
   import { openSpotifyHistory } from '../lib/actions.js';
   import { copies } from '../lib/copies.svelte.js';
-  import { sourceMeta, spotifyBlocked, youtubeBlocked } from '../lib/sources.js';
+  import { soundcloudBlocked, sourceMeta, spotifyBlocked, youtubeBlocked } from '../lib/sources.js';
   import { fmtAgo, fmtCount, fmtSpan, playlistHref } from '../lib/util.js';
 
   /**
@@ -33,7 +33,10 @@
   ];
   const PERIOD_KEY = 'playlister:stats-period';
   // Chart colors, checked for color-blind separation on this surface (in this order).
-  const SOURCE_COLORS = { spotify: '#17a84a', bandcamp: '#2a9fba', youtube: '#bf302a', local: '#cc902a' };
+  // (SoundCloud sits between Bandcamp and YouTube: its orange is too close to Spotify's green, for
+  // some color-blind eyes, and to local's amber.)
+  const SOURCE_ORDER = ['spotify', 'bandcamp', 'soundcloud', 'youtube', 'local'];
+  const SOURCE_COLORS = { spotify: '#17a84a', bandcamp: '#2a9fba', soundcloud: '#ec7428', youtube: '#bf302a', local: '#cc902a' };
   const STORAGE_COLORS = ['#338ced', '#e76624', '#00a888', '#d28e05', '#e24d8b'];
 
   let period = $state(savedPeriod());
@@ -161,7 +164,7 @@
 
   const sourceParts = $derived(
     L
-      ? ['spotify', 'bandcamp', 'youtube', 'local'].map((s) => ({ key: s, label: sourceMeta(s).label, value: L.bySource[s] ?? 0, color: SOURCE_COLORS[s], amount: dur(L.bySource[s] ?? 0) }))
+      ? SOURCE_ORDER.map((s) => ({ key: s, label: sourceMeta(s).label, value: L.bySource[s] ?? 0, color: SOURCE_COLORS[s], amount: dur(L.bySource[s] ?? 0) }))
       : [],
   );
 
@@ -227,7 +230,7 @@
   // ── Library (from what the page has) ────────────────────────────────────
   const lib = $derived.by(() => {
     const tracks = store.tracks;
-    const n = { length: 0, spotify: 0, spotifyNo: 0, youtube: 0, youtubeNo: 0, bandcamp: 0, local: 0, localMissing: 0, copied: 0, none: 0 };
+    const n = { length: 0, spotify: 0, spotifyNo: 0, youtube: 0, youtubeNo: 0, bandcamp: 0, soundcloud: 0, soundcloudNo: 0, local: 0, localMissing: 0, copied: 0, none: 0 };
     const artists = new Map();
     const albums = new Set();
     const added = new Map();
@@ -242,6 +245,10 @@
         if (youtubeBlocked(t)) n.youtubeNo++;
       }
       if (t.bandcamp) n.bandcamp++;
+      if (t.soundcloud) {
+        n.soundcloud++;
+        if (soundcloudBlocked(t)) n.soundcloudNo++;
+      }
       if (t.local) {
         n.local++;
         if (t.local_status !== 'ok') n.localMissing++;
@@ -307,6 +314,7 @@
     { key: 'spotify', label: 'Spotify', n: lib.spotify, note: lib.spotifyNo ? `${fmtCount(lib.spotifyNo)} won’t play here` : '' },
     { key: 'youtube', label: 'YouTube', n: lib.youtube, note: lib.youtubeNo ? `${fmtCount(lib.youtubeNo)} won’t play on other sites` : '' },
     { key: 'bandcamp', label: 'Bandcamp', n: lib.bandcamp, note: '' },
+    { key: 'soundcloud', label: 'SoundCloud', n: lib.soundcloud, note: lib.soundcloudNo ? `${fmtCount(lib.soundcloudNo)} won’t play here` : '' },
     {
       key: 'local',
       label: 'Local file',

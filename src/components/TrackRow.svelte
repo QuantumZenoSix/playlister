@@ -4,7 +4,7 @@
   import TrackArt from './TrackArt.svelte';
   import { store } from '../lib/store.svelte.js';
   import { player, isPlayable } from '../lib/player.svelte.js';
-  import { sourceHref, sourceMeta, spotifyBlocked, youtubeBlocked } from '../lib/sources.js';
+  import { sourceBlocked, sourceHref, sourceMeta } from '../lib/sources.js';
   import { mouseDevice, touchInput } from '../lib/input.js';
   import { fmtTime, playlistHref } from '../lib/util.js';
   import PlaylistCover from './PlaylistCover.svelte';
@@ -71,7 +71,7 @@
             ? track.local_status === 'ok'
               ? 'ok'
               : 'bad'
-            : (s === 'spotify' && spotifyBlocked(track)) || (s === 'youtube' && youtubeBlocked(track))
+            : sourceBlocked(track, s)
               ? 'off'
               : 'ok',
       })),

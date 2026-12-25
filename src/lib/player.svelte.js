@@ -2,15 +2,25 @@ import { untrack } from 'svelte';
 import { store } from './store.svelte.js';
 import { toast } from './toast.svelte.js';
 import { api } from './api.js';
-import { bandcampTrack, sourceMeta, spotifyBlocked, spotifyReason, spotifyTrackId, youtubeBlocked, youtubeId } from './sources.js';
+import {
+  bandcampTrack,
+  soundcloudBlocked,
+  soundcloudTrack,
+  sourceMeta,
+  spotifyBlocked,
+  spotifyReason,
+  spotifyTrackId,
+  youtubeBlocked,
+  youtubeId,
+} from './sources.js';
 import { spotifyStatusNow } from './spotifycheck.js';
-import { AudioEngine, SpotifyEngine, YouTubeEngine } from './engines.js';
+import { AudioEngine, SoundCloudEngine, SpotifyEngine, YouTubeEngine } from './engines.js';
 import { SpotifySdkEngine, sdkUsable, sdkWanted, spotifySdk } from './spotifysdk.svelte.js';
 import { copies } from './copies.svelte.js';
 import { listening } from './listening.svelte.js';
 
 /** Sources the player can use, in the usual order of preference (also the Sources column's). */
-export const DEFAULT_PLAY_ORDER = ['spotify', 'youtube', 'bandcamp', 'local'];
+export const DEFAULT_PLAY_ORDER = ['spotify', 'youtube', 'bandcamp', 'soundcloud', 'local'];
 const isOrder = (o) => Array.isArray(o) && o.length === DEFAULT_PLAY_ORDER.length && DEFAULT_PLAY_ORDER.every((s) => o.includes(s));
 /** The order you chose (Settings → Playback; kept with the library, so the same everywhere), or the usual one. */
 export const chosenPlayOrder = () => (isOrder(store.info?.playOrder) ? store.info.playOrder : DEFAULT_PLAY_ORDER);
@@ -71,6 +81,11 @@ function markPlayed(id) {
 export const youtubeTrouble = $state({ stalled: 0, on: false });
 const stalledVideos = new Set();
 
+// ── SoundCloud tracks that won't play here (this session) ────────────────
+// A track SoundCloud's player didn't start, or only plays a preview of (tracks for SoundCloud Go+
+// listeners): the track's other sources first, for this session.
+const soundcloudAside = new Set();
+
 /**
  * The order sources are tried in: the one you chose, except that, in this browser, Spotify goes
  * last when it only plays previews here, and YouTube while it won't start videos.
@@ -93,14 +108,18 @@ function target(t, source) {
   }
   if (source === 'youtube') return youtubeBlocked(t) ? null : youtubeId(t.youtube); // (won't play here)
   if (source === 'bandcamp') return bandcampTrack(t.bandcamp);
+  if (source === 'soundcloud') return soundcloudBlocked(t) ? null : soundcloudTrack(t.soundcloud); // (won't play here)
   if (source === 'local') return t.local && t.local_status === 'ok' ? `/api/local/${encodeURIComponent(t.id)}` : null;
   return null;
 }
 
 export function playableSources(t) {
-  const order = playOrder().filter((s) => target(t, s));
-  // (A video that didn't start this session: the track's other sources first.)
-  return stalledVideos.has(youtubeId(t?.youtube)) && order.length > 1 ? [...order.filter((s) => s !== 'youtube'), 'youtube'] : order;
+  let order = playOrder().filter((s) => target(t, s));
+  // (A video that didn't start this session, a SoundCloud track that only plays a preview: the track's other sources first.)
+  const last = (s) => (order.length > 1 ? [...order.filter((x) => x !== s), s] : order);
+  if (stalledVideos.has(youtubeId(t?.youtube))) order = last('youtube');
+  if (soundcloudAside.has(soundcloudTrack(t?.soundcloud))) order = last('soundcloud');
+  return order;
 }
 /** The track only plays as a Spotify preview here (nothing else to play it from). */
 export const onlyPreview = (t) => spotifyPlayback.previews && !sdkUsable() && playableSources(t).join() === 'spotify';
@@ -133,9 +152,9 @@ function writeKey(key, value) {
   } catch {}
 }
 
-/** Whether each embedded player (bottom right) shows: Spotify's is tucked away unless you open it. */
+/** Whether each embedded player (bottom right) shows: Spotify's and SoundCloud's are tucked away unless you open them. */
 function savedDock() {
-  const fallback = { spotify: false, youtube: true };
+  const fallback = { spotify: false, youtube: true, soundcloud: false };
   try {
     return { ...fallback, ...JSON.parse(localStorage.getItem(DOCK_KEY) ?? '{}') };
   } catch {
@@ -154,7 +173,7 @@ function savedVolume() {
 }
 
 /**
- * Plays tracks from Spotify, YouTube, Bandcamp or a local file. A new track plays from the first
+ * Plays tracks from Spotify, YouTube, Bandcamp, SoundCloud or a local file. A new track plays from the first
  * source it has in playOrder() (unless one is asked for); resuming keeps the source it was using.
  *
  * What plays next works like Spotify: tracks you queued ("Next in queue") play first, then the
@@ -170,7 +189,7 @@ class Player {
   loaded = $state(0); // how far in the track has loaded (seconds; 0: can't tell), for the seek bar
   volume = $state(savedVolume());
   muted = $state(false);
-  dockShown = $state(savedDock()); // { spotify, youtube }: the embedded player window, per source
+  dockShown = $state(savedDock()); // { spotify, youtube, soundcloud }: the embedded player window, per source
   /** The current source's player window is tucked away (it keeps playing). */
   dockHidden = $derived(!this.dockShown[this.source]);
   /** The list playing started from: ids in its order (repeats allowed), the current position, its name. */
@@ -228,8 +247,8 @@ class Player {
   sdk = $state(false);
   /** Spotify's embed has no volume control. */
   volumeControl = $derived(this.source !== 'spotify' || this.sdk);
-  /** The source shows a player window of its own (YouTube's, Spotify's embedded one): the dock. */
-  dockable = $derived(this.source === 'youtube' || (this.source === 'spotify' && !this.sdk));
+  /** The source shows a player window of its own (YouTube's, SoundCloud's, Spotify's embedded one): the dock. */
+  dockable = $derived(this.source === 'youtube' || this.source === 'soundcloud' || (this.source === 'spotify' && !this.sdk));
 
   constructor() {
     if (typeof navigator !== 'undefined' && 'mediaSession' in navigator) {
@@ -336,13 +355,14 @@ class Player {
     this.#start(t, sources.includes(this.source) ? this.source : sources[0], { explicit: false, tried: [], at: this.time });
   }
 
-  /** Where the YouTube and Spotify players live (the dock). */
+  /** Where the YouTube, SoundCloud and Spotify players live (the dock). */
   attachHosts(hosts) {
     this.#hosts = hosts;
   }
 
   #engineFor(source) {
-    const kind = source === 'youtube' ? 'youtube' : source === 'spotify' ? (sdkUsable() ? 'spotify-sdk' : 'spotify') : 'audio';
+    const kind =
+      source === 'youtube' || source === 'soundcloud' ? source : source === 'spotify' ? (sdkUsable() ? 'spotify-sdk' : 'spotify') : 'audio';
     if (this.#engines[kind]) return this.#engines[kind];
     const self = this;
     let engine;
@@ -364,6 +384,7 @@ class Player {
         if (d) self.duration = d;
         if (Date.now() - self.#keptAt > 5000) self.#keepPosition();
         if (d && kind === 'spotify') self.#spotifyLength(d);
+        if (kind === 'soundcloud' && t > self.#startAt + 0.5) self.#soundcloudStarted();
       },
       ended() {
         if (self.#engine === engine) self.#ended();
@@ -373,10 +394,16 @@ class Player {
         if (info?.sdkFatal) return self.#sdkFallback(message);
         if (info?.youtube === 'stalled') self.#youtubeStalled();
         else if (info?.youtube) self.#youtubeRefused(info.youtube);
-        self.#failed(message, { stalled: info?.youtube === 'stalled' });
+        if (info?.soundcloud) self.#soundcloudFailed(info.soundcloud);
+        self.#failed(message, { stalled: info?.youtube === 'stalled' || info?.soundcloud === 'stalled' });
+      },
+      /** (SoundCloud's player:) what it loaded: { seconds: its full length, preview: only a preview plays here }. */
+      sound(info) {
+        if (self.#engine === engine) self.#soundcloudSound(info);
       },
     };
     if (kind === 'youtube') engine = new YouTubeEngine(on, this.#hosts.youtube);
+    else if (kind === 'soundcloud') engine = new SoundCloudEngine(on, this.#hosts.soundcloud);
     else if (kind === 'spotify') engine = new SpotifyEngine(on, this.#hosts.spotify);
     else if (kind === 'spotify-sdk') engine = new SpotifySdkEngine(on);
     else engine = new AudioEngine(on);
@@ -731,6 +758,65 @@ class Player {
       .catch(() => {});
   }
 
+  // ── SoundCloud ───────────────────────────────────────────────────────
+  #scSeq = -1; // the start (#seq) SoundCloud's player said what it loaded for
+  #scSeconds = 0; // …its full length
+  #scReported = -1; // the start whose playing was reported (once)
+
+  /**
+   * SoundCloud's player loaded the track: its full length, and whether only a preview plays here
+   * (a track for SoundCloud Go+ listeners). A preview: the track carries on from another source it
+   * has, unless SoundCloud was asked for; with nothing else, the preview plays.
+   */
+  #soundcloudSound({ seconds = 0, preview = false } = {}) {
+    this.#scSeq = this.#seq;
+    this.#scSeconds = seconds;
+    const track = this.current;
+    if (!preview || !track) return;
+    soundcloudAside.add(soundcloudTrack(track.soundcloud));
+    const other = !this.#explicit && playableSources(track).find((s) => s !== 'soundcloud' && !this.#tried.includes(s));
+    if (other) {
+      toast(`SoundCloud only plays a 30-second preview of “${track.title}” here (it’s for SoundCloud Go+ listeners): playing it from ${sourceMeta(other).label} instead`, 'wait', { duration: 9000 });
+      this.#start(track, other, { explicit: false, tried: this.#tried, at: this.#startAt });
+    } else {
+      toast(`SoundCloud only plays a 30-second preview of “${track.title}” here (it’s for SoundCloud Go+ listeners)`, 'wait', { duration: 9000 });
+    }
+  }
+
+  /**
+   * A SoundCloud track plays: it plays here (if it was thought not to, that's put right), and the
+   * track gets its length if it has none (SoundCloud's link details don't say; its player does).
+   * Once per start.
+   */
+  #soundcloudStarted() {
+    if (this.#scReported === this.#seq) return;
+    this.#scReported = this.#seq;
+    const track = this.current;
+    const link = soundcloudTrack(track?.soundcloud);
+    if (!track || !link) return;
+    soundcloudAside.delete(link);
+    const seconds = this.#scSeq === this.#seq ? this.#scSeconds : 0;
+    const wantLength = !(Number(track.duration) > 0) && seconds > 0;
+    if (!wantLength && track.soundcloud_status === 'ok') return;
+    api('/tracks/soundcloud-played', { method: 'POST', body: { id: track.id, link, seconds }, background: true }).catch(() => {});
+  }
+
+  /**
+   * SoundCloud's player couldn't play the track ('error': it showed an error; 'stalled': it never
+   * started; 'blocked': not in this country): its other sources first this session, and after an
+   * error the server asks SoundCloud whether it's gone (only its answer marks the link).
+   */
+  #soundcloudFailed(why) {
+    const id = this.currentId;
+    const link = soundcloudTrack(this.current?.soundcloud);
+    if (!id || !link) return;
+    soundcloudAside.add(link);
+    if (why !== 'error') return;
+    api('/tracks/soundcloud-check', { method: 'POST', body: { id }, background: true })
+      .then(({ status }) => status && store.patchTracks({ [id]: { soundcloud_status: status } }))
+      .catch(() => {});
+  }
+
   /** A source failed: try the next one the track has (unless that source was asked for). */
   #failed(message, { stalled = false } = {}) {
     const track = this.current;
@@ -741,13 +827,16 @@ class Player {
       this.#start(track, next, { explicit: false, tried: this.#tried, at: this.#startAt });
     } else {
       // (Nothing else to play it from: a YouTube video can be swapped for another right here.)
-      // (A video that didn't start can usually be watched on YouTube itself, after signing in there.)
+      // (A video that didn't start can usually be watched on YouTube itself, after signing in there;
+      // likewise a SoundCloud track on SoundCloud.)
       const action =
         this.source === 'youtube' && track
           ? stalled
             ? { label: 'Watch on YouTube', run: () => window.open(`https://www.youtube.com/watch?v=${youtubeId(track.youtube)}`, '_blank', 'noopener') }
             : { label: 'Find another video', run: () => playerHooks.findOnYouTube?.(track) }
-          : null;
+          : this.source === 'soundcloud' && soundcloudTrack(track?.soundcloud)
+            ? { label: 'Open on SoundCloud', run: () => window.open(soundcloudTrack(track.soundcloud), '_blank', 'noopener') }
+            : null;
       toast(`Couldn’t play “${track?.title ?? 'this track'}” from ${label}: ${message}`, 'error', { action, duration: action ? 10_000 : 0 });
       this.loading = false;
       this.paused = true;

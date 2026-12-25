@@ -15,7 +15,7 @@ import { parseCsv, stringifyCsv } from './csv.js';
 import { HttpError, fileSig, isObject, writeAtomic } from './util.js';
 
 export const PLAY_COLUMNS = ['id', 'played_at', 'seconds', 'source', 'track_id', 'title', 'artist', 'album', 'playlist_id', 'playlist'];
-const SOURCES = new Set(['spotify', 'youtube', 'bandcamp', 'local']);
+const SOURCES = new Set(['spotify', 'youtube', 'bandcamp', 'soundcloud', 'local']);
 const DAY = 86_400_000;
 
 /** Plays from CSV text: { id → play }, the longest copy of each. */
@@ -268,7 +268,7 @@ export function summarize(plays, { period = 'month', tz = '', now = Date.now(), 
     for (let y = from.getUTCFullYear(); y <= to.getUTCFullYear(); y++) buckets.set(String(y), empty());
   }
   const hours = Array.from({ length: 7 }, () => Array(24).fill(0)); // [weekday Mon..Sun][hour]: seconds
-  const bySource = { spotify: 0, youtube: 0, bandcamp: 0, local: 0 };
+  const bySource = { spotify: 0, youtube: 0, bandcamp: 0, soundcloud: 0, local: 0 };
   for (const p of inPeriod) {
     const d = local(p.at);
     const b = buckets.get(keyOfUnit(d));

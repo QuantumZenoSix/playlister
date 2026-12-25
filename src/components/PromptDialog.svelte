@@ -48,6 +48,10 @@
     <form onsubmit={submit}>
       <h2>{p.title}</h2>
       {#if p.message}<p>{p.message}</p>{/if}
+      {#if p.link?.href}
+        <!-- (Somewhere to find what to type: e.g. a search on SoundCloud, in a new tab.) -->
+        <p><a class="out" href={p.link.href} target="_blank" rel="noopener noreferrer">{p.link.label} ↗</a></p>
+      {/if}
       {#if wantsInput}
         <input class="input" bind:this={input} bind:value placeholder={p.placeholder ?? ''} autocomplete="off" spellcheck="false" />
       {/if}
@@ -90,6 +94,10 @@
   }
   .input {
     margin-top: 12px;
+  }
+  .out {
+    color: var(--accent);
+    font-weight: 600;
   }
   .actions {
     display: flex;

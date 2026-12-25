@@ -1,7 +1,7 @@
 # Running Playlister in Docker
 
 Playlister isn't a static site: the page needs its server, which keeps your library, plays your
-local files and does the lookups on Spotify, YouTube and Bandcamp. The included `Dockerfile` runs
+local files and does the lookups on Spotify, YouTube, Bandcamp and SoundCloud. The included `Dockerfile` runs
 both. It's the recommended way to run Playlister, on your own computer as much as on a home
 server, a NAS or a small VPS: it runs in the background, starts again with the machine, and your
 phone and other devices can open it from the start (everyone signs in with the password).

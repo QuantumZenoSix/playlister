@@ -6,10 +6,11 @@
 
   let yt = $state();
   let sp = $state();
+  let sc = $state();
 
-  onMount(() => player.attachHosts({ youtube: yt, spotify: sp }));
+  onMount(() => player.attachHosts({ youtube: yt, spotify: sp, soundcloud: sc }));
 
-  /** YouTube and Spotify play in their own (embedded) players, shown here. */
+  /** YouTube, SoundCloud and Spotify play in their own (embedded) players, shown here. */
   // (Not for a track back from last time until it plays: there's nothing in the player yet.)
   // (Spotify playing through your account has no window: see spotifysdk.svelte.js.)
   const which = $derived(player.currentId && !player.parked && player.dockable ? player.source : null);
@@ -38,6 +39,7 @@
   </div>
   <div class="host yt" bind:this={yt}></div>
   <div class="host sp" bind:this={sp}></div>
+  <div class="host sc" bind:this={sc}></div>
 </div>
 
 <style>
@@ -94,6 +96,11 @@
     display: block;
     height: 80px;
   }
+  .dock.soundcloud .sc {
+    display: block;
+    height: 166px;
+    background: #fff;
+  }
   .host :global(iframe) {
     display: block;
     width: 100%;
@@ -119,6 +126,9 @@
     }
     :global(.fp-open) .dock.spotify {
       --dock-h: 114px;
+    }
+    :global(.fp-open) .dock.soundcloud {
+      --dock-h: 200px;
     }
   }
 </style>

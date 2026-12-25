@@ -6,6 +6,8 @@
  *   GET    /api/tracks/:id/covers?search=1&q=  covers to choose from (its links, its album; or searched for)
  *   POST   /api/tracks/cover                 { changes: [{ id, url }] }: the cover you chose ('' = automatic)
  *   POST   /api/tracks/youtube-check         { id }: ask YouTube now whether its video may play here → { status }
+ *   POST   /api/tracks/soundcloud-check      { id }: ask SoundCloud now whether its track may play here → { status }
+ *   POST   /api/tracks/soundcloud-played     { id, link, seconds }: SoundCloud's player played it (and how long it is)
  *   GET    /api/local-copies?next=           copies of local files on this computer (network music folders): progress (next: list that many files waiting)
  *   POST   /api/local-copies                 { mode?: auto|always|off, paused?, remove?, removeSpares? }
  *   POST   /api/local-copies/prioritize      { trackIds, priority }: copy these first (playing, coming up, on screen)
@@ -54,7 +56,8 @@
  *   PATCH  /api/tracks/:id                   update (details are locked for Spotify imports)
  *   GET    /api/tracks/:id/local-matches     where to look for a track's file
  *   POST   /api/inspect/local                { paths } → suggested details from tags/paths
- *   GET    /api/inspect/link?url=            details for a Spotify/YouTube/Bandcamp link
+ *   GET    /api/inspect/link?url=            details for a Spotify/YouTube/Bandcamp/SoundCloud link
+ *   POST   /api/inspect/existing             { tracks }: the same tracks, each with the library's track that has its link (a SoundCloud set's, read by the page)
  *   POST   /api/inspect/dropped              { files: [{ name, size }] } → files in the music folder
  *
  *   POST   /api/playlists                    { name, description?, folderId?, index? }
@@ -161,6 +164,8 @@ export function createApi({ password = '', open = false, ...options }) {
     ['GET', 'tracks/:id/covers', ({ id, q }) => library.coverChoices(id, { search: q.get('search') === '1', q: q.get('q') ?? '' })],
     ['POST', 'tracks/cover', ({ json }) => json().then(library.setCover)],
     ['POST', 'tracks/youtube-check', ({ json }) => json().then(library.checkYouTube)],
+    ['POST', 'tracks/soundcloud-check', ({ json }) => json().then(library.checkSoundCloud)],
+    ['POST', 'tracks/soundcloud-played', ({ json }) => json().then(library.soundcloudPlayed)],
     ['GET', 'local-copies', ({ q }) => library.localCopies({ next: q.get('next') })],
     ['POST', 'plays', ({ json }) => json().then(library.recordPlays)],
     ['POST', 'artists/art', ({ json }) => json().then(library.artistPictures)],
@@ -180,6 +185,7 @@ export function createApi({ password = '', open = false, ...options }) {
     ['GET', 'inspect/local', ({ q }) => library.inspectLocal(q.getAll('path')).then((r) => r[0])],
     ['POST', 'inspect/local', ({ json }) => json().then((b) => library.inspectLocal(b.paths))],
     ['GET', 'inspect/link', ({ q }) => library.inspectLink(q.get('url'))],
+    ['POST', 'inspect/existing', ({ json }) => json().then(library.inspectExisting)],
     ['POST', 'inspect/dropped', ({ json }) => json().then(library.matchDropped)],
 
     ['POST', 'playlists', ({ json }) => json().then(library.createPlaylist)],

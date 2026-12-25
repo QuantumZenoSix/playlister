@@ -11,7 +11,7 @@ const key = (t) => `${t.id} ${t.spotify}`;
 let timer = 0;
 let running = false;
 
-/** A Spotify cover (or Bandcamp one) rather than a local/YouTube stand-in. */
+/** A Spotify cover (or Bandcamp/SoundCloud one) rather than a local/YouTube stand-in. */
 const hasSavedCover = (t) => /^https:\/\//.test(t?.cover ?? '') && !t.cover.includes('ytimg.com');
 const unchecked = (t) => t?.spotify && (!t.spotify_status || !hasSavedCover(t));
 

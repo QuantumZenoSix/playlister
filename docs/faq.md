@@ -11,12 +11,12 @@ you rely on Spotify's full tracks, you still need Spotify Premium.
 ### Will it help me find new music?
 
 No, and that's on purpose. Playlister is for playing the music you already know you want: your
-playlists, unified across Spotify, YouTube, Bandcamp and your own files. There are no
+playlists, unified across Spotify, YouTube, Bandcamp, SoundCloud and your own files. There are no
 recommendations, charts or radio; your streaming services are much better at discovery.
 
 ### Do I need Spotify Premium?
 
-Not for Playlister itself: your playlists, imports, Stats, YouTube, Bandcamp and your own files
+Not for Playlister itself: your playlists, imports, Stats, YouTube, Bandcamp, SoundCloud and your own files
 all work without it. You need it for three things, all Spotify's rules:
 
 - **Full Spotify tracks**, in Spotify's embedded player or through your connected account (which
@@ -38,13 +38,13 @@ block, skip or work around any of that.
 
 ### Does it download music?
 
-No. Nothing is downloaded, ripped or converted. Spotify and YouTube stream in their own players,
-Bandcamp streams come from Bandcamp, and local files are your own files, played from your disk.
+No. Nothing is downloaded, ripped or converted. Spotify, YouTube and SoundCloud stream in their own
+players, Bandcamp streams come from Bandcamp, and local files are your own files, played from your disk.
 
 ### Can I use it without Spotify at all?
 
-Yes. Start from scratch on the welcome screen and build playlists from your own files, YouTube and
-Bandcamp. Spotify is just one of the sources.
+Yes. Start from scratch on the welcome screen and build playlists from your own files, YouTube,
+Bandcamp and SoundCloud. Spotify is just one of the sources.
 
 ### What happens when a song disappears from Spotify, or isn't available in my country?
 
@@ -73,7 +73,16 @@ and out-of-print records, full-album videos. Any YouTube video can be a track's 
 want YouTube Music links too, add a `youtube_music` column to `tracks.csv`; they open in YouTube
 Music.)
 
-### Does it work with Apple Music, Tidal, Deezer or SoundCloud?
+### Does it work with SoundCloud?
+
+Yes: SoundCloud tracks play in SoundCloud's own embedded player, like YouTube's, with no account or
+key. Paste a track's link (or add a whole set). What it can't do is search SoundCloud or auto-link
+it: that needs SoundCloud's API, whose keys only Artist Pro accounts can get, and whose terms rule
+out apps that mix SoundCloud with other services. So Playlister stays off the API and plays
+SoundCloud the way any site that embeds a track does. Tracks for SoundCloud Go+ listeners only play a
+30-second preview outside SoundCloud. See [SoundCloud](sources-and-playback.md#soundcloud).
+
+### Does it work with Apple Music, Tidal or Deezer?
 
 Not as a player. You can keep their links on tracks (add a column of that name to `tracks.csv`;
 they open on that service), and you can send your playlists to any of them through

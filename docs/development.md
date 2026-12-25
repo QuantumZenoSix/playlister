@@ -17,7 +17,7 @@ How Playlister is built and how to work on it.
   plugin that mounts the API on both `vite` (dev) and `vite preview`, so one command runs
   everything.
 - Two runtime dependencies: `fflate` (backup zips) and `music-metadata` (audio tags and embedded
-  covers). Everything else (CSV, matching, the players, HTTP to Spotify/YouTube/Bandcamp) is in the
+  covers). Everything else (CSV, matching, the players, HTTP to Spotify/YouTube/Bandcamp/SoundCloud) is in the
   repo.
 - No database: the library is a set of CSV files (see [Your data](data-and-privacy.md#the-csv-files)).
 
@@ -62,12 +62,14 @@ server/             Node side (runs inside Vite)
   library.js        everything the API does: setup/import, tracks, playlists, folders, links, backups,
                     covers, the changes feed, and the background work (fill, quiet linking, auto-link)
   spotify.js        reads the Spotify export's playlists (my_spotify_data.zip, or Playlist1.json…); name normalizing
-  links.js          details from Spotify/Bandcamp/YouTube links, Spotify playability, Bandcamp streams
+  links.js          details from Spotify/Bandcamp/YouTube/SoundCloud links, Spotify playability, Bandcamp streams
   spotifyapi.js     Spotify Web API search (tracks and albums) and match scoring
   spotifyuser.js    your Spotify account: sign-in, what you're playing / played last, starting a track on
                     the page's own Spotify player (playOn)
   youtube.js        YouTube search, best-match picking, video lengths, link details
   bandcamp.js       Bandcamp search and best-match picking
+  soundcloud.js     SoundCloud links (tidying, share links followed), oEmbed details, whether a track plays
+                    embedded (no API, so no search: its keys need Artist Pro, and its terms rule out mixing services)
   coversearch.js    album covers from Apple Music, Spotify and Bandcamp ("Choose cover…")
   match.js          shared matching: words in order, similar names, same length, same song, albums
   limits.js         rate limits: who asked us to wait, shared pacing, waits that outlast a restart
@@ -144,7 +146,8 @@ compose.yaml        the same with Docker Compose (PLAYLISTER_PASSWORD, volumes)
 
 - **The fill** finds what tracks are missing, gently, in passes:
   1. sharing between copies of a track and between tracks of an album (no network);
-  2. Spotify playability, length and cover;
+  2. Spotify playability, length and cover; then whether YouTube videos and SoundCloud tracks play
+     embedded (oEmbed), with SoundCloud artwork for tracks without a better cover;
   3. local file tags;
   4. Bandcamp and YouTube lengths;
   5. albums for Spotify links;
@@ -209,7 +212,9 @@ compose.yaml        the same with Docker Compose (PLAYLISTER_PASSWORD, volumes)
     several artists). Imports rewrite `plays.csv` in one go (`plays.rewrite`).
 - **Chart colors** were checked with a palette validator for separation under color blindness on
   the dark surface. The source colors are darker steps of the source icons' colors, in a fixed
-  order: Spotify, Bandcamp, YouTube, Local. Single-series charts use the accent color.
+  order: Spotify, Bandcamp, SoundCloud, YouTube, Local (SoundCloud's orange sits between Bandcamp's
+  teal and YouTube's red: next to Spotify's green or Local's amber it's too close for some
+  color-blind eyes). Single-series charts use the accent color.
 
 ### Home and the inbox
 
@@ -253,10 +258,21 @@ places, sharing `match.js`:
 
 `player.svelte.js` picks a source for each track (`playableSources`, in `playOrder()`), falls back
 to the next one when a source fails, and drives one engine per kind from `engines.js`: an `<audio>`
-element (local files and Bandcamp), YouTube's IFrame API and Spotify's iFrame API (both in the dock,
-bottom right), and `spotifysdk.svelte.js`'s `SpotifySdkEngine`. Spotify's embedded player doesn't
-report whether it plays a preview or when a track ends, so both are inferred from its position and
-duration updates.
+element (local files and Bandcamp), YouTube's IFrame API, SoundCloud's Widget API and Spotify's
+iFrame API (all three in the dock, bottom right), and `spotifysdk.svelte.js`'s `SpotifySdkEngine`.
+Spotify's embedded player doesn't report whether it plays a preview or when a track ends, so both
+are inferred from its position and duration updates.
+
+**SoundCloud** (`SoundCloudEngine`): the widget is loaded once and `load()`ed with each track; a
+seek to the starting point waits for its first PLAY. Once it has loaded a track it reports
+`on.sound({ seconds, preview })` from `getCurrentSound()`: the full length (saved for a track
+without one, through `POST /api/tracks/soundcloud-played`, once it really plays, which also marks
+the link `ok`) and whether only a preview plays (`policy: 'SNIP'`, SoundCloud Go+). A preview, an
+ERROR event or no start within 15 s puts the track's SoundCloud link last for the session
+(`soundcloudAside`) and moves on; after an ERROR the server asks oEmbed (`soundcloud-check`), whose
+answer alone marks the link. A set's tracks are read with `soundCloudSetTracks()`: a hidden widget,
+`getSounds()` until every sound has its details. Saved play orders from before SoundCloud get it
+after Bandcamp (`playOrderOf`).
 
 **Spotify through your account** (`spotifysdk.svelte.js`): when the account is connected with the
 playing scopes (`spotifyUser.canStream`, from the scope saved at sign-in) and it isn't turned off in

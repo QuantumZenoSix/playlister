@@ -21,7 +21,7 @@
   const chosen = $derived(rows.filter((r) => r.include && !r.error));
   const fresh = $derived(chosen.filter((r) => !r.existing).length);
   const len = (s) => (Number(s) > 0 ? fmtTime(Number(s)) : '');
-  const linkOf = (r) => ['spotify', 'youtube', 'bandcamp'].find((k) => r[k]);
+  const linkOf = (r) => ['spotify', 'youtube', 'bandcamp', 'soundcloud'].find((k) => r[k]);
 
   $effect(() => {
     const r = ui.batch;
@@ -63,6 +63,7 @@
       local: it.local ?? '',
       youtube: it.youtube ?? '',
       bandcamp: it.bandcamp ?? '',
+      soundcloud: it.soundcloud ?? '',
       spotify: it.spotify ?? '',
     }));
   }
@@ -100,6 +101,7 @@
               local: r.local,
               youtube: r.youtube,
               bandcamp: r.bandcamp,
+              soundcloud: r.soundcloud,
               spotify: r.spotify,
               origin: req.origin,
             },

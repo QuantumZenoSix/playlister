@@ -1,11 +1,11 @@
 # Sources and playback
 
 The idea at the heart of Playlister: **a track is the song, not a link.** Each track can have up to
-four *sources* (places it can be played from), and you decide, or let Playlister decide, which one
+five *sources* (places it can be played from), and you decide, or let Playlister decide, which one
 plays. That's what lets one playlist hold a Spotify track, a YouTube-only live recording, a
-Bandcamp release and a file from your own collection, and play them one after another.
+Bandcamp release, a SoundCloud mix and a file from your own collection, and play them one after another.
 
-- [The four sources](#the-four-sources)
+- [The five sources](#the-five-sources)
 - [How a source is chosen](#how-a-source-is-chosen)
 - [Each service, and its limits](#each-service-and-its-limits)
 - [Giving tracks more sources](#giving-tracks-more-sources)
@@ -13,13 +13,14 @@ Bandcamp release and a file from your own collection, and play them one after an
 - [Removing a link](#removing-a-link)
 - [When a service says "too many requests"](#when-a-service-says-too-many-requests)
 
-## The four sources
+## The five sources
 
 | Source | Plays in | Needs |
 | --- | --- | --- |
 | **Spotify** | This page, as a Spotify player of its own, through your connected Spotify account (any browser, phones too); else Spotify's embedded player | **Premium** for full tracks; for the embedded player, a Spotify login in this browser (otherwise short previews). See [Full tracks or previews](spotify.md#full-tracks-or-previews), and [where else Premium is needed](spotify.md#where-you-need-spotify-premium) |
 | **YouTube** | YouTube's embedded player | The video's owner allowing it to play on other sites (most do); YouTube may show its ads |
 | **Bandcamp** | The page itself, streamed from Bandcamp | The artist allowing the track to be streamed |
+| **SoundCloud** | SoundCloud's embedded player | The track being public (or a private link with its secret part) and its owner allowing it to play on other sites (most do); tracks for SoundCloud Go+ listeners only play a 30-second preview |
 | **Local file** | The page itself, streamed from your disk | The file being in your local music folder |
 
 Each row shows its sources as icons in the **Sources** column:
@@ -36,21 +37,23 @@ Each row shows its sources as icons in the **Sources** column:
   - **YouTube**: the video's owner doesn't allow playing it on other sites, or it was removed or
     made private. Click it to find a playable video, paste a link, check again, or watch it on
     YouTube itself.
+  - **SoundCloud**: the track was removed or made private, or its owner keeps it on SoundCloud.
+    Click it to link another, check again, or open it on SoundCloud.
 
-You can add more platforms by hand: a `soundcloud`, `apple_music`, `tidal`, `deezer` or
-`youtube_music` column in `tracks.csv` gets its own icon and field (links only; they open on that
-platform).
+You can add more platforms by hand: an `apple_music`, `tidal`, `deezer` or `youtube_music` column
+in `tracks.csv` gets its own icon and field (links only; they open on that platform).
 
 ## How a source is chosen
 
 - A track plays from the first source it has, in the order set in **Settings → Playback**: at first
-  **Spotify, YouTube, Bandcamp, local file** (the order of the Sources column). Drag them into
+  **Spotify, YouTube, Bandcamp, SoundCloud, local file** (the order of the Sources column). An order
+  you set before SoundCloud was a source keeps yours, with SoundCloud after Bandcamp. Drag them into
   any order there (on a phone, by the grip at the left), or use the arrows, for every track at
   once, say local files first; it's kept with your library, so
   it's the same on every device, and *Back to the usual order* undoes it. Pressing play again on a
   paused track resumes from the source it was using.
-- **Fallback:** if a source fails (a pulled Spotify track, a removed video, a missing file), the
-  next one is tried, with a note saying why. A link that's known not to play here (struck through)
+- **Fallback:** if a source fails (a pulled Spotify track, a removed video, a SoundCloud track its
+  player can't play, a missing file), the next one is tried, with a note saying why. A link that's known not to play here (struck through)
   is skipped altogether, so the next source *is* the track's source until you fix the link.
 - **Choosing yourself:** click a colored source icon, or right-click a track → *Play from ▸* (on a
   touch screen, press and hold the track; in the full-screen player, its ⋯).
@@ -106,6 +109,35 @@ platform).
 - **Track** links stream directly in the page (only tracks the artist allows to be streamed);
   **album** links open on Bandcamp instead.
 
+### SoundCloud
+
+- Plays in SoundCloud's own embedded player, the one sites use to embed a track: no account or key
+  needed. Its window (title and waveform) is tucked away bottom right, like Spotify's: the small
+  player button in the player bar shows it. Volume, seeking, pausing and the media keys work as for
+  the other sources.
+- **Track** links play (`soundcloud.com/artist/track`, a private one with its secret part, or a
+  share link from the app, `on.soundcloud.com/…`, which Playlister follows to the track); a **set**
+  (playlist or album) link adds its tracks (see below) but can't be one track's link.
+- **What a link brings:** its title and artist (an upload titled "Artist - Title" is split; otherwise
+  the uploader is the artist) and its artwork, as the cover of a track without a better one
+  (Spotify's, Bandcamp's or its music folder's). SoundCloud's link details don't say how long a
+  track is: its player does, so a track gets its length the first time it plays.
+- **Some tracks won't play here.** Playlister asks SoundCloud about each linked track once, in the
+  background (a tiny request), and again whenever its player can't play one: a track that was removed
+  or made private, or whose owner keeps it on SoundCloud, has its icon struck through and plays from
+  its other sources.
+- **Tracks for SoundCloud Go+ listeners** play only a 30-second preview outside SoundCloud. When
+  SoundCloud's player says that's all it will play, the track carries on from another source it has
+  (with a note), and for the rest of the session its other sources come first; a track only
+  SoundCloud has plays the preview, then the next one starts.
+- **There's no search or auto-link for SoundCloud.** That needs SoundCloud's API, whose keys only
+  Artist Pro accounts can get, and whose terms rule out apps that mix SoundCloud with other services,
+  as Playlister does. So Playlister doesn't use the API (no key, no client ID): it plays SoundCloud
+  through the embedded player and reads links through oEmbed, as any site that embeds a track does,
+  and SoundCloud links are pasted: *Link to SoundCloud…* (a
+  track's ⋯ menu, or its faded SoundCloud icon) asks for the link, with a search on SoundCloud (in a
+  new tab) to find it.
+
 ### Local files
 
 - mp3, m4a/aac, flac, wav, ogg/opus, webm and mp4, streamed from your local music folder (set in
@@ -154,6 +186,18 @@ channel or artist/album, length and cover, a preview player, and the best match 
 preselected. *Use this video* / *Use this track* links it. (Spotify needs the [API
 key](spotify.md#the-spotify-api-key).)
 
+### SoundCloud: paste the link
+
+SoundCloud has no search Playlister can use ([why](#soundcloud)), so a SoundCloud link is pasted:
+
+- a track's faded SoundCloud icon, or ⋯ → *Link to SoundCloud…*, asks for the link, with *Search
+  SoundCloud for "Artist Title"* to find it there (in a new tab): copy the track's address, or Share
+  → Copy link, and paste it;
+- or its field in the track's details (*Find* there searches SoundCloud in a new tab);
+- or add new tracks: **+ → SoundCloud link…**, or drop a link from another tab. A track link fills in
+  the title, artist and artwork; a **set** (playlist or album) adds every track, read from
+  SoundCloud's own player (it takes a few seconds), with tracks already in your library marked.
+
 ### Quietly, when you open a playlist
 
 Opening a playlist looks after its tracks with **nothing to play** (including ones whose only links
@@ -178,7 +222,7 @@ back.
 
 ### Copies of the same track share their links
 
-Tracks with an **identical link** (the same Spotify track, YouTube video, Bandcamp track or file)
+Tracks with an **identical link** (the same Spotify track, YouTube video, Bandcamp or SoundCloud track, or file)
 and titles that agree are the same track, so each fills the other's empty sources, length, album
 and cover, in the background, whether or not it plays already. (The titles have to agree so that one
 full-album video linked to several songs doesn't make them "the same".)
@@ -189,7 +233,7 @@ A playlist's ⋯ (or a selection's menu, or the *All tracks* ⋯) → **Auto-lin
 **Auto-link YouTube…** / **Auto-link Bandcamp…** searches that service in the background for every track without a link there,
 and every track whose link won't play here (for those, the review says it replaces a link that
 won't play). A chip shows the progress; you can
-keep working.
+keep working. (Not SoundCloud: [it has no search Playlister can use](#soundcloud).)
 
 When it's done, **Review** shows:
 
@@ -242,7 +286,7 @@ YouTube link, quiet linking leaves that track alone. Adding the same link back y
 
 ## When a service says "too many requests"
 
-Spotify, YouTube and Bandcamp all ask apps to slow down now and then. Playlister keeps one record of
+Spotify, YouTube, Bandcamp and SoundCloud all ask apps to slow down now and then. Playlister keeps one record of
 when each service asked to wait, and everything that talks to that service waits until it's allowed
 again instead of asking over and over (which only makes the wait longer):
 

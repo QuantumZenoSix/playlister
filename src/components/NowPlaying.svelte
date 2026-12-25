@@ -8,7 +8,7 @@
   import { player, canPlayFrom } from '../lib/player.svelte.js';
   import { store } from '../lib/store.svelte.js';
   import { ui } from '../lib/ui.svelte.js';
-  import { sourceHref, sourceMeta, spotifyBlocked, spotifyReason, youtubeBlocked, youtubeReason } from '../lib/sources.js';
+  import { sourceBlocked, sourceHref, sourceMeta, sourceReason } from '../lib/sources.js';
   import { bigCover } from '../lib/covers.js';
   import { fmtTime, playlistHref } from '../lib/util.js';
   import PlaylistCover from './PlaylistCover.svelte';
@@ -34,7 +34,7 @@
       store.followChanges(0);
     });
   });
-  const SOURCES = ['spotify', 'youtube', 'bandcamp', 'local'];
+  const SOURCES = ['spotify', 'youtube', 'bandcamp', 'soundcloud', 'local'];
 
   const sources = $derived(
     track
@@ -44,14 +44,7 @@
           playing: player.source === s,
           can: canPlayFrom(track, s),
           href: s === 'local' ? null : sourceHref(s, track[s]),
-          why:
-            s === 'spotify' && spotifyBlocked(track)
-              ? spotifyReason(track)
-              : s === 'youtube' && youtubeBlocked(track)
-                ? youtubeReason(track)
-                : s === 'local' && track.local_status !== 'ok'
-                  ? 'the file wasn’t found'
-                  : '',
+          why: sourceBlocked(track, s) ? sourceReason(track, s) : s === 'local' && track.local_status !== 'ok' ? 'the file wasn’t found' : '',
         }))
       : [],
   );

@@ -76,6 +76,10 @@ export const icons = {
   upload: stroke('<path d="M12 21V9"/><path d="m7 14 5-5 5 5"/><path d="M5 3h14"/>'),
   reset: stroke('<path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/>'),
   bandcamp: solid('<path d="M0 18.75l7.437-13.5H24l-7.438 13.5H0z"/>'),
+  // (SoundCloud's mark, simplified: its bars and cloud.)
+  soundcloud: solid(
+    '<path d="M11 17V8.4a5.6 5.6 0 0 1 8.9 2.3A3.2 3.2 0 1 1 20.8 17H11z"/><path d="M8.6 9.8h1.1V17H8.6zM6.4 9.2h1.1V17H6.4zM4.2 10.8h1.1V17H4.2zM2 12h1.1v5H2zM0 13.6h1.1V17H0z"/>',
+  ),
   'folder-plus': stroke(
     '<path d="M12 10v6M9 13h6"/><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/>',
   ),
