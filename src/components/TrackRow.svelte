@@ -22,8 +22,9 @@
   /**
    * Clicks, right-clicks and drags are handled by TrackList (it knows the selection).
    * mark: 'before' | 'after' | null — where dragged rows would land.
+   * reorder: the playlist is being reordered: a ≡ handle (TrackList drags it) instead of ⋯.
    */
-  let { track, pos, hits = null, showLists, selected = false, dragging = false, mark = null, onmenu } = $props();
+  let { track, pos, hits = null, showLists, selected = false, dragging = false, mark = null, reorder = false, onmenu } = $props();
 
   /** `text` in runs, the letters a search matched (hits: indexes) marked: [{ text, on }]. */
   function runs(text, idx) {
@@ -77,7 +78,7 @@
   );
 
   function ondblclick(e) {
-    if (touchInput()) return; // (touch: a single tap plays; see TrackList)
+    if (touchInput() || reorder) return; // (touch: a single tap plays; reordering: a click picks it. See TrackList)
     if (e.target.closest('a, button')) return;
     if (playable) player.toggle(track);
     else chooseLocalFile(track);
@@ -88,10 +89,10 @@
 
 <!-- svelte-ignore a11y_no_static_element_interactions -->
 <div
-  class={['row', { current, selected, dragging, 'drop-before': mark === 'before', 'drop-after': mark === 'after' }]}
+  class={['row', { current, selected, dragging, reorder, 'drop-before': mark === 'before', 'drop-after': mark === 'after' }]}
   data-pos={pos}
   data-id={track.id}
-  draggable={mouseDevice ? 'true' : 'false'}
+  draggable={mouseDevice && !reorder ? 'true' : 'false'}
   aria-selected={selected}
   {ondblclick}
 >
@@ -163,9 +164,16 @@
   </div>
 
   <div class="c-act">
-    <button class="icon-btn sm" title="More" aria-label="More actions" onclick={(e) => onmenu(e.currentTarget, pos)}>
-      <Icon name="more" />
-    </button>
+    {#if reorder}
+      <!-- (TrackList drags it; ↑ ↓ move it one place.) -->
+      <button class="icon-btn sm grip" title="Drag to move (↑ ↓ to move by one)" aria-label="Move {track.title || 'this track'}: drag, or ↑ ↓">
+        <Icon name="grip" />
+      </button>
+    {:else}
+      <button class="icon-btn sm" title="More" aria-label="More actions" onclick={(e) => onmenu(e.currentTarget, pos)}>
+        <Icon name="more" />
+      </button>
+    {/if}
   </div>
 </div>
 
@@ -385,8 +393,21 @@
   }
   .row:hover .c-act,
   .row.selected .c-act,
+  .row.reorder .c-act,
   .c-act:focus-within {
     opacity: 1;
+  }
+  /* Reordering: the handle takes the finger (no scrolling from it), and shows it can be grabbed. */
+  .grip {
+    color: var(--text-2);
+    cursor: grab;
+    touch-action: none;
+  }
+  .grip:active {
+    cursor: grabbing;
+  }
+  .row.reorder {
+    cursor: pointer;
   }
 
   @media (hover: none) {

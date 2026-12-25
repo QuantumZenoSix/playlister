@@ -74,8 +74,8 @@ your subscription's audio quality. Playlister is where the playlists you already
   fallback, media keys and a queue that works across services. The seek bar opens into the track's
   waveform, and a reload brings the player back where you left off.
 - **Use it on your phone** like a music app: tap to play, a full-screen player (swipe its cover for
-  the next track), press and hold for options in menus that slide up from the bottom (run it on a
-  server with a password to reach it from anywhere).
+  the next track), press and hold for options in menus that slide up from the bottom, drag tracks
+  into a new order (run it on a server with a password to reach it from anywhere).
 - **Start at Home**: this week's listening, the playlists you played lately, and an inbox: add
   tracks to a Spotify playlist named *Playlister* from anywhere, and Playlister suggests which of
   your playlists each fits (by artist, then genre) for you to confirm, one by one or several at

@@ -211,6 +211,32 @@ they aren't); and a password for Playlister (`PLAYLISTER_PASSWORD`, or *Settings
    remove any firewall rule for the port. The `https://` address is then the only way in from
    other devices.
 
+**The `.env` for this setup** (in the project folder; `.gitignore` keeps it out of Git). With
+`npm run dev` on a desktop and a phone over Tailscale, these three are all it takes:
+
+```sh
+PLAYLISTER_PASSWORD=choose-a-good-one        # everyone signs in with it (other devices can't get in without one)
+ALLOWED_HOSTS=quark.tail1234.ts.net,quark    # the full MagicDNS name (and the short one, for http://quark:5173)
+HOST=0.0.0.0                                 # only for plain http:// by address or name: tailscale serve doesn't need it
+```
+
+With Docker, add `MUSIC_DIR=/path/to/your/music` (mounted as `/music`), and leave `HOST` out (the
+container sets it). The rest isn't in `.env`: the music folder (with npm), the Spotify API key and
+your Spotify account are set in *Settings* and kept in `data/settings.json`. Every other variable
+is in [Settings](#settings) and [Configuration](data-and-privacy.md#configuration).
+
+**Other services on the same machine** can share its MagicDNS name, on other HTTPS ports:
+
+```sh
+sudo tailscale serve --bg 5173                 # Playlister: https://quark.tail1234.ts.net
+sudo tailscale serve --bg --https=8443 3000    # something else: https://quark.tail1234.ts.net:8443
+```
+
+Only one of them can have the address without a port (443, HTTPS's own); the certificate covers
+the name on every port. `tailscale serve status` lists them, and `sudo tailscale serve --https=8443
+off` removes one (`reset` removes them all). Serving under a path instead (`--set-path /app`) only
+works for apps made to live under a path: Playlister isn't, so give it a port of its own (or 443).
+
 Requests through `tailscale serve` always need the password, as from any other device.
 `tailscale serve` only answers devices in your tailnet (putting it on the internet would be
 `tailscale funnel`, which Playlister doesn't need). With HTTPS

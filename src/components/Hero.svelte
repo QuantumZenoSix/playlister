@@ -211,7 +211,7 @@
           <Icon name="plus" /><span>Add track</span><span class="caret"><Icon name="chevron-down" /></span>
         </button>
         <button
-          class="icon-btn"
+          class="icon-btn options"
           title={store.currentList ? 'Playlist options' : 'Library options'}
           aria-label={store.currentList ? 'Playlist options' : 'Library options'}
           onclick={(e) => (store.currentList ? openPlaylistMenu(e.currentTarget, store.currentList.id) : openLibraryMenu(e.currentTarget))}
@@ -470,73 +470,91 @@
     opacity: 0.5;
   }
 
+  /* Phones (and narrow windows): the cover large, on its own and centred, the name and details
+     under it, then one row (add, search, ⋯, play), then the source filters. */
   @media (max-width: 760px) {
     .hero {
       padding: calc(var(--topbar-h) + 12px) 16px 16px;
     }
     .top {
       flex-direction: column;
-      align-items: flex-start;
-      gap: 18px;
+      align-items: center;
+      gap: 16px;
+      text-align: center;
+    }
+    .top > :global(.cover.lg),
+    .top > :global(.mosaic.lg),
+    .skel-cover {
+      width: min(55vw, 320px);
+      height: min(55vw, 320px);
+      border-radius: 16px;
+    }
+    .top > :global(.cover.lg svg) {
+      font-size: min(18vw, 96px);
+    }
+    .info {
+      width: 100%;
+      padding-bottom: 0;
+    }
+    .title-btn {
+      text-align: center;
+    }
+    .desc {
+      margin-inline: auto;
+    }
+    .meta {
+      justify-content: center;
+    }
+    .skel-title {
+      height: 38px;
+      margin: 8px auto 10px;
+    }
+    .skel-meta {
+      margin: 0 auto;
     }
     .actionbar {
-      margin-top: 20px;
+      flex-wrap: wrap;
+      gap: 12px 10px;
+      margin-top: 18px;
     }
-    /* play … add ⋯ on one row, then the search, then the source filters */
     .tools {
       display: contents;
     }
-    .stats {
-      order: 4;
-      flex-basis: 100%;
+    .spacer {
+      display: none;
+    }
+    .add {
+      order: 1;
+      width: 38px;
+      padding: 0;
     }
     .add span,
     .add .caret {
       display: none;
     }
-    .add {
-      width: 38px;
-      padding: 0;
+    .actionbar :global(.search) {
+      order: 2;
+      flex: 1 1 0;
+      min-width: 0;
+    }
+    .options {
+      order: 3;
     }
     .play {
+      order: 4;
       width: 50px;
       height: 50px;
       font-size: 19px;
     }
-    .skel-cover {
-      width: 132px;
-      height: 132px;
-      border-radius: 16px;
-    }
-    .skel-title {
-      height: 38px;
-      margin: 8px 0 10px;
+    .stats {
+      order: 5;
+      flex-basis: 100%;
     }
   }
-  /* Phones: the cover beside the title, smaller, and the source filters in one row that scrolls
-     sideways, so the tracks start well up the screen. */
+  /* Phones: the source filters in one row that scrolls sideways. */
   @media (max-width: 520px) {
     .hero {
       padding: calc(var(--topbar-h) + 2px) 16px 12px;
-    }
-    .top {
-      flex-direction: row;
-      align-items: flex-end;
-      gap: 14px;
-    }
-    .top > :global(.cover.lg),
-    .top > :global(.mosaic.lg),
-    .skel-cover {
-      width: 104px;
-      height: 104px;
-      border-radius: 12px;
-      font-size: 34px;
-    }
-    .top > :global(.cover.lg svg) {
-      font-size: 40px;
-    }
-    .info {
-      padding-bottom: 0;
     }
     .eyebrow {
       font-size: 10.5px;
@@ -545,7 +563,7 @@
       display: -webkit-box;
       margin: 4px 0 6px;
       overflow: hidden;
-      font-size: 27px;
+      font-size: 28px;
       letter-spacing: -0.03em;
       line-height: 1.1;
       -webkit-box-orient: vertical;
@@ -556,7 +574,6 @@
       font-size: 12.5px;
     }
     .actionbar {
-      gap: 10px 12px;
       margin-top: 14px;
     }
     .play {

@@ -416,23 +416,63 @@ export async function removeFromPlaylist(playlistId, trackId) {
 
 /**
  * Moves the entries at 0-based `positions` so they land before index `target` (in the current
- * order). Returns the new 1-based positions so the selection can follow.
+ * order). The selection becomes the moved entries; `select: false` leaves it on the tracks it was
+ * on, wherever they are now (moving one track while others are picked).
  */
-export async function moveTo(playlistId, positions, target) {
+export async function moveTo(playlistId, positions, target, { select = true } = {}) {
   const ids = [...(store.listById.get(playlistId)?.ids ?? [])];
   const moving = [...new Set(positions)].sort((a, b) => a - b);
-  const block = moving.map((i) => ids[i]);
-  const rest = ids.filter((_, i) => !moving.includes(i));
-  const at = Math.max(0, Math.min(rest.length, target - moving.filter((i) => i < target).length));
-  rest.splice(at, 0, ...block);
+  const order = ids.map((_, i) => i).filter((i) => !moving.includes(i)); // old indexes, in their new order
+  const at = Math.max(0, Math.min(order.length, target - moving.filter((i) => i < target).length));
+  order.splice(at, 0, ...moving);
+  const rest = order.map((i) => ids[i]);
   if (rest.every((t, i) => t === ids[i])) return null;
-  selection.set(block.map((_, k) => at + k + 1));
+  if (select) selection.set(moving.map((_, k) => at + k + 1));
+  else if (playlistId === store.currentList?.id && selection.size) {
+    const now = new Map(order.map((old, n) => [old + 1, n + 1])); // 1-based: old → new
+    selection.set([...selection.keys].map((p) => now.get(p)).filter(Boolean));
+  }
+  const block = moving.map((i) => ids[i]);
   try {
     await store.setEntries(playlistId, rest, ids);
     undoable(`Moved ${plural(block.length, 'track')}`, () => store.setEntries(playlistId, ids, rest));
   } catch (err) {
     report(err);
   }
+}
+
+/** "Move to top" / "Move to bottom" for the entries at 0-based `positions` (those that would move them). */
+export function moveEndItems(playlistId, positions, opts) {
+  const last = (store.listById.get(playlistId)?.ids.length ?? 1) - 1;
+  const sorted = [...positions].sort((a, b) => a - b);
+  const atTop = sorted.every((p, i) => p === i);
+  const atBottom = sorted.every((p, i, a) => p === last - (a.length - 1 - i));
+  return [
+    ...(atTop ? [] : [{ label: 'Move to top', icon: 'up', run: () => moveTo(playlistId, positions, 0, opts) }]),
+    ...(atBottom ? [] : [{ label: 'Move to bottom', icon: 'down', run: () => moveTo(playlistId, positions, last + 1, opts) }]),
+  ];
+}
+
+/**
+ * Reordering a playlist by hand (a phone has no dragging rows around otherwise): the playlist in
+ * its own order (no sort, search or filters), each track with a ≡ handle to drag, a tap picking
+ * several to move together, and the bar at the bottom moving them to the top or bottom.
+ */
+export function startReorder(playlistId) {
+  const go = () => {
+    store.sort = null;
+    store.clearFilters();
+    selection.clear();
+    ui.reorder = playlistId;
+  };
+  if (store.currentList?.id === playlistId) return go();
+  window.addEventListener('hashchange', go, { once: true }); // (after App's, which ends any reordering)
+  location.hash = playlistHref(playlistId);
+}
+
+export function endReorder() {
+  ui.reorder = null;
+  selection.clear();
 }
 
 export async function confirmDeleteTracks(tracks) {
@@ -849,6 +889,7 @@ export function playlistMenuItems(id) {
     { label: 'Play', icon: 'play', disabled: !tracks.some(isPlayable), run: () => playTracks(tracks, { label: list.name, playlistId: id }) },
     { label: 'Add to queue', icon: 'queue', disabled: !tracks.some(isPlayable), run: () => queueTracks(tracks) },
     { label: 'Add track', icon: 'plus', items: addMenuItems(id) },
+    { label: 'Reorder tracks', icon: 'grip', disabled: list.ids.length < 2, run: () => startReorder(id) },
     '-',
     { label: 'Auto-link local files…', icon: 'sparkles', run: () => openAutoLink([...new Set(list.ids)], list.name) },
     ...linkItems({ playlistId: id }),
@@ -1012,7 +1053,8 @@ export function openSidebarSelectionMenu(where, items) {
 // ── Track menus ──────────────────────────────────────────────────────────
 
 /** The menu for one or more rows ({ t, pos }) of the current view. */
-export function trackMenuItems(rows) {
+/** A track's menu (`rows`: it, or the selected ones). `reorder`: offer *Reorder tracks* (the track list's own menus). */
+export function trackMenuItems(rows, { reorder = false } = {}) {
   const here = store.currentList?.id ?? null;
   const tracks = rows.map((r) => r.t);
   const ids = [...new Set(tracks.map((t) => t.id))];
@@ -1064,13 +1106,8 @@ export function trackMenuItems(rows) {
   });
   if (here) {
     items.push({ label: 'Remove from this playlist', icon: 'x', kbd: 'Del', run: () => removeAt(here, positions) });
-    if (store.canReorder) {
-      const last = (store.currentList?.ids.length ?? 1) - 1;
-      const atTop = positions.every((p, i) => p === i);
-      const atBottom = [...positions].sort((a, b) => a - b).every((p, i, a) => p === last - (a.length - 1 - i));
-      if (!atTop) items.push({ label: 'Move to top', icon: 'up', run: () => moveTo(here, positions, 0) });
-      if (!atBottom) items.push({ label: 'Move to bottom', icon: 'down', run: () => moveTo(here, positions, last + 1) });
-    }
+    if (store.canReorder) items.push(...moveEndItems(here, positions));
+    if (reorder) items.push({ label: 'Reorder tracks', icon: 'grip', run: () => startReorder(here) });
   }
   items.push('-');
 
@@ -1132,7 +1169,7 @@ export function trackMenuItems(rows) {
   return items;
 }
 
-export const openTrackMenu = (where, rows) => show(where, trackMenuItems(rows));
+export const openTrackMenu = (where, rows, opts) => show(where, trackMenuItems(rows, opts));
 
 /** Just the "Add to playlist" list (with search), e.g. from the selection bar. */
 export function openAddToPlaylistMenu(anchor, rows) {

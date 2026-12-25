@@ -1,15 +1,15 @@
 <script>
-  import { tick } from 'svelte';
+  import { tick, untrack } from 'svelte';
   import Icon from './Icon.svelte';
   import TrackRow from './TrackRow.svelte';
   import { store } from '../lib/store.svelte.js';
   import { selection } from '../lib/selection.svelte.js';
   import { player, isPlayable } from '../lib/player.svelte.js';
   import { swallowNextClick, touchInput } from '../lib/input.js';
-  import { openMenu } from '../lib/ui.svelte.js';
+  import { ui, openMenu } from '../lib/ui.svelte.js';
   import { drag, startDrag, endDrag } from '../lib/dnd.svelte.js';
   import { checkSpotify } from '../lib/spotifycheck.js';
-  import { addFromLink, addFromLocal, moveTo, newTrack, openTrackMenu, promptNewPlaylist, trackMenuItems } from '../lib/actions.js';
+  import { addFromLink, addFromLocal, moveEndItems, moveTo, newTrack, openTrackMenu, promptNewPlaylist, startReorder, trackMenuItems } from '../lib/actions.js';
 
   // Only the rows near the viewport are rendered — libraries run to thousands of tracks.
   const ROW_H = 60; // keep in sync with .row height in TrackRow
@@ -19,6 +19,13 @@
   const rows = $derived(store.visible);
   const sortDir = (key) => (store.sort?.key === key ? store.sort.dir : null);
   const listId = $derived(store.currentList?.id ?? null);
+
+  // Reordering by hand (startReorder): ≡ handles to drag, taps pick several. It ends when you go
+  // elsewhere, or sort, search or filter the list (there's no own order to change then).
+  const reorderMode = $derived(Boolean(listId) && ui.reorder === listId && store.canReorder);
+  $effect(() => {
+    if (ui.reorder && !reorderMode) untrack(() => (ui.reorder = null));
+  });
 
   let body = $state();
   let win = $state({ top: 0, height: 1200 }); // the scroller's viewport, in list-body coordinates
@@ -79,6 +86,12 @@
     press = null;
     if (interactive(e)) return;
     const pos = Number(row.dataset.pos);
+    if (reorderMode) {
+      // (Reordering: a tap or a click picks a track, or puts it back; Shift-click picks a run.)
+      if (e.shiftKey) selection.click(pos, { ctrlKey: true, shiftKey: true }, rows);
+      else selection.toggle(pos);
+      return;
+    }
     if (touchInput()) {
       if (selection.size) selection.toggle(pos); // (picking several: a tap adds or removes one)
       else tapToPlay(pos, row);
@@ -91,8 +104,12 @@
     const row = rowEl(e);
     if (!row || e.target.closest('input')) return;
     if (touchInput()) return void e.preventDefault(); // (touch: the long press handles it)
+    if (reorderMode) {
+      e.preventDefault();
+      return moveMenu(Number(row.dataset.pos), { x: e.clientX, y: e.clientY });
+    }
     focusRow(Number(row.dataset.pos));
-    openTrackMenu(e, selection.rows(rows));
+    openTrackMenu(e, selection.rows(rows), { reorder: true });
   }
 
   // ── Touch: a tap plays a track; a long press opens its menu (where "Select" starts picking
@@ -113,18 +130,35 @@
   /** The menu for `picked` rows, from a long press: with "Select" to start picking several. */
   function touchMenu(picked, row) {
     const head = picked.length === 1 ? { track: picked[0].t } : { label: `${picked.length} tracks` };
+    const reorder = listId ? [{ label: 'Reorder tracks', icon: 'grip', hint: 'drag, or move to the top or bottom', run: () => startReorder(listId) }] : [];
     const select =
       selection.size === 0
-        ? [{ label: 'Select tracks', icon: 'check', hint: 'tap others to add them', run: () => selection.set(picked.map((r) => r.pos)) }, '-']
+        ? [{ label: 'Select tracks', icon: 'check', hint: 'tap others to add them', run: () => selection.set(picked.map((r) => r.pos)) }, ...reorder, '-']
         : [{ label: 'Clear selection', icon: 'x', run: () => selection.clear() }, '-'];
     openMenu(row?.querySelector('.c-act button') ?? row, [...select, ...trackMenuItems(picked)], { head });
+  }
+
+  /** The rows a press on `pos` is about: the picked ones if it's one of them, else it alone. */
+  const pickedFor = (pos) => (selection.has(pos) ? selection.rows(rows) : rows.filter((r) => r.pos === pos));
+
+  /** Reordering: a long press (or right-click) offers moving it (or the picked ones) to the top or bottom. */
+  function moveMenu(pos, anchor) {
+    const picked = pickedFor(pos);
+    const items = moveEndItems(
+      listId,
+      picked.map((r) => r.pos - 1),
+      { select: selection.has(pos) },
+    );
+    if (!items.length) return;
+    openMenu(anchor, items, { head: picked.length === 1 ? { track: picked[0].t } : { label: `${picked.length} tracks` } });
   }
 
   const LONG_PRESS = 480;
   let press = null; // { id, x, y, pos, timer, fired }
   function onpointerdown(e) {
-    if (e.pointerType === 'mouse' || e.button > 0) return;
     const row = rowEl(e);
+    if (reorderMode && row && e.isPrimary && e.button === 0 && e.target.closest('.grip')) return startLift(e, row);
+    if (e.pointerType === 'mouse' || e.button > 0) return;
     if (!row || interactive(e)) return;
     clearTimeout(press?.timer);
     const p = { id: e.pointerId, x: e.clientX, y: e.clientY, pos: Number(row.dataset.pos), timer: 0, fired: false };
@@ -132,18 +166,26 @@
       p.fired = true;
       navigator.vibrate?.(8);
       swallowNextClick(); // (lifting the finger mustn't tap the menu that just opened under it)
-      const picked = selection.has(p.pos) ? selection.rows(rows) : rows.filter((r) => r.pos === p.pos);
+      if (reorderMode) return moveMenu(p.pos, row);
+      const picked = pickedFor(p.pos);
       if (picked.length) touchMenu(picked, row);
     }, LONG_PRESS);
     press = p;
   }
   function onpointermove(e) {
+    if (lift && e.pointerId === lift.id) {
+      lift.x = e.clientX;
+      lift.y = e.clientY;
+      overAt(e.clientY);
+      return;
+    }
     if (press && !press.fired && e.pointerId === press.id && Math.hypot(e.clientX - press.x, e.clientY - press.y) > 10) {
       clearTimeout(press.timer); // (scrolling, not pressing)
       press = null;
     }
   }
   function onpointerend(e) {
+    if (lift && e.pointerId === lift.id) return void endLift(e.type === 'pointerup');
     if (press && !press.fired && e.pointerId === press.id) {
       clearTimeout(press.timer);
       if (e.type === 'pointercancel') press = null;
@@ -157,7 +199,90 @@
       return touchMenu(picked, anchor.closest('.row'));
     }
     focusRow(pos);
-    openTrackMenu(anchor, selection.rows(rows));
+    openTrackMenu(anchor, selection.rows(rows), { reorder: true });
+  }
+
+  // ── Reordering: a row dragged by its ≡ (a finger or a mouse) ────────────
+  // Pointer events, captured by the list's body (rows come and go as it scrolls), with the list
+  // scrolling by itself near the top or bottom of what's visible. The picked rows move together.
+  let lift = $state(null); // { id, positions, picked: Set<pos>, label, x, y, select }
+  let liftFrame = 0;
+
+  function startLift(e, row) {
+    const pos = Number(row.dataset.pos);
+    const picked = pickedFor(pos);
+    if (!picked.length) return;
+    e.preventDefault();
+    try {
+      body.setPointerCapture(e.pointerId);
+    } catch {}
+    navigator.vibrate?.(8);
+    lift = {
+      id: e.pointerId,
+      positions: picked.map((r) => r.pos - 1),
+      picked: new Set(picked.map((r) => r.pos)),
+      label: picked.length === 1 ? picked[0].t.title || 'Untitled' : `${picked.length} tracks`,
+      x: e.clientX,
+      y: e.clientY,
+      select: selection.has(pos), // (one track that isn't picked moves alone, and the picked ones stay picked)
+    };
+    overAt(e.clientY);
+    cancelAnimationFrame(liftFrame);
+    liftFrame = requestAnimationFrame(edgeScroll);
+  }
+
+  /** Where the dragged rows would land, for a pointer at `clientY`. */
+  function overAt(clientY) {
+    if (!body || !rows.length) return;
+    const y = Math.max(0, clientY - body.getBoundingClientRect().top);
+    const index = Math.min(rows.length - 1, Math.floor(y / ROW_H));
+    const after = y - index * ROW_H > ROW_H / 2;
+    if (over?.index !== index || over.after !== after) over = { index, after };
+  }
+
+  /** Near the top or bottom of what's visible (under the list's header, above the player), the list scrolls: faster nearer the edge. */
+  function edgeScroll() {
+    if (!lift) return;
+    const scroller = body?.closest('main');
+    if (scroller) {
+      const box = scroller.getBoundingClientRect();
+      // (The top edge is where the list's header sticks, under the top bar: not where it is now,
+      // which on a phone, with the playlist's header above, can be halfway down the screen.)
+      const head = body.parentElement?.querySelector('.list-head');
+      const top = box.top + (head ? (parseFloat(getComputedStyle(head).top) || 0) + head.offsetHeight : 0);
+      const below = [...document.querySelectorAll('.player, .selbar')].map((el) => el.getBoundingClientRect().top).filter((t) => t > top + 120);
+      const bottom = Math.min(box.bottom, innerHeight, ...below);
+      const ZONE = 64;
+      const dy =
+        lift.y < top + ZONE ? -Math.min(22, ((top + ZONE - lift.y) / ZONE) * 16 + 2) : lift.y > bottom - ZONE ? Math.min(22, ((lift.y - bottom + ZONE) / ZONE) * 16 + 2) : 0;
+      if (dy) {
+        scroller.scrollBy(0, dy);
+        overAt(lift.y);
+      }
+    }
+    liftFrame = requestAnimationFrame(edgeScroll);
+  }
+
+  async function endLift(drop) {
+    const done = lift;
+    lift = null;
+    cancelAnimationFrame(liftFrame);
+    const target = over ? over.index + (over.after ? 1 : 0) : null;
+    over = null;
+    if (drop && done && target !== null) await moveTo(listId, done.positions, target, { select: done.select });
+  }
+
+  /** Reordering, on a ≡ with the keyboard: ↑ ↓ move its track one place. */
+  async function onkeydown(e) {
+    const grip = e.target.closest?.('.grip');
+    if (!grip || !reorderMode || (e.key !== 'ArrowUp' && e.key !== 'ArrowDown')) return;
+    e.preventDefault();
+    const pos = Number(grip.closest('.row').dataset.pos);
+    const up = e.key === 'ArrowUp';
+    if ((up && pos <= 1) || (!up && pos >= rows.length)) return;
+    await moveTo(listId, [pos - 1], up ? pos - 2 : pos + 1, { select: selection.has(pos) });
+    await tick();
+    body?.querySelector(`.row[data-pos="${up ? pos - 1 : pos + 1}"] .grip`)?.focus();
   }
 
   // ── Dragging rows (to reorder, or onto a playlist in the sidebar) ──────
@@ -226,7 +351,7 @@
     return () => scroller.removeEventListener('dragover', edge);
   });
 
-  const markFor = (pos) => (reordering && over?.index === pos - 1 ? (over.after ? 'after' : 'before') : null);
+  const markFor = (pos) => ((reordering || lift) && over?.index === pos - 1 ? (over.after ? 'after' : 'before') : null);
 </script>
 
 <svelte:window {ondragend} />
@@ -296,6 +421,7 @@
       {onpointermove}
       onpointerup={onpointerend}
       onpointercancel={onpointerend}
+      {onkeydown}
       {ondragstart}
       {ondragover}
       {ondrop}
@@ -308,18 +434,26 @@
             hits={row.hits}
             {showLists}
             selected={selection.has(row.pos)}
-            dragging={Boolean(drag.item?.kind === 'tracks') && selection.has(row.pos)}
+            dragging={(Boolean(drag.item?.kind === 'tracks') && selection.has(row.pos)) || Boolean(lift?.picked.has(row.pos))}
             mark={markFor(row.pos)}
+            reorder={reorderMode}
             {onmenu}
           />
         {/each}
       </div>
     </div>
-    <p class="tip">
-      Click to select · Shift/{navigator.platform.startsWith('Mac') ? '⌘' : 'Ctrl'}-click for more · right-click for options ·
-      drag onto a playlist in the sidebar{store.canReorder ? ', or up and down to reorder' : ''}
-    </p>
-    <p class="tip touch">Tap to play · press and hold for options, and to select several</p>
+    {#if reorderMode}
+      <p class="tip always">
+        Reordering: drag a track by its <Icon name="grip" /> to move it · tap tracks to pick several, then drag one of them, or move them to
+        the top or bottom (below) · Done when you’re finished
+      </p>
+    {:else}
+      <p class="tip">
+        Click to select · Shift/{navigator.platform.startsWith('Mac') ? '⌘' : 'Ctrl'}-click for more · right-click for options ·
+        drag onto a playlist in the sidebar{store.canReorder ? ', or up and down to reorder' : ''}
+      </p>
+      <p class="tip touch">Tap to play · press and hold for options, to select several, and to reorder the playlist</p>
+    {/if}
   {:else if store.loaded}
     <div class="empty">
       {#if store.hasFilters}
@@ -350,7 +484,32 @@
   {/if}
 </section>
 
+{#if lift}
+  <div class="lift" style:left="{lift.x}px" style:top="{lift.y}px" aria-hidden="true">{lift.label}</div>
+{/if}
+
 <style>
+  /* What's being dragged by its ≡: a chip beside the finger (left of it: the handles are on the right). */
+  .lift {
+    position: fixed;
+    z-index: 60;
+    max-width: 60vw;
+    overflow: hidden;
+    padding: 7px 14px;
+    border-radius: 999px;
+    background: var(--accent);
+    color: #fff;
+    font-size: 13px;
+    font-weight: 600;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    box-shadow: 0 10px 28px -6px rgb(0 0 0 / 0.7);
+    pointer-events: none;
+    transform: translate(calc(-100% - 28px), -50%);
+  }
+  .tip :global(svg) {
+    vertical-align: -2px;
+  }
   .tracks {
     padding: 8px 20px 64px;
   }
@@ -419,7 +578,8 @@
     .tip {
       display: none;
     }
-    .tip.touch {
+    .tip.touch,
+    .tip.always {
       display: block;
     }
   }

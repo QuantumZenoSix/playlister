@@ -43,7 +43,7 @@
   import { isExternalDrag } from './lib/dnd.svelte.js';
   import { runUndo } from './lib/undo.js';
   import { ui, closeMenu, anyDialogOpen, toggleSidebar } from './lib/ui.svelte.js';
-  import { confirmDeleteTracks, finishSpotifySignIn, handleExternalDrop, openSettings, removeAt } from './lib/actions.js';
+  import { confirmDeleteTracks, endReorder, finishSpotifySignIn, handleExternalDrop, openSettings, removeAt } from './lib/actions.js';
   import { isPlayable } from './lib/player.svelte.js';
   import { closeOnBack } from './lib/input.js';
   import { recoverPlays } from './lib/listening.svelte.js';
@@ -94,6 +94,9 @@
   $effect(() => {
     if (ui.nowPlaying) return closeOnBack(() => (ui.nowPlaying = false));
   });
+  $effect(() => {
+    if (ui.reorder) return closeOnBack(endReorder); // (reordering a playlist: Back is Done)
+  });
 
   let viewEl = $state();
   const calm = matchMedia('(prefers-reduced-motion: reduce)');
@@ -116,6 +119,7 @@
     ui.sidebarOpen = false;
     if (ui.renaming?.where === 'hero') ui.renaming = null; // (the header shows another list now; a sidebar row stays)
     ui.nowPlaying = false;
+    ui.reorder = null; // (startReorder for another playlist sets it again, after this)
     closeMenu();
   }
 
@@ -159,6 +163,8 @@
       if (first) player.play(first, tracks);
     } else if (e.key === 'Escape' && !typing && selection.size) {
       selection.clear();
+    } else if (e.key === 'Escape' && !typing && ui.reorder) {
+      endReorder();
     } else if (e.key === '/' && !typing) {
       e.preventDefault();
       document.getElementById('track-search')?.focus(); // (in the playlist header: SearchBox)

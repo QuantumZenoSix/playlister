@@ -107,7 +107,8 @@ out of it on Spotify changes nothing here. What became of each track is kept in
 ## Organizing
 
 - **Drag and drop** (with a mouse; on a touch screen, a press and hold gives much the same in its
-  menu: *Add to playlist*, *Move to top* / *bottom*, *Move to folder*):
+  menu: *Add to playlist*, *Move to top* / *bottom*, *Move to folder*, and
+  [*Reorder tracks*](#reordering-a-playlist)):
   - tracks onto a playlist in the sidebar to add them (or onto the empty space below the list to
     make a new playlist with them);
   - tracks up and down to reorder a playlist (when it isn't sorted or filtered);
@@ -115,6 +116,8 @@ out of it on Spotify changes nothing here. What became of each track is kept in
     closed folder opens it);
   - audio files from your file manager (they must be inside your local music folder) or a Spotify,
     YouTube or Bandcamp link from another tab, anywhere on the page.
+- **Reorder a playlist** by hand, with a finger as well as a mouse: see
+  [Reordering a playlist](#reordering-a-playlist).
 - **Rename in place:** click a playlist's title in its header, or double-click a playlist or folder
   in the sidebar (or select it and press F2), type, then Enter (Esc cancels).
 - **Sort the sidebar:** the sort button next to *Playlists* orders it by name (A–Z or Z–A), recently
@@ -131,6 +134,22 @@ out of it on Spotify changes nothing here. What became of each track is kept in
 - **The sidebar:** drag its right edge to resize it (double-click the edge to reset). Hide it with
   the button at the top left, or Ctrl/⌘+B, to give the list the whole width; it's remembered, and
   comes back at the width you gave it. On a phone the same button slides it out.
+
+### Reordering a playlist
+
+**Reorder tracks** puts a playlist in its own order (any sort, search or source filter is cleared)
+and gives every track a **≡** handle. Open it from a track's menu (press and hold it on a phone, or
+right-click it), or from the playlist's **⋯**. Then:
+
+- **Drag a track by its ≡** to where it should go: a line shows where it will land, and the list
+  scrolls by itself while you hold it near the top or bottom of the screen.
+- **Tap tracks** (or click them) to pick several: a check marks each. Drag any one of them by its ≡
+  and they all move together, in their order; or use **↑ Move to top** / **↓ Move to bottom** in the
+  bar at the bottom. A track that isn't picked, dragged on its own, leaves the picked ones picked.
+- **Press and hold a track** (or right-click it) for *Move to top* / *Move to bottom*.
+- With a keyboard: Tab to a track's ≡, then ↑ / ↓ move it one place.
+- **Done**, the phone's Back button, or Esc ends it. Every move is saved at once, and can be
+  undone (Ctrl/⌘+Z, or from the notification).
 
 ## Adding tracks
 
@@ -258,11 +277,16 @@ play first, then the list you started from carries on, whatever service each tra
 
 Playlister works on a phone (or a tablet) in its browser; touch works like a music app's:
 
+- **A playlist** opens with its cover large in the middle, its name and details under it, then one
+  row: **+** (add a track), the search, **⋯** (the playlist's options) and **▶** (play). The source
+  filters are under that.
 - **Tap a track to play it.** Tapping the one playing carries on (it doesn't restart).
 - **Press and hold a track** (or tap its ⋯) for its options, in a sheet from the bottom of the screen:
   add to the queue or a playlist, edit, and the rest. *Select tracks* there starts picking several:
   each tap then adds or removes one (a check marks them), and the bar at the bottom plays them,
-  adds them to a playlist, removes them, or (⋯) does anything else; ✕ ends it.
+  adds them to a playlist, removes them, or (⋯) does anything else; ✕ ends it. *Reorder tracks*
+  there lets you drag tracks into a new order, or move them to the top or bottom
+  ([Reordering a playlist](#reordering-a-playlist)).
 - **Press and hold a playlist or a folder** in the sidebar (☰) for its options: the same as a
   right-click with a mouse (play it, rename it, move it, and the rest).
 - **A tap outside a menu or panel just closes it**: it doesn't also play or open what's under it.

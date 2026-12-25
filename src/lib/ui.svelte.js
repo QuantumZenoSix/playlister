@@ -62,6 +62,7 @@ export const ui = $state({
   fullPlayer: false, // the full-screen player (phones: FullPlayer; openFullPlayer / closeFullPlayer)
   inbox: false, // the inbox window: tracks from your Spotify playlist named "Playlister" (InboxDialog)
   coverPicker: null, // { trackId }: choosing a track's (or its album's) cover
+  reorder: null, // the playlist being reordered (startReorder): ≡ handles to drag, taps pick several (TrackList, SelectionBar)
 });
 
 export function setSidebarSort(mode) {

@@ -339,6 +339,16 @@ To measure, profile in a browser against a scratch copy of a real library (see
   function it returns when it closes. It's a `CloseWatcher` (Chrome on Android; not with a mouse,
   where Esc is handled where each thing is). `<dialog>`s close with Back by themselves, and the
   full-screen player has a step in the history instead (`openFullPlayer`).
+- **Reordering without HTML drag and drop.** *Reorder tracks* (`startReorder` / `endReorder`,
+  `ui.reorder`) is how touch screens reorder a playlist: TrackRow shows a ≡ (`.grip`,
+  `touch-action: none`) instead of ⋯, and TrackList drags it with pointer events captured by the
+  list's body (`setPointerCapture`: the virtualised rows come and go as it scrolls), working out
+  the drop line from the pointer's height (`ROW_H`) and scrolling near the edges each frame
+  (`edgeScroll`: below where the list's header sticks, above the player and the bar). Taps pick
+  tracks; dragging a picked one moves them all (`moveTo`), one that isn't moves alone with
+  `{ select: false }`, which keeps the selection on its tracks. SelectionBar becomes the mode's
+  bar (move to top / bottom, Done). It ends on Done, Back, Esc, another page, or a sort, search or
+  filter (no own order to change then).
 - **Windows keep clear of the player.** Size a dialog from `var(--room)` (the screen height, less
   the player while it shows), not `100dvh`. The player and what it opens (queue, track panel,
   cover view, menus) sit in `display: contents` wrappers with `{@attach followWindows}`

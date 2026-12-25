@@ -102,11 +102,7 @@
     color: var(--text);
   }
   @media (max-width: 760px) {
-    /* A row of its own, under play / add / ⋯ */
-    .search {
-      order: 3;
-      flex: 1 1 100%;
-    }
+    /* (Between + and ⋯ in the header's row: Hero.) */
     kbd {
       display: none;
     }

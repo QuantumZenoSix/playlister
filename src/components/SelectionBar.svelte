@@ -3,17 +3,36 @@
   import Icon from './Icon.svelte';
   import { store } from '../lib/store.svelte.js';
   import { selection } from '../lib/selection.svelte.js';
-  import { openAddToPlaylistMenu, openTrackMenu, playTracks, removeAt } from '../lib/actions.js';
+  import { endReorder, moveEndItems, openAddToPlaylistMenu, openTrackMenu, playTracks, removeAt } from '../lib/actions.js';
+  import { ui } from '../lib/ui.svelte.js';
   import { isPlayable } from '../lib/player.svelte.js';
   import { fmtCount } from '../lib/util.js';
 
   const rows = $derived(selection.rows(store.visible));
   const here = $derived(store.currentList?.id ?? null);
   const mod = navigator.platform.startsWith('Mac') ? '⌘' : 'Ctrl';
+  // Reordering the playlist (startReorder): the bar stays, with moving the picked tracks, and Done.
+  const reordering = $derived(Boolean(here) && ui.reorder === here && store.canReorder);
+  const moves = $derived(reordering && rows.length ? moveEndItems(here, rows.map((r) => r.pos - 1)) : []);
 </script>
 
-{#if rows.length}
-  <div class="bar" role="toolbar" aria-label="Selected tracks" transition:fly={{ y: 20, duration: 180 }}>
+{#if reordering}
+  <div class="bar selbar reordering" role="toolbar" aria-label="Reordering the playlist" transition:fly={{ y: 20, duration: 180 }}>
+    {#if rows.length}
+      <button class="icon-btn sm" aria-label="Clear selection" title="Clear selection (Esc)" onclick={() => selection.clear()}>
+        <Icon name="x" />
+      </button>
+      <span class="count"><b>{fmtCount(rows.length)}</b> picked</span>
+      {#each moves as m (m.label)}
+        <button class="btn ghost sm" aria-label={m.label} title={m.label} onclick={m.run}><Icon name={m.icon} /><span class="t">{m.label}</span></button>
+      {/each}
+    {:else}
+      <span class="count how">Drag <Icon name="grip" /> to move · tap to pick several</span>
+    {/if}
+    <button class="btn primary sm done" onclick={endReorder}>Done</button>
+  </div>
+{:else if rows.length}
+  <div class="bar selbar" role="toolbar" aria-label="Selected tracks" transition:fly={{ y: 20, duration: 180 }}>
     <span class="count" title="{fmtCount(rows.length)} of the {fmtCount(store.visible.length)} tracks shown are selected"
       ><b>{fmtCount(rows.length)}</b><span class="of">/{fmtCount(store.visible.length)}</span> selected</span
     >
@@ -72,6 +91,15 @@
   .count b {
     color: var(--text);
   }
+  .how {
+    color: var(--text-2);
+  }
+  .how :global(svg) {
+    vertical-align: -2px;
+  }
+  .bar .done {
+    margin-left: 4px;
+  }
   .hint {
     margin: 0 4px 0 6px;
     color: var(--text-3);
@@ -118,11 +146,22 @@
       order: -1;
       margin-left: -8px;
     }
-    .bar :global(.btn) {
+    .reordering > :global(.icon-btn:first-child) {
+      margin-left: -8px;
+    }
+    .bar :global(.btn:not(.done)) {
       width: 40px;
       height: 40px;
       padding: 0;
       justify-content: center;
+    }
+    .bar .done {
+      height: 40px;
+      padding: 0 16px;
+    }
+    .how {
+      font-size: 12.5px;
+      white-space: normal;
     }
     .bar :global(.btn svg) {
       margin: 0;
