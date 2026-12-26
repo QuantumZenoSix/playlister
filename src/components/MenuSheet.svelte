@@ -52,6 +52,13 @@
   // A swipe down from its top (the handle, the header) closes it. (The list itself scrolls.)
   let el = $state();
   let listEl = $state();
+  // (More below than fits: the list fades out at its bottom edge, until it's scrolled there.)
+  let more = $state(false);
+  const checkMore = () => listEl && (more = listEl.scrollHeight - listEl.scrollTop - listEl.clientHeight > 4);
+  $effect(() => {
+    void shown;
+    requestAnimationFrame(checkMore);
+  });
   let swipe = null; // { id, y }
   let dy = $state(0);
   function onpointerdown(e) {
@@ -123,7 +130,7 @@
       <input bind:value={query} placeholder="Find a playlist…" />
     </label>
   {/if}
-  <div class="list" bind:this={listEl}>
+  <div class={['list', { more }]} bind:this={listEl} onscroll={checkMore}>
     {#each shown as it, i (i)}
       {#if it === '-'}
         <div class="sep"></div>
@@ -251,6 +258,9 @@
   .list {
     overflow-y: auto;
     overscroll-behavior: contain;
+  }
+  .list.more {
+    mask-image: linear-gradient(#000 calc(100% - 36px), transparent);
   }
   .item {
     display: flex;

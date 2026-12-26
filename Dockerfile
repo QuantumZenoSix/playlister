@@ -31,9 +31,13 @@ RUN npm run build \
 # the container (running without Docker, a backup from another computer) that isn't here means it.
 # HOST=0.0.0.0 listens beyond the container; Playlister itself still only answers other addresses
 # once it has a password (PLAYLISTER_PASSWORD, or Settings → Password), or with PLAYLISTER_OPEN=1.
+# UV_THREADPOOL_SIZE: Node does file work on 4 threads by default, and a read from a slow network
+# share holds one for as long as it takes (a folder scan holds three for most of a minute): with
+# more, the library, its settings and the page's files aren't kept waiting behind the share.
 ENV DATA_DIR=/data \
     PLAYLISTER_MUSIC_MOUNT=/music \
-    HOST=0.0.0.0
+    HOST=0.0.0.0 \
+    UV_THREADPOOL_SIZE=16
 USER node
 EXPOSE 4173
 VOLUME ["/data"]

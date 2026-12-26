@@ -4,34 +4,18 @@
   import Sidebar from './components/Sidebar.svelte';
   import Hero from './components/Hero.svelte';
   import TrackList from './components/TrackList.svelte';
-  import Stats from './components/Stats.svelte';
   import Player from './components/Player.svelte';
   import TrackDialog from './components/TrackDialog.svelte';
-  import SettingsDialog from './components/SettingsDialog.svelte';
-  import StartOverDialog from './components/StartOverDialog.svelte';
-  import AutoLinkDialog from './components/AutoLinkDialog.svelte';
-  import BatchAddDialog from './components/BatchAddDialog.svelte';
   import SelectionBar from './components/SelectionBar.svelte';
   import PromptDialog from './components/PromptDialog.svelte';
-  import FileBrowser from './components/FileBrowser.svelte';
   import Home from './components/Home.svelte';
   import SignIn from './components/SignIn.svelte';
   import { auth, loadAuth } from './lib/auth.svelte.js';
-  import ShortcutsDialog from './components/ShortcutsDialog.svelte';
-  import CopiesDialog from './components/CopiesDialog.svelte';
-  import InboxDialog from './components/InboxDialog.svelte';
-  import LinkSearch from './components/LinkSearch.svelte';
-  import LinkReviewDialog from './components/LinkReviewDialog.svelte';
-  import SpotifyConnectDialog from './components/SpotifyConnectDialog.svelte';
   import QueuePanel from './components/QueuePanel.svelte';
-  import ImportDialog from './components/ImportDialog.svelte';
-  import SpotifyHistoryDialog from './components/SpotifyHistoryDialog.svelte';
-  import CoverDialog from './components/CoverDialog.svelte';
   import NowPlaying from './components/NowPlaying.svelte';
   import { prepareSpotifySdk, sdkWanted } from './lib/spotifysdk.svelte.js';
   import CoverView from './components/CoverView.svelte';
   import PlayerDock from './components/PlayerDock.svelte';
-  import Welcome from './components/Welcome.svelte';
   import JobStatus from './components/JobStatus.svelte';
   import Menu from './components/Menu.svelte';
   import Toasts from './components/Toasts.svelte';
@@ -48,6 +32,43 @@
   import { closeOnBack } from './lib/input.js';
   import { recoverPlays } from './lib/listening.svelte.js';
   import { followWindows } from './lib/toplayer.js';
+  import { toast } from './lib/toast.svelte.js';
+
+  // Windows (and views) used now and then are loaded the first time they're needed, then kept:
+  // the page starts with less to download and run. [whether it's wanted, how to load it]
+  const later = {
+    welcome: [() => store.loaded && !store.info.initialized, () => import('./components/Welcome.svelte')],
+    stats: [() => store.view.kind === 'stats', () => import('./components/Stats.svelte')],
+    settings: [() => ui.settings, () => import('./components/SettingsDialog.svelte')],
+    startOver: [() => ui.startOver, () => import('./components/StartOverDialog.svelte')],
+    autoLink: [() => ui.autoLink, () => import('./components/AutoLinkDialog.svelte')],
+    batch: [() => ui.batch, () => import('./components/BatchAddDialog.svelte')],
+    picker: [() => ui.picker, () => import('./components/FileBrowser.svelte')],
+    linkSearch: [() => ui.linkSearch, () => import('./components/LinkSearch.svelte')],
+    review: [() => ui.review, () => import('./components/LinkReviewDialog.svelte')],
+    spotifyConnect: [() => ui.spotifyConnect, () => import('./components/SpotifyConnectDialog.svelte')],
+    importer: [() => ui.importer, () => import('./components/ImportDialog.svelte')],
+    inbox: [() => ui.inbox, () => import('./components/InboxDialog.svelte')],
+    shortcuts: [() => ui.shortcuts, () => import('./components/ShortcutsDialog.svelte')],
+    copies: [() => ui.copies, () => import('./components/CopiesDialog.svelte')],
+    history: [() => ui.history, () => import('./components/SpotifyHistoryDialog.svelte')],
+    coverPicker: [() => ui.coverPicker, () => import('./components/CoverDialog.svelte')],
+  };
+  const loaded = $state({}); // name → component
+  const loading = new Set();
+  $effect(() => {
+    for (const [name, [wanted, load]] of Object.entries(later)) {
+      if (loaded[name] || loading.has(name) || !wanted()) continue;
+      loading.add(name);
+      load().then(
+        (m) => (loaded[name] = m.default),
+        (err) => {
+          loading.delete(name); // (asked again next time)
+          toast(`Couldn’t load that window: ${err.message}. Reload the page and try again.`, 'error');
+        },
+      );
+    }
+  });
 
   let main = $state();
   let scrolled = $state(false);
@@ -167,7 +188,13 @@
       endReorder();
     } else if (e.key === '/' && !typing) {
       e.preventDefault();
-      document.getElementById('track-search')?.focus(); // (in the playlist header: SearchBox)
+      // (In the playlist header: SearchBox. From Home or Stats, which have none: All tracks', then.)
+      const box = document.getElementById('track-search');
+      if (box) box.focus();
+      else {
+        location.hash = '#/all';
+        tick().then(() => setTimeout(() => document.getElementById('track-search')?.focus(), 50));
+      }
     } else if (e.key === 'Escape' && target?.id === 'track-search') {
       store.query = '';
       target.blur();
@@ -212,7 +239,7 @@
 {#if auth.needed}
   <SignIn />
 {:else if store.loaded && !store.info.initialized}
-  <Welcome />
+  {#if loaded.welcome}<loaded.welcome />{/if}
 {:else}
 <div
   class={[
@@ -268,7 +295,7 @@
       {#if store.view.kind === 'home'}
         <Home />
       {:else if store.view.kind === 'stats'}
-        <Stats />
+        {#if loaded.stats}<loaded.stats />{/if}
       {:else}
         <Hero />
         <TrackList />
@@ -285,22 +312,22 @@
 {/if}
 
 <TrackDialog />
-<SettingsDialog />
-<StartOverDialog />
-<AutoLinkDialog />
-<BatchAddDialog />
+{#if loaded.settings}<loaded.settings />{/if}
+{#if loaded.startOver}<loaded.startOver />{/if}
+{#if loaded.autoLink}<loaded.autoLink />{/if}
+{#if loaded.batch}<loaded.batch />{/if}
 <PromptDialog />
-<FileBrowser />
-<LinkSearch />
-<LinkReviewDialog />
-<SpotifyConnectDialog />
+{#if loaded.picker}<loaded.picker />{/if}
+{#if loaded.linkSearch}<loaded.linkSearch />{/if}
+{#if loaded.review}<loaded.review />{/if}
+{#if loaded.spotifyConnect}<loaded.spotifyConnect />{/if}
 <div class="layer" {@attach followWindows}><QueuePanel /></div>
-<ImportDialog />
-<InboxDialog />
-<ShortcutsDialog />
-<CopiesDialog />
-<SpotifyHistoryDialog />
-<CoverDialog />
+{#if loaded.importer}<loaded.importer />{/if}
+{#if loaded.inbox}<loaded.inbox />{/if}
+{#if loaded.shortcuts}<loaded.shortcuts />{/if}
+{#if loaded.copies}<loaded.copies />{/if}
+{#if loaded.history}<loaded.history />{/if}
+{#if loaded.coverPicker}<loaded.coverPicker />{/if}
 <div class="layer" {@attach followWindows}><NowPlaying /></div>
 <div class="layer" {@attach followWindows}><CoverView /></div>
 <div class="layer" {@attach followWindows}><Menu /></div>

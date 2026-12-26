@@ -75,6 +75,17 @@ async function request(path, { method, body, text, raw }) {
 }
 
 /**
+ * A GET whose answer carries a fingerprint (ETag): asked with the one from last time, it's
+ * { unchanged: true } when nothing changed (no body sent at all), else { text, etag }.
+ */
+export async function apiIfChanged(path, etag = '') {
+  const res = await send(path, { method: 'GET', headers: { ...HEADERS, ...(etag ? { 'If-None-Match': etag } : {}) } });
+  if (res.status === 304) return { unchanged: true };
+  if (!res.ok) throw await fail(res);
+  return { text: await res.text(), etag: res.headers.get('etag') ?? '' };
+}
+
+/**
  * Downloads a file from the API (the auth header rules out a plain link), POSTing `body` as JSON
  * when given. Resolves to its name.
  */

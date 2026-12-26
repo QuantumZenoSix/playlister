@@ -108,6 +108,7 @@ src/                the page (Svelte 5)
     spotifycheck.js     on-screen Spotify playability checks
     spotifynow.svelte.js  what you're playing on Spotify
     copies.svelte.js    progress of the local copies, and what to copy first
+    later.js            a timer that waits while the page is hidden (for polling)
     listening.svelte.js what counts as a play (time heard), kept in the browser until the server has it
     fuzzy.js            fuzzy track search
     covers.js           cover sizes and playlist mosaics
@@ -332,6 +333,30 @@ Measured on a library of 5,344 tracks and 73 playlists:
 - fuzzy search keeps each text's folded form and word starts (`fuzzy.js`), about 20 ms a
   keystroke over the whole library;
 - the track list only renders the rows on screen, and measures itself at most once a frame.
+
+Getting it to the page, which matters most for a phone over Tailscale:
+- JSON answers over 2 KB are compressed (`sendJson` in `api.js`: brotli, else gzip; the library
+  goes from 1.9 MB to under 300 KB). Compression runs on the main thread on purpose: Node's file
+  threads may be stuck behind a slow network share.
+- the library carries an ETag; the page asks with the last one (`apiIfChanged`) and gets `304` with
+  no body when nothing changed, which is most refreshes.
+- the built app's hashed files (`/assets/*-<hash>.*`) are cached for good (`cacheHashedAssets` in
+  `plugin.js`); `index.html` is not, so a new build shows at once. Inter is bundled
+  (`@fontsource-variable/inter`), not fetched from Google before the first paint.
+- windows and pages opened now and then (Settings, Stats, the dialogs) are loaded the first time
+  they're wanted (`later` in `App.svelte`), not with the app.
+- polling (copies, background jobs, quiet linking, library changes) waits while the page is hidden
+  (`later.js`) and catches up when it's shown again; YouTube's position timer stops while paused.
+- on a touch screen the player bar doesn't fetch a waveform (it has none to show there), and the
+  seek bar moves once per device pixel rather than every frame.
+
+On the server:
+- a table that a save didn't change isn't written again (`db.js`); the list of local copies is saved
+  at most every 20 s while copying.
+- a copied file's status comes from the copy, without asking the share; folder checks (`probe`)
+  run one at a time per folder.
+- a scan of a music folder on a network share is reused for 12 hours (`setScanAge` in `files.js`);
+  a search or suggestion that finds nothing rescans if the scan is over a minute old.
 
 To measure, profile in a browser against a scratch copy of a real library (see
 [Checking your work](#checking-your-work)).

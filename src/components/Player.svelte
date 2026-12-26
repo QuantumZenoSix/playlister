@@ -12,6 +12,7 @@
   import { shareTrack, trackLinks } from '../lib/actions.js';
   import { bigCover } from '../lib/covers.js';
   import { fmtTime, hue, playlistHref } from '../lib/util.js';
+  import { mouseDevice } from '../lib/input.js';
 
   let scrub = $state(null); // seconds, while dragging the seek bar
 
@@ -20,9 +21,11 @@
   // A local file's waveform is measured shortly after it starts, when reading it is cheap (a copy
   // on this computer, or a music folder that isn't on a network share); otherwise when it's
   // first shown (SeekBar's onwant).
+  // (Not on a touch screen: the player bar there has no waveform to show, and the full-screen
+  // player asks for its own when it opens; a phone would download the file a second time for nothing.)
   $effect(() => {
     const t = player.current;
-    if (!t?.local || t.local_status !== 'ok' || player.parked || player.paused) return;
+    if (!mouseDevice || !t?.local || t.local_status !== 'ok' || player.parked || player.paused) return;
     if (!t.local_copy && (copies.on || copies.unsure)) return;
     const timer = setTimeout(() => waves.want(t), 1500);
     return () => clearTimeout(timer);

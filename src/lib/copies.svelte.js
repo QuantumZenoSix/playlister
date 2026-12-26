@@ -1,6 +1,7 @@
 import { api } from './api.js';
 import { store } from './store.svelte.js';
 import { toast } from './toast.svelte.js';
+import { later } from './later.js';
 
 /**
  * Copies of local files on this computer, for a music folder on a network share (see
@@ -26,7 +27,7 @@ class Copies {
    *   fromShare: [key], other, scanning }
    */
   view = $state.raw(null);
-  #timer = 0;
+  #timer = null; // cancel() for the next poll (see later.js)
   #wasCopying = false;
   #watching = 0; // copying windows open: list what's next, and follow it more closely
 
@@ -129,8 +130,8 @@ class Copies {
   }
 
   #schedule(ms) {
-    clearTimeout(this.#timer);
-    this.#timer = setTimeout(() => this.refresh(), ms);
+    this.#timer?.();
+    this.#timer = later(() => this.refresh(), ms);
   }
 }
 

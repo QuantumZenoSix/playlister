@@ -113,6 +113,8 @@ import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import { pipeline } from 'node:stream/promises';
 import { Transform } from 'node:stream';
+import crypto from 'node:crypto';
+import zlib from 'node:zlib';
 import { createLibrary } from './library.js';
 import { createAuth } from './auth.js';
 import { mediaType } from './files.js';
@@ -374,13 +376,37 @@ export function createApi({ password = '', open = false, ...options }) {
   return { middleware, library };
 }
 
+/**
+ * A JSON answer, compressed when it's big enough to matter and the browser takes it: the library
+ * (~2 MB for 5,000 tracks) goes as ~280 KB with brotli (https:// pages) or ~380 KB with gzip, which
+ * a phone over Tailscale feels. Compressed here and now (~8 ms for the library), not on Node's
+ * thread pool, where reads from a slow network share can keep it waiting.
+ */
 function sendJson(res, status, data) {
-  const body = JSON.stringify(data);
-  res.writeHead(status, {
-    'Content-Type': 'application/json; charset=utf-8',
-    'Content-Length': Buffer.byteLength(body),
-    'Cache-Control': 'no-store',
-  });
+  let body = Buffer.from(JSON.stringify(data));
+  const headers = { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', Vary: 'Accept-Encoding' };
+  // A big answer to a GET (the library) carries a fingerprint of itself: the page asks with the one
+  // it has (If-None-Match), and when nothing changed gets "304 Not Modified" and no body at all.
+  // (Still no-store: the browser keeps nothing; the page keeps what it already has.)
+  if (status === 200 && res.req?.method === 'GET' && body.length > 64 * 1024) {
+    headers.ETag = `"${crypto.createHash('sha1').update(body).digest('base64url')}"`;
+    if (res.req.headers['if-none-match'] === headers.ETag) {
+      res.writeHead(304, headers);
+      return res.end();
+    }
+  }
+  const accepts = String(res.req?.headers['accept-encoding'] ?? '');
+  if (body.length > 2048) {
+    if (/\bbr\b/.test(accepts)) {
+      body = zlib.brotliCompressSync(body, { params: { [zlib.constants.BROTLI_PARAM_QUALITY]: 4, [zlib.constants.BROTLI_PARAM_SIZE_HINT]: body.length } });
+      headers['Content-Encoding'] = 'br';
+    } else if (/\bgzip\b/.test(accepts)) {
+      body = zlib.gzipSync(body, { level: 4 });
+      headers['Content-Encoding'] = 'gzip';
+    }
+  }
+  headers['Content-Length'] = body.length;
+  res.writeHead(status, headers);
   res.end(body);
 }
 

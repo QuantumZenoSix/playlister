@@ -10,6 +10,11 @@ class SpotifyNow {
   #at = 0;
   #pending = null;
 
+  /** Spotify has answered at least once (what's playing may be a little old, but it's something). */
+  get known() {
+    return this.#at > 0;
+  }
+
   refresh(force = false) {
     if (!store.info.spotifyUser?.connected) {
       this.current = null;

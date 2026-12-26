@@ -378,8 +378,12 @@ export const addMenuItems = (playlistId = null) => [
 ];
 
 export async function openAddMenu(where, playlistId = null) {
-  // What's playing on Spotify goes first: give the lookup a moment (it usually ran on hover).
-  if (store.info.spotifyUser?.connected) await Promise.race([spotifyNow.refresh(), new Promise((r) => setTimeout(r, 800))]);
+  // What's playing on Spotify goes first. Asked again in the background (it usually was already,
+  // on hover); only when Spotify hasn't answered yet at all does the menu wait for it, briefly.
+  if (store.info.spotifyUser?.connected) {
+    const asked = spotifyNow.refresh();
+    if (!spotifyNow.known) await Promise.race([asked, new Promise((r) => setTimeout(r, 400))]);
+  }
   show(where, addMenuItems(playlistId));
 }
 

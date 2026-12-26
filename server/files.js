@@ -104,7 +104,18 @@ export function coreTitle(title) {
 // ── Index of the music folder ────────────────────────────────────────────
 
 const MAX_FILES = 100_000;
-const MAX_AGE = 10 * 60_000;
+/**
+ * How old a scan can be before it's made again, in the background (the old one serves meanwhile):
+ * 10 minutes, or 12 hours for a music folder on a network share, where a scan takes most of a
+ * minute and slows everything else down (setScanAge). There, a search or suggestion that finds
+ * nothing rescans sooner (a minute after the last scan: see scanIfMissing).
+ */
+let MAX_AGE = 10 * 60_000;
+export const setScanAge = (ms) => (MAX_AGE = ms);
+/** Found nothing: the folder may have changed since it was scanned (more than a minute ago). Rescan, in the background. */
+function scanIfMissing(idx, found) {
+  if (!found && Date.now() - idx.at > 60_000) build(idx.dir).catch(() => {});
+}
 let index = null;
 let building = null;
 let cacheFile = null; // the last scan is saved here so restarts don't wait for a rescan
@@ -328,9 +339,12 @@ const ranked = (idx, track) =>
     .sort((a, b) => b.score - a.score);
 
 export async function suggestFiles(dir, track) {
-  return ranked(await fileIndex(dir), track)
+  const idx = await fileIndex(dir);
+  const out = ranked(idx, track)
     .slice(0, 8)
     .map((s) => s.f.rel);
+  scanIfMissing(idx, out.length);
+  return out;
 }
 
 /**
@@ -411,10 +425,12 @@ export async function searchFiles(dir, query) {
   const terms = words(query);
   if (!terms.length) return [];
   const out = [];
-  for (const f of (await fileIndex(dir)).files) {
+  const idx = await fileIndex(dir);
+  for (const f of idx.files) {
     const hay = ` ${f.dir} ${f.name} `;
     if (terms.every((t) => hay.includes(t)) && out.push(f.rel) >= 50) break;
   }
+  scanIfMissing(idx, out.length);
   return out;
 }
 

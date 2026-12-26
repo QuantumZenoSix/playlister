@@ -144,6 +144,9 @@ to a service when a feature needs it, and only sends what that feature needs:
 | **Deezer** (api.deezer.com, and its image server) | An artist's picture, once per artist, when they have no `artist.jpg` and no Spotify picture; artists' genres, once per artist, when the inbox needs them to suggest a playlist | The artist's name and one of their track titles |
 | **Cover images** | Showing covers | Your browser loads them from Spotify's, Bandcamp's, SoundCloud's, YouTube's or Apple's image servers, or from a link you pasted. (Artist pictures are downloaded by Playlister once and shown from this computer.) |
 
+The page's own files, its font (Inter) included, come from Playlister itself, not from a font
+service or other site.
+
 Your music files, your local file paths, your playlists as a whole and the CSV files are never
 sent anywhere. TuneMyMusic only gets a file if you upload one yourself.
 

@@ -120,10 +120,20 @@ export function createLocalCopies({ dir, onCopied = () => {}, busy = () => false
     .catch(() => {})
     .then(() => sweep())
     .catch(() => {});
+  // The list of copies is saved a second after a change, but at most every 20 s: during a first
+  // copy, files land every few seconds, and the list is hundreds of KB. (stop() saves at once; a
+  // copy the list missed after a crash is made again.)
   let saveTimer = 0;
+  let savedAt = 0;
   const save = () => {
     clearTimeout(saveTimer);
-    saveTimer = setTimeout(() => writeAtomic(indexFile, JSON.stringify({ files: index })).catch(() => {}), 1000);
+    saveTimer = setTimeout(
+      () => {
+        savedAt = Date.now();
+        writeAtomic(indexFile, JSON.stringify({ files: index })).catch(() => {});
+      },
+      Math.max(1000, 20_000 - (Date.now() - savedAt)),
+    );
   };
 
   const state = {
@@ -208,13 +218,19 @@ export function createLocalCopies({ dir, onCopied = () => {}, busy = () => false
    * 'interrupted' (its copy stopped for playback from the share, or a pause: it starts again first).
    */
   function prioritize(keys, priority, why = '') {
+    // (A playlist on screen is hundreds of keys, the queue thousands: looked up, not searched.)
+    const queued = new Map(state.queue.map((x) => [x.key, x]));
     for (const key of keys) {
       if (!state.wanted.has(key) || has(key)) continue;
-      const q = state.queue.find((x) => x.key === key);
+      const q = queued.get(key);
       if (q) {
         if (priority >= q.priority && why) q.why = why;
         q.priority = Math.max(q.priority, priority);
-      } else if (state.current?.key !== key) state.queue.push({ key, priority, why });
+      } else if (state.current?.key !== key) {
+        const added = { key, priority, why };
+        state.queue.push(added);
+        queued.set(key, added); // (a key given twice)
+      }
     }
     sortQueue();
     work();

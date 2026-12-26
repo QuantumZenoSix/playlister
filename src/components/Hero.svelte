@@ -11,6 +11,7 @@
   import { fmtCount, fmtLong, fmtWait } from '../lib/util.js';
   import { openAddMenu, openLibraryMenu, openPlaylistMenu, saveName } from '../lib/actions.js';
   import { ui } from '../lib/ui.svelte.js';
+  import { touchInput } from '../lib/input.js';
   import { quiet } from '../lib/quiet.svelte.js';
   import { albumOf } from '../lib/covers.js';
   import { toast } from '../lib/toast.svelte.js';
@@ -139,8 +140,12 @@
           />
         </h1>
       {:else if store.currentList}
-        <h1>
-          <button class="title-btn" title="Rename (click to edit)" onclick={() => (ui.renaming = { kind: 'playlist', id: store.currentList.id, where: 'hero' })}
+        <!-- (A long name, a smaller size. A tap on a touch screen doesn't rename: ⋯ → Rename… does.) -->
+        <h1 class={{ long: store.viewTitle.length > 24 }}>
+          <button
+            class="title-btn"
+            title="Rename (click to edit)"
+            onclick={() => !touchInput() && (ui.renaming = { kind: 'playlist', id: store.currentList.id, where: 'hero' })}
             >{store.viewTitle}</button
           >
         </h1>
@@ -294,6 +299,9 @@
     line-height: 1;
     overflow-wrap: anywhere;
   }
+  h1.long {
+    font-size: clamp(30px, 3.6vw, 52px);
+  }
   /* A playlist's title: click to rename it in place. */
   .title-btn {
     padding: 0;
@@ -325,12 +333,15 @@
   .spacer {
     flex: 1;
   }
+  /* (Sized from nothing, so it shares the row with the source filters, growing into the room
+     there is; it only moves to a line of its own when even its smallest doesn't fit.) */
   .tools {
     display: flex;
-    flex: 0 1 auto;
+    flex: 1 1 0;
+    justify-content: flex-end;
     align-items: center;
     gap: 10px;
-    min-width: 0;
+    min-width: min(400px, 100%);
     margin-left: auto;
   }
   .caret {
@@ -569,7 +580,8 @@
     .eyebrow {
       font-size: 10.5px;
     }
-    h1 {
+    h1,
+    h1.long {
       display: -webkit-box;
       margin: 4px 0 6px;
       overflow: hidden;
@@ -590,12 +602,15 @@
       width: 48px;
       height: 48px;
     }
+    /* (Edge to edge, and fading out on the right: there's more to scroll to.) */
     .stats {
+      flex: 0 0 calc(100% + 32px);
       flex-wrap: nowrap;
       margin: 0 -16px;
       padding: 0 16px 2px;
       overflow-x: auto;
       scrollbar-width: none;
+      mask-image: linear-gradient(90deg, #000 calc(100% - 28px), transparent);
     }
     .stats::-webkit-scrollbar {
       display: none;

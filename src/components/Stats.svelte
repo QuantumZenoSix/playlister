@@ -744,12 +744,18 @@
     font-size: 48px;
     letter-spacing: -0.035em;
   }
+  /* (The arrow by the first line when the note wraps, not between the lines.) */
   .t-note {
     display: flex;
-    align-items: center;
+    align-items: flex-start;
     gap: 3px;
     color: var(--text-3);
     font-size: 12px;
+    line-height: 1.4;
+  }
+  .t-note :global(svg) {
+    flex: none;
+    margin-top: 2px;
   }
   /* (At the bottom, so the labels line up along a row of tiles.) */
   .t-scope {

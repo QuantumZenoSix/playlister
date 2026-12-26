@@ -93,6 +93,8 @@
       return;
     }
     if (touchInput()) {
+      // (A tap that just misses the ⋯ opens its menu, rather than playing the track.)
+      if (!selection.size && e.target.closest('.c-act')) return void row.querySelector('.c-act button')?.click();
       if (selection.size) selection.toggle(pos); // (picking several: a tap adds or removes one)
       else tapToPlay(pos, row);
       return;
@@ -370,12 +372,12 @@
     <button class="btn ghost" onclick={() => addFromLink('youtube', playlistId)}><Icon name="youtube" />YouTube link</button>
     <button class="btn ghost" onclick={() => addFromLink('bandcamp', playlistId)}><Icon name="bandcamp" />Bandcamp link</button>
     <button class="btn ghost" onclick={() => addFromLink('soundcloud', playlistId)}><Icon name="soundcloud" />SoundCloud link</button>
-    <button class="btn ghost" onclick={() => newTrack({ playlistId, origin: 'manual' })}><Icon name="edit" />Type it in</button>
+    <button class="btn ghost" onclick={() => newTrack({ playlistId, origin: 'manual' })}><Icon name="edit" />Type in the details</button>
   </div>
   <p class="drop-hint">…or drop audio files from your local music folder, or a link from another tab, anywhere here.</p>
 {/snippet}
 
-<section class={['tracks', { 'show-lists': showLists }]} style:--src-cols={Math.max(1, store.sources.length)}>
+<section class={['tracks', { 'show-lists': showLists, picking: selection.size > 0 }]} style:--src-cols={Math.max(1, store.sources.length)}>
   {#if !store.loaded && !store.error}
     <div class="loading-rows" aria-busy="true" aria-label="Loading tracks">
       {#each Array.from({ length: 8 }, (_, i) => i) as i (i)}
@@ -513,6 +515,10 @@
   }
   .tracks {
     padding: 8px 20px 64px;
+  }
+  /* (Tracks picked: the selection bar sits over the bottom of the list; the last rows clear it.) */
+  .tracks.picking {
+    padding-bottom: 120px;
   }
 
   .list-head {

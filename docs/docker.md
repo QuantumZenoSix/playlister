@@ -100,7 +100,8 @@ Set in `.env` (Compose reads it) or with `-e`:
 | `PLAYLISTER_OPEN=1` | No password, every address may use it. Only for a network you fully trust: the file picker can list any folder the container can read. |
 
 Set by the image, and best left alone: `DATA_DIR=/data`, `HOST=0.0.0.0`, `PLAYLISTER_MUSIC_MOUNT=/music`
-(where the image mounts your music). The port inside is 4173, as with `npm run dev`; publish it as any port you like
+(where the image mounts your music), and `UV_THREADPOOL_SIZE=16` (more threads for file work, so a
+slow network share doesn't hold up everything else). The port inside is 4173, as with `npm run dev`; publish it as any port you like
 (`-p 8080:4173`; connecting your Spotify account then needs `http://127.0.0.1:8080/` among your
 Spotify app's Redirect URIs too).
 

@@ -94,6 +94,12 @@
     min-height: 200px;
     background: #000;
   }
+  /* Tucked away, it shrinks to that smallest size (still on screen, so not slowed down): YouTube
+     picks the video's quality by the player's size, and nobody's watching it. (Resized, not
+     reloaded: it plays on.) */
+  .dock.youtube.away .yt {
+    width: 200px;
+  }
   .dock.spotify .sp {
     display: block;
     height: 80px;

@@ -16,6 +16,28 @@ import { expandHome, tildify } from './util.js';
  *   image: /music). oldEnv: variables set that aren't read any more (a warning each). The rest is
  *   set in the app (Settings), and kept in the data folder.
  */
+/**
+ * The built app's files under /assets/ have their content's hash in their names (a new build makes
+ * new names), so browsers may keep them for good: no round trip per file on every visit, which a
+ * phone over Tailscale feels. (Vite's preview server marks everything no-cache; the page itself,
+ * index.html, stays so, and so picks up a new build at once.)
+ */
+function cacheHashedAssets(req, res, next) {
+  if (/^\/assets\/[^/?#]+-[\w-]{8}\.[a-z0-9]+(?:[?#]|$)/i.test(req.url ?? '')) {
+    const writeHead = res.writeHead;
+    res.writeHead = function (status, ...rest) {
+      if (status === 200 || status === 304) {
+        const forever = 'public, max-age=31536000, immutable';
+        this.setHeader('Cache-Control', forever);
+        const headers = rest.find((r) => r && typeof r === 'object' && !Array.isArray(r));
+        if (headers) for (const k of Object.keys(headers)) if (k.toLowerCase() === 'cache-control') headers[k] = forever;
+      }
+      return writeHead.call(this, status, ...rest);
+    };
+  }
+  next();
+}
+
 export function playlister(options = {}) {
   let api;
   let dataDir;
@@ -102,6 +124,7 @@ export function playlister(options = {}) {
     },
     configurePreviewServer(server) {
       printLocalhost(server);
+      server.middlewares.use(cacheHashedAssets);
       server.middlewares.use(api.middleware);
       announce(server).catch(() => {});
       api.library.warm().catch(() => {});

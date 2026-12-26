@@ -30,12 +30,15 @@
 </label>
 
 <style>
+  /* (Starts small and grows to 300 px when there's room: laid out at 300, it would put the
+     header's tools on a second line before shrinking.) */
   .search {
     display: flex;
-    flex: 0 1 300px;
+    flex: 1 1 180px;
+    max-width: 300px;
     align-items: center;
     gap: 10px;
-    min-width: 180px;
+    min-width: 200px;
     height: 38px;
     padding: 0 8px 0 14px;
     border-radius: 999px;
@@ -62,6 +65,7 @@
     background: none;
     color: var(--text);
     font-size: 14px;
+    text-overflow: ellipsis; /* (a narrow box: "Find in this play…", not a word cut in half) */
   }
   .search input::placeholder {
     color: var(--text-3);

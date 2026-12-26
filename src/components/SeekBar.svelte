@@ -50,15 +50,25 @@
   });
   $effect(() => {
     if (!playing || scrub != null || !duration) return;
+    // Moved as often as the fill moves a whole device pixel, not on every frame: a 3-minute track
+    // on a phone's bar is a couple of moves a second rather than 60–120 (the screen and the battery
+    // rest in between). At least twice a second, for the time shown; on the next frame, so not
+    // while the page is hidden.
+    const px = Math.max(1, (rail?.clientWidth || 300) * (window.devicePixelRatio || 1));
+    const every = Math.min(500, Math.max(16, (duration * 1000) / px));
+    let timer = 0;
     let frame = 0;
     const step = () => {
       // (Never more than a second and a bit past the last report: a stall shouldn't run away.)
       const ahead = Math.min((performance.now() - base.at) / 1000, 1.25);
       glide = Math.min(duration, base.t + ahead);
-      frame = requestAnimationFrame(step);
+      timer = setTimeout(() => (frame = requestAnimationFrame(step)), every);
     };
     frame = requestAnimationFrame(step);
-    return () => cancelAnimationFrame(frame);
+    return () => {
+      clearTimeout(timer);
+      cancelAnimationFrame(frame);
+    };
   });
 
   const shown = $derived(scrub ?? (playing ? glide : time));

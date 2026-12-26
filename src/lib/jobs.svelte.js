@@ -3,6 +3,7 @@ import { toast } from './toast.svelte.js';
 import { ui } from './ui.svelte.js';
 import { sourceMeta } from './sources.js';
 import { fmtCount, fmtWait } from './util.js';
+import { later } from './later.js';
 
 /**
  * Follows the server's auto-link job (YouTube or Spotify). While it runs, a chip shows progress;
@@ -14,7 +15,7 @@ class Jobs {
   current = $state.raw(null);
   /** The job whose chip you closed (its matches stay: ⋯ → Review … matches). */
   hiddenId = $state(read(HIDDEN_KEY));
-  #timer = 0;
+  #timer = null; // cancel() for the next poll (see later.js)
 
   /** Hides the chip without throwing the matches away. */
   hide() {
@@ -84,8 +85,8 @@ class Jobs {
   }
 
   #schedule(ms) {
-    clearTimeout(this.#timer);
-    this.#timer = setTimeout(() => this.poll(), ms);
+    this.#timer?.();
+    this.#timer = later(() => this.poll(), ms);
   }
 }
 

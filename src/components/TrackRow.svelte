@@ -282,10 +282,13 @@
     gap: 2px;
     height: 14px;
   }
+  /* (Scaled, not resized: the bars move without the row being laid out again on every frame.) */
   .eq i {
     width: 3px;
+    height: 100%;
     border-radius: 1px;
     background: var(--accent-2);
+    transform-origin: bottom;
     animation: eq 0.8s ease-in-out infinite alternate;
   }
   .eq i:nth-child(2) {
@@ -301,10 +304,10 @@
   }
   @keyframes eq {
     from {
-      height: 3px;
+      transform: scaleY(0.22);
     }
     to {
-      height: 14px;
+      transform: scaleY(1);
     }
   }
 

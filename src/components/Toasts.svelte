@@ -110,13 +110,20 @@
   }
   .action {
     margin-left: 6px;
-    padding: 4px 10px;
+    min-height: 30px;
+    padding: 4px 12px;
     border-radius: 999px;
     background: rgb(0 0 0 / 0.08);
     color: #4b3fd6;
     font-size: 12.5px;
     font-weight: 700;
     pointer-events: auto;
+  }
+  @media (pointer: coarse) {
+    .action {
+      min-height: 40px;
+      padding: 6px 14px;
+    }
   }
   .action:hover {
     background: rgb(0 0 0 / 0.14);

@@ -148,10 +148,13 @@ export class YouTubeEngine {
               if (e.data === YT.PlayerState.PLAYING) {
                 this.started = true;
                 this.on.state(false);
-              }
-              else if (e.data === YT.PlayerState.PAUSED) this.on.state(true);
-              else if (e.data === YT.PlayerState.ENDED) {
+                this.#watch();
+              } else if (e.data === YT.PlayerState.PAUSED) {
                 this.on.state(true);
+                this.#rest();
+              } else if (e.data === YT.PlayerState.ENDED) {
+                this.on.state(true);
+                this.#rest();
                 this.on.ended();
               }
             },
@@ -162,6 +165,14 @@ export class YouTubeEngine {
     } else {
       this.p.loadVideoById({ videoId: id, startSeconds: at });
     }
+    this.#watch();
+  }
+  /**
+   * Follows the video: where it is (YouTube's player doesn't report it by itself), and whether it
+   * has started. While it's paused or has ended there's nothing to follow (#rest), so no timer
+   * runs then.
+   */
+  #watch() {
     clearInterval(this.timer);
     this.timer = setInterval(() => {
       const t = this.p?.getCurrentTime?.() || 0;
@@ -176,6 +187,12 @@ export class YouTubeEngine {
         }
       }
     }, 400);
+  }
+  #rest() {
+    clearInterval(this.timer);
+    this.timer = 0;
+    // (Where it stopped, once.)
+    if (this.p?.getCurrentTime) this.on.time(this.p.getCurrentTime() || 0, this.p.getDuration() || 0);
   }
   play() {
     this.held = false;
@@ -295,15 +312,17 @@ export class SoundCloudEngine {
     this.w.getCurrentSound((s) => n === this.loads && this.#sound(s));
     this.w.getDuration((ms) => n === this.loads && ms > 0 && (this.duration = ms));
     clearInterval(this.timer);
-    this.timer = setInterval(() => {
-      // Not started yet: give it a while, then call it failed (see SC_START_WITHIN).
-      if (n !== this.loads || this.started || this.held || document.hidden) return;
+    const timer = (this.timer = setInterval(() => {
+      // Not started yet: give it a while, then call it failed (see SC_START_WITHIN). Started (or
+      // another track loaded): this check is done.
+      if (n !== this.loads || this.started) return void clearInterval(timer);
+      if (this.held || document.hidden) return;
       this.waited += 500;
       if (this.waited >= SC_START_WITHIN) {
         this.held = true; // (once)
         this.on.error('it didn’t start', { soundcloud: 'stalled' });
       }
-    }, 500);
+    }, 500));
   }
   #listen(E) {
     const w = this.w;

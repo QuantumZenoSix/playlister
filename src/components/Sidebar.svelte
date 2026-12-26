@@ -1,4 +1,5 @@
 <script>
+  import { tick } from 'svelte';
   import { SvelteSet } from 'svelte/reactivity';
   import Icon from './Icon.svelte';
   import PlaylistCover from './PlaylistCover.svelte';
@@ -33,6 +34,16 @@
   const DEFAULT = 264;
   const KEY = 'playlister:sidebar-width';
   let aside = $state();
+  // The open playlist in view in the sidebar, however you got there (Home, a tag, the player), and
+  // when the drawer opens on a phone. (Not while it's off screen.)
+  $effect(() => {
+    if (view.kind !== 'playlist') return;
+    void [view.id, ui.sidebarOpen, store.loaded, store.lists.length]; // (and once the playlists are there)
+    tick().then(() => {
+      if (!aside || aside.getBoundingClientRect().right <= 0) return;
+      aside.querySelector('.item.active')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    });
+  });
   let resizing = $state(false);
 
   const clamp = (w) => Math.round(Math.min(MAX, innerWidth - 420, Math.max(MIN, w)));
@@ -486,10 +497,10 @@
   <div class="foot">
     <button class={['footer', { 'with-copies': copies.on }]} onclick={openSettings} title="Settings">
       <span class="line" title="Library data folder: {store.info.dataPath}">
-        <Icon name="library" /><span class="path">{store.info.dataDir ? `${store.info.dataDir}/` : '…'}</span>
+        <Icon name="library" /><span class="path"><bdi dir="ltr">{store.info.dataDir ? `${store.info.dataDir}/` : '…'}</bdi></span>
       </span>
       <span class="line" title="Local music folder: {store.info.musicDir}">
-        <Icon name="folder" /><span class="path">{store.info.musicDir || '…'}</span>
+        <Icon name="folder" /><span class="path"><bdi dir="ltr">{store.info.musicDir || '…'}</bdi></span>
       </span>
       <span class="gear"><Icon name="settings" /></span>
     </button>
@@ -739,6 +750,12 @@
     display: flex;
     gap: 2px;
   }
+  /* (Touch: apart enough that a finger hits the one it means: New folder isn't New playlist.) */
+  @media (pointer: coarse) {
+    .tools {
+      gap: 12px;
+    }
+  }
   /* Sorted by something other than your own order. */
   .tools .on {
     color: var(--accent-2);
@@ -846,8 +863,11 @@
     background: var(--accent);
     opacity: 0.7;
   }
+  /* (Long paths lose their start, not their end: the folder's own name is what tells them apart.) */
   .path {
     overflow: hidden;
+    direction: rtl;
+    text-align: left;
     text-overflow: ellipsis;
     white-space: nowrap;
     font-family: ui-monospace, 'JetBrains Mono', 'SF Mono', Menlo, monospace;

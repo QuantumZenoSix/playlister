@@ -85,6 +85,10 @@ export function createDb(dataDir) {
   const fileOf = (name) => path.join(dataDir, TABLES[name].file);
   let cache = null;
   let queue = Promise.resolve();
+  // Each table's text as last saved here, while the files are as they were left: a save that
+  // changes nothing isn't written (background checks often find nothing new, and tracks.csv is
+  // megabytes).
+  let saved = {};
 
   async function readTable(name) {
     try {
@@ -107,7 +111,10 @@ export function createDb(dataDir) {
 
   async function load() {
     const sig = (await Promise.all(NAMES.map((n) => fileSig(fileOf(n))))).join('|');
-    if (cache?.sig !== sig) cache = { sig, db: await readAll() };
+    if (cache?.sig !== sig) {
+      cache = { sig, db: await readAll() };
+      saved = {}; // (changed on disk: by hand, or another Playlister)
+    }
     return cache.db;
   }
 
@@ -128,7 +135,12 @@ export function createDb(dataDir) {
         db = emptyDb();
       }
       const result = await fn(db);
-      for (const n of names) await writeAtomic(fileOf(n), tableText(db[n]));
+      for (const n of names) {
+        const text = tableText(db[n]);
+        if (saved[n] === text) continue;
+        await writeAtomic(fileOf(n), text);
+        saved[n] = text;
+      }
       // In memory now: the tables just saved, and the rest as they are on disk (unchanged).
       const next = Object.fromEntries(NAMES.map((n) => [n, names.includes(n) || !current ? db[n] : current[n]]));
       const sig = (await Promise.all(NAMES.map((n) => fileSig(fileOf(n))))).join('|');

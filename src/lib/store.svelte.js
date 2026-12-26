@@ -1,7 +1,8 @@
-import { api } from './api.js';
+import { api, apiIfChanged } from './api.js';
 import { hue } from './util.js';
 import { playlistCovers } from './covers.js';
 import { fuzzyMatch, terms } from './fuzzy.js';
+import { later } from './later.js';
 
 /** #/ (or nothing): Home; #/all: All tracks; #/stats; #/p/<id>: a playlist. */
 export function parseRoute(hash = location.hash) {
@@ -71,9 +72,9 @@ class Store {
   error = $state('');
   lastRefresh = 0;
   fill = $state.raw(null); // background length fill: { total, done, status }
-  #lastBody = '';
+  #etag = ''; // the library's fingerprint, as last fetched (see apiIfChanged)
   #cursor = '';
-  #changesTimer = 0;
+  #changesTimer = null; // cancel() for the next poll (see later.js)
 
   // View state
   view = $state(parseRoute());
@@ -152,9 +153,9 @@ class Store {
 
   async refresh() {
     try {
-      const body = await api('/library', { text: true, background: true });
-      if (body !== this.#lastBody) {
-        const data = JSON.parse(body);
+      const got = await apiIfChanged('/library', this.#etag);
+      if (!got.unchanged) {
+        const data = JSON.parse(got.text);
         const names = new Map(data.playlists.map((p) => [p.id, p.name]));
         // (Not sent, to keep the response small: which playlists each track is in, and `locked`.)
         const byId = new Map(data.tracks.map((t) => [t.id, t]));
@@ -171,7 +172,7 @@ class Store {
         this.folders = data.folders ?? [];
         this.sources = data.sources;
         this.info = data.info;
-        this.#lastBody = body;
+        this.#etag = got.etag;
         this.#cursor = data.info.cursor ?? '';
         this.fill = data.info.fill ?? null;
         if (data.info.busy) this.followChanges();
@@ -190,8 +191,8 @@ class Store {
    * checks) as small patches, polling only while it's busy.
    */
   followChanges(ms = 2500) {
-    clearTimeout(this.#changesTimer);
-    this.#changesTimer = setTimeout(() => this.#pollChanges(), ms);
+    this.#changesTimer?.();
+    this.#changesTimer = later(() => this.#pollChanges(), ms);
   }
 
   async #pollChanges() {

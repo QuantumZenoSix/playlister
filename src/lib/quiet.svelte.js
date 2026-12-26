@@ -2,6 +2,7 @@ import { api } from './api.js';
 import { store } from './store.svelte.js';
 import { isPlayable, onlyPreview, playableSources } from './player.svelte.js';
 import { youtubeBlocked } from './sources.js';
+import { later } from './later.js';
 
 /**
  * Quiet YouTube linking: when a playlist is open, its tracks with nothing to play first get the
@@ -14,7 +15,7 @@ import { youtubeBlocked } from './sources.js';
 class QuietLinker {
   progress = $state.raw(null); // { playlistId, total, done, linked, checking, status, error, links, statuses }
   #asked = new Set(); // what's been sent this session: `s:<id>` (search) / `c:<id>` (check Spotify first)
-  #timer = 0;
+  #timer = null; // cancel() for the next poll (see later.js)
 
   /** Looks at the open playlist; sends anything new to the server. */
   consider(list) {
@@ -67,8 +68,8 @@ class QuietLinker {
   }
 
   #schedule(ms) {
-    clearTimeout(this.#timer);
-    this.#timer = setTimeout(() => this.#poll(), ms);
+    this.#timer?.();
+    this.#timer = later(() => this.#poll(), ms);
   }
 }
 

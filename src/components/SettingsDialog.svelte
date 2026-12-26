@@ -6,7 +6,7 @@
   import { sourceMeta, spotifyBlocked } from '../lib/sources.js';
   import { DEFAULT_PLAY_ORDER, chosenPlayOrder, player, playerWindows, spotifyPlayback, setSpotifyPreviews, youtubeTrouble } from '../lib/player.svelte.js';
   import { retrySpotifySdk, spotifySdk, sdkUsable, setSdkOff } from '../lib/spotifysdk.svelte.js';
-  import { ui, pickPath } from '../lib/ui.svelte.js';
+  import { ui, ask, pickPath } from '../lib/ui.svelte.js';
   import { store } from '../lib/store.svelte.js';
   import { toast } from '../lib/toast.svelte.js';
   import { fmtCount, fmtLeft } from '../lib/util.js';
@@ -207,9 +207,18 @@
   }
 
   async function removeSpotify() {
+    if (info.spotifyUser?.connected) {
+      const ok = await ask({
+        title: 'Remove the Spotify API key?',
+        message: 'Your Spotify account’s connection goes with it (it belongs to that key): to use them again, enter the key and connect your account again.',
+        confirm: 'Remove',
+        danger: true,
+      });
+      if (!ok) return;
+    }
     try {
       await store.saveSettings({ spotifyApi: null });
-      toast('Spotify API disconnected');
+      toast('Spotify API key removed');
     } catch (err) {
       error = err.message;
     }
@@ -275,7 +284,7 @@
           {#if info.spotifyApi?.configured}
             <p class="note ok">
               <Icon name="check" />Connected (Client ID <code>{info.spotifyApi.clientId}</code>).
-              <button type="button" class="linklike" onclick={removeSpotify}>Disconnect</button>
+              <button type="button" class="linklike" onclick={removeSpotify}>Remove key</button>
             </p>
           {/if}
           <div class="pair">
@@ -305,7 +314,7 @@
                   track offers what you're playing{info.spotifyUser.canStream
                     ? ', and Spotify tracks play in full through it, in any browser, phones too'
                     : ''}.
-                  <button type="button" class="linklike" onclick={disconnectSpotifyAccount}>Disconnect</button>
+                  <button type="button" class="linklike" onclick={disconnectSpotifyAccount}>Disconnect account</button>
                 </p>
                 {#if !info.spotifyUser.canStream}
                   <p class="note warn">
@@ -1059,6 +1068,26 @@
     .side {
       width: auto;
       padding: 0 10px;
+    }
+    /* Phones: the whole screen above the player, not a card floating in it. */
+    .settings {
+      width: 100vw;
+      max-width: none;
+      height: var(--room);
+      max-height: var(--room);
+      margin: 0;
+      border: 0;
+      border-radius: 0;
+    }
+    form {
+      height: 100%;
+      max-height: var(--room);
+    }
+  }
+  /* (No keyboard to have shortcuts on.) */
+  @media (hover: none) and (pointer: coarse) {
+    .keys {
+      display: none;
     }
   }
 </style>

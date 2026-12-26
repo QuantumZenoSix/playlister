@@ -1,4 +1,8 @@
 import { mount } from 'svelte';
+// Inter, served with the app (not from Google: nothing to wait for before the page can start, no
+// request to Google, and it works where there's no internet). The browser fetches only the
+// character sets a page uses.
+import '@fontsource-variable/inter';
 import './app.css';
 import App from './App.svelte';
 

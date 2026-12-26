@@ -149,8 +149,10 @@ in `tracks.csv` gets its own icon and field (links only; they open on that platf
   Settings). Links are stored relative to that folder, so you can move it and just update the
   setting.
 - **Network shares** work. Scanning a big folder over a share takes a while (about 40 s for 21k
-  files over SMB); it runs in the background and is saved, so a restart within 10 minutes reuses
-  it. Reading a file's tags over a share takes seconds, so lengths come from Spotify where possible.
+  files over SMB); it runs in the background and is saved, and on a share it's used for 12 hours
+  (on this computer, 10 minutes) before it's made again, also in the background. A search for a
+  file that finds nothing rescans sooner, so a file you've just added turns up within a minute or
+  so. Reading a file's tags over a share takes seconds, so lengths come from Spotify where possible.
 - **Copies on this computer, for a music folder on a network share.** Playlister notices when the
   folder is on another machine (SMB/CIFS, NFS, sshfs, …), where reading is slow (a second before a
   track starts, sometimes only a few hundred KB/s), and copies every file your tracks link to into

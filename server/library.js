@@ -345,7 +345,10 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, musicM
     const data = await db.load();
     if (!data) return;
     const { musicDir, settings } = await config();
-    if (shareOf?.dir !== musicDir) shareOf = { dir: musicDir, share: await detectShare(musicDir) };
+    if (shareOf?.dir !== musicDir) {
+      shareOf = { dir: musicDir, share: await detectShare(musicDir) };
+      files.setScanAge(shareOf.share.remote ? 12 * 3600_000 : 10 * 60_000); // (see files.js)
+    }
     const mode = copiesMode(settings);
     const on = mode === 'always' || (mode === 'auto' && shareOf.share.remote);
     const wanted = new Map();
@@ -367,22 +370,17 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, musicM
    * this can wait seconds behind a folder scan, so answers are remembered and refreshed in the
    * background (at most once a minute).
    */
-  const probes = new Map(); // `${kind} ${dir}` → { value, at, pending }
+  const probes = new Map(); // `${kind} ${dir}` → { value, at, pending }: one look at a time
   async function probe(kind, dir, look) {
     const key = `${kind} ${dir}`;
-    const known = probes.get(key);
-    if (known && Date.now() - known.at < 60_000) return known.value;
-    const answer = look(dir);
-    if (!known) {
-      const value = await answer;
-      probes.set(key, { value, at: Date.now() });
+    let known = probes.get(key);
+    if (known && 'value' in known && Date.now() - known.at < 60_000) return known.value;
+    if (!known) probes.set(key, (known = {}));
+    known.pending ??= look(dir).then((value) => {
+      Object.assign(known, { value, at: Date.now(), pending: null });
       return value;
-    }
-    if (!known.pending) {
-      known.pending = true;
-      answer.then((value) => probes.set(key, { value, at: Date.now() }));
-    }
-    return known.value;
+    });
+    return 'value' in known ? known.value : known.pending; // (stale, while the new answer comes)
   }
   /** 'ok' (a folder), 'missing' (nothing there, or not a folder) or 'error' (it didn't answer: a share away). */
   const folderState = (dir) =>
@@ -498,21 +496,33 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, musicM
   }
 
   /** The track in the library that already uses this local file / link, if any. */
-  function existingFor(rows, musicDir, t) {
-    const vid = t.youtube && videoId(t.youtube);
-    const sid = t.spotify && spotifyTrackId(t.spotify);
-    const bc = t.bandcamp && bandcampUrl(t.bandcamp);
-    const sc = t.soundcloud && soundcloudUrl(t.soundcloud);
-    const local = t.local && files.toStoredLocal(musicDir, t.local);
-    const row = rows.find(
-      (r) =>
-        (local && r.local && files.toStoredLocal(musicDir, r.local) === local) ||
-        (vid && r.youtube && videoId(r.youtube) === vid) ||
-        (sid && r.spotify && spotifyTrackId(r.spotify) === sid) ||
-        (bc && r.bandcamp && bandcampUrl(r.bandcamp) === bc) ||
-        (sc && r.soundcloud && soundcloudUrl(r.soundcloud) === sc),
-    );
-    return row ? { id: row.id, title: row.title, artist: row.artist } : null;
+  /**
+   * Which track in the library already uses an item's local file or links: → (t) → { id, title,
+   * artist } | null. The library's files and links are read once, for all the items of a request
+   * (a 500-track playlist, a folder of files), not once per item.
+   */
+  function existingIndex(rows, musicDir) {
+    const kinds = {
+      local: (v) => files.toStoredLocal(musicDir, v),
+      youtube: videoId,
+      spotify: spotifyTrackId,
+      bandcamp: bandcampUrl,
+      soundcloud: soundcloudUrl,
+    };
+    const maps = Object.fromEntries(Object.keys(kinds).map((k) => [k, new Map()]));
+    for (const r of rows) {
+      for (const [k, keyOf] of Object.entries(kinds)) {
+        const key = r[k] && keyOf(r[k]);
+        if (key && !maps[k].has(key)) maps[k].set(key, r); // (the first one, as listed)
+      }
+    }
+    return (t) => {
+      for (const [k, keyOf] of Object.entries(kinds)) {
+        const row = t[k] && maps[k].get(keyOf(t[k]));
+        if (row) return { id: row.id, title: row.title, artist: row.artist };
+      }
+      return null;
+    };
   }
 
   // ── Backups ────────────────────────────────────────────────────────────
@@ -911,6 +921,9 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, musicM
   async function settleInbox() {
     const data = await db.load();
     if (!data) return inbox.load();
+    // (Nothing waiting: nothing to settle, and no need to index the whole library to find out.)
+    const before = await inbox.load();
+    if (![...before.values()].some((r) => r.status === 'pending')) return before;
     const byId = new Map(data.tracks.rows.map((r) => [r.id, r]));
     const find = libraryIndex(data.tracks.rows);
     const inLists = listsByTrack(data);
@@ -1076,9 +1089,19 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, musicM
     for (const list of Object.values(memory)) for (const [id, m] of Object.entries(list)) if (now - m.at >= MEMORY_MS) delete list[id];
     return writeAtomic(memoryFile, JSON.stringify(memory)).catch(() => {});
   }
+  // Saved a moment after a verdict, but at most every 20 s: an auto-link run gives one every second
+  // or two. (A run that ends, or a server that stops, saves at once; a verdict lost to a crash is
+  // only looked up again.)
+  let memorySavedAt = 0;
   function saveMemorySoon() {
     clearTimeout(memoryTimer);
-    memoryTimer = setTimeout(saveMemory, 1500);
+    memoryTimer = setTimeout(
+      () => {
+        memorySavedAt = Date.now();
+        saveMemory();
+      },
+      Math.max(1500, 20_000 - (Date.now() - memorySavedAt)),
+    );
   }
   fsp
     .readFile(memoryFile, 'utf8')
@@ -2091,10 +2114,11 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, musicM
           put('soundcloud_status', r.soundcloud_status);
           if (r.local) {
             t.local = r.local;
-            t.local_status = await files.localStatus(musicDir, r.local);
             if (copies.has(r.local)) {
               t.local_copy = true; // a copy on this computer (network folders)
-              t.local_status = 'ok'; // (plays even while the share is away)
+              t.local_status = 'ok'; // (plays even while the share is away: no need to ask it)
+            } else {
+              t.local_status = await files.localStatus(musicDir, r.local);
             }
           }
           put('cover', coverOf(r, t.local_status));
@@ -3027,7 +3051,7 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, musicM
       if (!list.length) throw new HttpError(400, 'No files given');
       const { musicDir } = await config();
       copies.holdFor();
-      const rows = (await db.load())?.tracks.rows ?? [];
+      const existing = existingIndex((await db.load())?.tracks.rows ?? [], musicDir);
       const out = new Array(list.length);
       let next = 0;
       const worker = async () => {
@@ -3035,7 +3059,7 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, musicM
           const i = next++;
           try {
             const d = await files.readDetails(musicDir, list[i]);
-            out[i] = { ...d, existing: existingFor(rows, musicDir, d) };
+            out[i] = { ...d, existing: existing(d) };
           } catch (err) {
             if (!(err instanceof HttpError)) throw err;
             out[i] = { local: list[i], error: err.message };
@@ -3051,8 +3075,8 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, musicM
       if (!oneLine(url)) throw new HttpError(400, 'Paste a link');
       const { musicDir } = await config();
       const result = await linkDetails(oneLine(url));
-      const rows = (await db.load())?.tracks.rows ?? [];
-      return { ...result, tracks: result.tracks.map((t) => ({ ...t, existing: existingFor(rows, musicDir, t) })) };
+      const existing = existingIndex((await db.load())?.tracks.rows ?? [], musicDir);
+      return { ...result, tracks: result.tracks.map((t) => ({ ...t, existing: existing(t) })) };
     },
 
     /**
@@ -3063,9 +3087,9 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, musicM
       const list = Array.isArray(input?.tracks) ? input.tracks.slice(0, 2000).filter(isObject) : null;
       if (!list) throw new HttpError(400, 'No tracks given');
       const { musicDir } = await config();
-      const rows = (await db.load())?.tracks.rows ?? [];
+      const existing = existingIndex((await db.load())?.tracks.rows ?? [], musicDir);
       const pick = (t) => Object.fromEntries(['title', 'artist', 'album', 'duration', 'soundcloud', 'art'].map((k) => [k, oneLine(t[k])]));
-      return { tracks: list.map((t) => ({ ...pick(t), existing: existingFor(rows, musicDir, pick(t)) })) };
+      return { tracks: list.map((t) => ({ ...pick(t), existing: existing(pick(t)) })) };
     },
 
     /** Files dropped from the desktop → the matching files in the music folder. */
