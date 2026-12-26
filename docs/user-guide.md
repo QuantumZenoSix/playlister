@@ -256,6 +256,8 @@ Their page has a link to them on Spotify, and so does *About this track*.
 - **The title** takes you back to where the track is playing from: the playlist, or the artist's
   or album's page, *All tracks* or Stats.
 - **The artist and album** open their pages ([Artists and albums](#artists-and-albums)).
+- **Versions**, in a column of its own beside them: other versions of the song, live, acoustic,
+  demos, remixes and more ([Other versions of a song](#other-versions-of-a-song)).
 - **"via …"** opens a panel about the track: its details; every source it has
   (the one playing, the others with *Play from here*, and any that won't play here, with the
   reason); links to it on each service; for a local file, its path and whether it plays from a copy
@@ -316,6 +318,8 @@ or the full-screen player's ⋯) → **Other versions…**, looks for them on ev
 - **YouTube** (live performances, sessions and remixes, mostly). SoundCloud can't be searched
   ([why](sources-and-playback.md#soundcloud)).
 
+![The Other versions window for "Midnight Overpass": what each source found, a tab for each kind, the versions grouped into boxes, and a live recording playing in the preview](images/versions.webp)
+
 Each source says what it found as it comes. They're grouped by kind, each kind in a box of its own
 and with a tab of its own: first *The original* (for a track that's itself a version), *Acoustic*,
 *Demos*, *Alternate takes*, *Remixes*, *Remasters* and *Edits*, then *Live*, and anything else last. A version is the same song (its title, once words like "Live" or
@@ -351,6 +355,10 @@ play first, then the list you started from carries on, whatever service each tra
 ## On a phone
 
 Playlister works on a phone (or a tablet) in its browser; touch works like a music app's:
+
+<p align="center">
+  <img src="images/phone.webp" width="780" alt="On a phone: a playlist with a track halfway through a swipe into the queue and the mini player's seek dot; the full-screen player; the Other versions window">
+</p>
 
 - **A playlist** opens with its cover large in the middle, its name and details under it, then one
   row: **+** (add a track), the search, **⋯** (the playlist's options) and **▶** (play). The source

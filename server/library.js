@@ -3909,57 +3909,68 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, musicM
       const q = `${artist} ${song}`.trim();
       let raw = [];
       let note = '';
-      if (source === 'spotify') {
-        const creds = await spotifyCreds();
-        if (!creds) note = 'no-key';
-        else {
-          const found = await searchSpotify(creds, `track:"${song}"${artist ? ` artist:"${artist}"` : ''}`, { limit: 50, maxWait: 20_000 });
-          raw = found.map((r) => ({ source, id: r.id, link: spotifyUrl(r.id), title: r.title, artist: r.artists.join(', '), artists: r.artists, album: r.album, seconds: r.seconds, thumb: r.thumb }));
-        }
-      } else if (source === 'youtube') {
-        // The song, and the kinds of version a plain search buries.
-        const seen = new Set();
-        for (const extra of ['', 'live', 'acoustic', 'remix']) {
-          let found;
-          try {
-            found = await searchYouTube(`${q} ${extra}`.trim(), { maxWait: 20_000 });
-          } catch (err) {
-            if (err.status === 429 && raw.length) break; // (what's found so far)
-            if (raw.length) continue;
-            throw err;
+      // (A service that fails says so, as the page shows it: "YouTube search failed: …".)
+      const failedSearch = (err) =>
+        err.status === 429 || err instanceof HttpError
+          ? err
+          : new HttpError(502, `${{ spotify: 'Spotify', youtube: 'YouTube', bandcamp: 'Bandcamp', local: 'The music folder' }[source]} search failed: ${err.message}`);
+      try {
+        if (source === 'spotify') {
+          const creds = await spotifyCreds();
+          if (!creds) note = 'no-key';
+          else {
+            const found = await searchSpotify(creds, `track:"${song}"${artist ? ` artist:"${artist}"` : ''}`, { limit: 50, maxWait: 20_000 });
+            raw = found.map((r) => ({ source, id: r.id, link: spotifyUrl(r.id), title: r.title, artist: r.artists.join(', '), artists: r.artists, album: r.album, seconds: r.seconds, thumb: r.thumb }));
           }
-          for (const v of found) {
-            if (seen.has(v.id)) continue;
-            seen.add(v.id);
-            // "Artist - Song (Live 1977)": the song part, its version words kept ("(Remastered)" too).
-            const m = /^(.+?)\s+[-–—|]\s+(.+)$/.exec(v.title);
-            const named = m && norm(m[1]).includes(norm(artist).split(' ')[0] ?? '') ? m : null;
-            const split = splitVideoTitle(v.title, v.channel);
-            raw.push({
-              source,
-              id: v.id,
-              link: watchUrl(v.id),
-              title: named ? named[2] : v.title,
-              shown: v.title,
-              artist: named ? named[1] : split.artist,
-              channel: v.channel,
-              album: '',
-              seconds: v.seconds,
-              thumb: `https://i.ytimg.com/vi/${v.id}/mqdefault.jpg`,
-            });
+        } else if (source === 'youtube') {
+          // The song, and the kinds of version a plain search buries.
+          const seen = new Set();
+          let failed = null;
+          for (const extra of ['', 'live', 'acoustic', 'remix']) {
+            let found;
+            try {
+              found = await searchYouTube(`${q} ${extra}`.trim(), { maxWait: 20_000 });
+            } catch (err) {
+              failed = err;
+              if (err.status === 429) break; // (asked to slow down: what's found so far)
+              continue; // (one search that fails: the others may still find some)
+            }
+            for (const v of found) {
+              if (seen.has(v.id)) continue;
+              seen.add(v.id);
+              // "Artist - Song (Live 1977)": the song part, its version words kept ("(Remastered)" too).
+              const m = /^(.+?)\s+[-–—|]\s+(.+)$/.exec(v.title);
+              const named = m && norm(m[1]).includes(norm(artist).split(' ')[0] ?? '') ? m : null;
+              const split = splitVideoTitle(v.title, v.channel);
+              raw.push({
+                source,
+                id: v.id,
+                link: watchUrl(v.id),
+                title: named ? named[2] : v.title,
+                shown: v.title,
+                artist: named ? named[1] : split.artist,
+                channel: v.channel,
+                album: '',
+                seconds: v.seconds,
+                thumb: `https://i.ytimg.com/vi/${v.id}/mqdefault.jpg`,
+              });
+            }
+          }
+          if (!raw.length && failed) throw failed; // (every search failed: say why)
+        } else if (source === 'bandcamp') {
+          const found = await searchBandcamp(q, { title: t.title, artist, album: t.album });
+          raw = found.map((r) => ({ source, id: bandcampUrl(r.url) ?? r.url, link: r.url, title: r.title, artist: r.artist, album: r.album, seconds: 0, thumb: r.thumb }));
+        } else {
+          const { musicDir } = await config();
+          if (!(await musicDirFound(musicDir))) note = 'no-folder';
+          else {
+            let rels = await files.searchFiles(musicDir, q);
+            if (!rels.length) rels = await files.searchFiles(musicDir, song);
+            raw = rels.map((rel) => ({ source, id: rel, link: rel, ...files.guessFromPath(rel), seconds: 0, thumb: '' }));
           }
         }
-      } else if (source === 'bandcamp') {
-        const found = await searchBandcamp(q, { title: t.title, artist, album: t.album });
-        raw = found.map((r) => ({ source, id: bandcampUrl(r.url) ?? r.url, link: r.url, title: r.title, artist: r.artist, album: r.album, seconds: 0, thumb: r.thumb }));
-      } else {
-        const { musicDir } = await config();
-        if (!(await musicDirFound(musicDir))) note = 'no-folder';
-        else {
-          let rels = await files.searchFiles(musicDir, q);
-          if (!rels.length) rels = await files.searchFiles(musicDir, song);
-          raw = rels.map((rel) => ({ source, id: rel, link: rel, ...files.guessFromPath(rel), seconds: 0, thumb: '' }));
-        }
+      } catch (err) {
+        throw failedSearch(err);
       }
       // Never the track's own links; links already in the library are marked (adding one adds that track).
       const own = new Set(

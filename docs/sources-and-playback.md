@@ -354,6 +354,8 @@ A replacement found is linked straight away, without asking. If none is found, t
 
 **Home → Broken links** lists every link that stopped working:
 
+![Home's Broken links: a Bandcamp track no longer streamed with no replacement yet; a removed YouTube video replaced by a search; a renamed file found again in the music folder; a video replaced from another copy of the song](images/broken-links.webp)
+
 - the track (click its title to play it), the source and what's wrong, and when it was found;
 - the old link, and what replaced it: from another copy, found by searching, found elsewhere in
   your music folder, linked by you, or "it plays again";

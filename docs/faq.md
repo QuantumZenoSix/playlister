@@ -14,6 +14,15 @@ No, and that's on purpose. Playlister is for playing the music you already know 
 playlists, unified across Spotify, YouTube, Bandcamp, SoundCloud and your own files. There are no
 recommendations, charts or radio; your streaming services are much better at discovery.
 
+### Can it find live versions, demos or remixes of a song?
+
+Yes: *Other versions* (the player's **Versions**, or a track's menu) looks in your music folder, on
+Spotify (with the API key), Bandcamp and YouTube for live recordings, acoustic versions, demos,
+alternate takes, remixes and remasters of the song, by the same artist. Hear them in the window and
+add any to the playlist as a track of its own. See [Other versions of a
+song](user-guide.md#other-versions-of-a-song). (It isn't discovery: it finds versions of songs you
+already have.)
+
 ### Do I need Spotify Premium?
 
 Not for Playlister itself: your playlists, imports, Stats, YouTube, Bandcamp, SoundCloud and your own files
@@ -105,9 +114,10 @@ export](user-guide.md#importing-a-newer-spotify-export): it only adds.
 
 ### Can I use it on my phone?
 
-Yes. On a phone it works like a music app: tap a track to play it, open the player full screen
-and swipe its cover for the next or previous track, and press and hold a track, a playlist or a
-folder for its options ([On a phone](user-guide.md#on-a-phone)). Playlister itself
+Yes. On a phone it works like a music app: tap a track to play it (or swipe it to the right to
+queue it), swipe the mini player for the next or previous track or drag its dot to seek, open the
+player full screen and swipe its cover, swipe to the right for the sidebar, and press and hold a
+track, a playlist or a folder for its options ([On a phone](user-guide.md#on-a-phone)). Playlister itself
 runs on a computer (yours, a home server or a NAS) and, until it has a **password**, only answers
 that computer. Set one (*Settings → Password*), then open it from your phone on your network, or
 from anywhere over a private network like Tailscale: [Running Playlister in Docker](docker.md)

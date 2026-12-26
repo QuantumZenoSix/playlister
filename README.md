@@ -9,7 +9,7 @@ at once, and you choose where it plays from. One playlist can mix all of them.
 It runs on your computer, keeps your library in plain CSV files, and plays everything through each
 service's own player (or straight from your disk).
 
-![A playlist in Playlister: each track shows its Spotify, YouTube, Bandcamp and local-file sources, and the player's seek bar has opened into the playing track's waveform](docs/images/playlist.webp)
+![A playlist in Playlister: each track shows its Spotify, YouTube, Bandcamp and local-file sources; the player has Versions beside the playing track, and its seek bar has opened into the track's waveform](docs/images/playlist.webp)
 
 ## Who it's for
 
@@ -68,15 +68,24 @@ your subscription's audio quality. Playlister is where the playlists you already
   a backup).
 - **Give tracks more places to play**: link local files (matched for you), find tracks on YouTube or
   Bandcamp without leaving the page, paste SoundCloud links (or add whole sets), and let Playlister
-  link the obvious ones by itself, quietly, when you open a playlist.
+  link the obvious ones by itself, quietly, when you open a playlist. If you like, tracks that play
+  from one source only get a YouTube backup, a few a day.
+- **Keep your links working**: when one stops (a video taken down, a Bandcamp page gone, a file
+  renamed), Playlister notices, finds a replacement where it can, and lists what happened on Home.
+  It checks links as you play, a few in the background, and a whole playlist when you ask.
+- **Find other versions of a song**: live, acoustic, demos, alternate takes, remixes and remasters,
+  from your music folder, Spotify, Bandcamp and YouTube. Hear them right there, and add any to the
+  playlist next to the original.
 - **Organize** with folders, drag and drop, multi-select, fuzzy search, a Spotify-style queue,
-  covers and lengths for everything.
+  covers and lengths for everything. Every artist and album name opens its page in your library.
 - **Play** from any source, in the order you choose (say local files first), with automatic
   fallback, media keys and a queue that works across services. The seek bar opens into the track's
   waveform, and a reload brings the player back where you left off.
-- **Use it on your phone** like a music app: tap to play, a full-screen player (swipe its cover for
-  the next track), press and hold for options in menus that slide up from the bottom, drag tracks
-  into a new order (run it on a server with a password to reach it from anywhere).
+- **Use it on your phone** like a music app: tap to play, swipe a track to queue it, swipe the mini
+  player for the next track (or drag its dot to seek), a full-screen player (swipe its cover for the
+  next track), a swipe for the sidebar, press and hold for options in menus that slide up from the
+  bottom, drag tracks into a new order (run it on a server with a password to reach it from
+  anywhere).
 - **Start at Home**: this week's listening, the playlists you played lately, and an inbox: add
   tracks to a Spotify playlist named *Playlister* from anywhere, and Playlister suggests which of
   your playlists each fits (by artist, then genre) for you to confirm, one by one or several at
@@ -105,11 +114,22 @@ or tick several and put them into one playlist together.
 
 ![Stats for the past month: the listening figures, listening time per day, and the top tracks and artists](docs/images/stats.webp)
 
-**On a phone:** tap a track to play it, open the player full screen, and swipe its cover for the
-next or previous track.
+**Other versions:** live, acoustic, demos, alternate takes, remixes and remasters of the song that's
+playing, from every source at once. Click one to hear it; + adds it to the playlist, after the song.
+
+![The Other versions window for "Midnight Overpass": what each source found, a tab for each kind, the versions grouped into boxes (acoustic, demos, alternate takes…), and a live recording playing in the preview](docs/images/versions.webp)
+
+**Broken links:** links that stopped working, what replaced them and how, and what still has no
+replacement, with a way to find one.
+
+![Home's Broken links: a Bandcamp track no longer streamed with no replacement yet; a removed YouTube video replaced by a search; a renamed file found again in the music folder; a video replaced from another copy of the song](docs/images/broken-links.webp)
+
+**On a phone:** tap a track to play it, swipe it to the right to queue it, drag the dot on the mini
+player to seek, open the player full screen (swipe its cover for the next track), and find other
+versions from there.
 
 <p align="center">
-  <img src="docs/images/phone.webp" width="520" alt="On a phone: a playlist with the mini player at the bottom, and the full-screen player with the cover, the waveform seek bar and the controls">
+  <img src="docs/images/phone.webp" width="780" alt="On a phone: a playlist with a track halfway through a swipe into the queue and the mini player's seek dot; the full-screen player with the cover, the waveform seek bar, the controls and the versions button; and the Other versions window">
 </p>
 
 ## Quick start
@@ -183,8 +203,8 @@ playlists (it needs a Spotify Premium account: see
 
 | Guide | What's in it |
 | --- | --- |
-| [User guide](docs/user-guide.md) | Home and the inbox; finding, selecting and organizing tracks; adding them; covers, lengths, the player and the queue; using it on a phone; stats; importing a newer Spotify export; backups; moving playlists to another service; keyboard shortcuts |
-| [Sources and playback](docs/sources-and-playback.md) | The core idea: one track, many sources. How each service plays (and its limits), how a source is chosen (and the play order you set), copies of a network music folder, and every way of linking tracks: local files, in-page search, quiet linking, auto-link |
+| [User guide](docs/user-guide.md) | Home and the inbox; finding, selecting and organizing tracks (artist and album pages); adding them; covers, lengths, the player, other versions of a song and the queue; using it on a phone (its swipes); stats; importing a newer Spotify export; backups; moving playlists to another service; keyboard shortcuts |
+| [Sources and playback](docs/sources-and-playback.md) | The core idea: one track, many sources. How each service plays (and its limits), how a source is chosen (and the play order you set), copies of a network music folder, every way of linking tracks (local files, in-page search, quiet linking, backup YouTube links, auto-link), and links that stop working (checked, replaced, listed on Home) |
 | [Spotify](docs/spotify.md) | Full tracks vs previews, the optional Spotify API key and account connection, and Spotify's rate limits |
 | [Running Playlister in Docker](docs/docker.md) | Running it with Docker (the recommended way) on your computer, a server or a NAS, or without Docker as a service: the password, folders, opening it from your phone and other devices, a home lab with Tailscale (`https://` with `tailscale serve`), HTTPS, updating, troubleshooting |
 | [Your data and privacy](docs/data-and-privacy.md) | Where everything is stored, the CSV format (hand edits welcome), what leaves your computer, security, configuration |
