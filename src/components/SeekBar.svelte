@@ -21,6 +21,10 @@
    *
    * time, duration: seconds; playing: moving on now; onseek(seconds); scrub (bindable): the time
    * being dragged to, or null; size: 'md' (the bar) or 'lg' (the full-screen player).
+   *
+   * grab: 'bar' (anywhere on it) or 'knob' (the phone's mini player: only its dot takes a finger,
+   * through a bigger invisible handle around it; a tap anywhere else is for what's under it). flat:
+   * never the waveform.
    */
   let {
     time = 0,
@@ -34,12 +38,19 @@
     scrub = $bindable(null),
     size = 'md',
     label = 'Seek',
+    grab = 'bar',
+    flat = false,
   } = $props();
 
   let el = $state();
   let rail = $state();
   let hover = $state(null); // 0–1 under a mouse pointer, or null
   let dragId = null;
+  // (grab="knob": the dot moves from where it was, by as much as the finger does, rather than jumping
+  // to under the finger; and a tap on it, without a move, seeks nowhere.)
+  let grabOffset = 0;
+  let grabX = 0;
+  let grabMoved = false;
 
   // ── Gliding between position reports ───────────────────────────────────
   let base = { t: 0, at: 0 };
@@ -91,7 +102,7 @@
   let width = $state(0);
   const count = $derived(width ? Math.max(48, Math.min(245, Math.round(width / 2.8))) : 140);
   const mask = $derived.by(() => {
-    if (!wave?.peaks?.length) return null;
+    if (flat || !wave?.peaks?.length) return null;
     const bars = shape(wave.peaks, count);
     const n = bars.length;
     let d = '';
@@ -128,23 +139,31 @@
     const r = rail.getBoundingClientRect();
     return Math.min(1, Math.max(0, (e.clientX - r.left) / r.width));
   };
+  const knob = $derived(grab === 'knob');
+  const to01 = (f) => Math.min(1, Math.max(0, f));
   function onpointerdown(e) {
     if (disabled || e.button > 0) return;
     e.preventDefault();
     if (e.pointerType === 'mouse') el.focus({ preventScroll: true }); // (then the keys work; not for a finger)
     el.setPointerCapture(e.pointerId);
     dragId = e.pointerId;
-    scrub = at(e) * duration;
+    grabOffset = knob ? at(e) - frac : 0;
+    grabX = e.clientX;
+    grabMoved = false;
+    scrub = to01(at(e) - grabOffset) * duration;
   }
   function onpointermove(e) {
-    if (e.pointerId === dragId) scrub = at(e) * duration;
-    else if (e.pointerType === 'mouse' && !disabled) hover = at(e);
+    if (e.pointerId === dragId) {
+      if (Math.abs(e.clientX - grabX) > 3) grabMoved = true;
+      scrub = to01(at(e) - grabOffset) * duration;
+    } else if (e.pointerType === 'mouse' && !disabled) hover = at(e);
   }
   function onpointerup(e) {
     if (e.pointerId !== dragId) return;
     dragId = null;
     const to = scrub;
     scrub = null;
+    if (knob && !grabMoved) return; // (a tap on the dot: nowhere to go)
     if (to != null) {
       ripple(to / duration);
       onseek?.(to);
@@ -173,7 +192,7 @@
 <div
   bind:this={el}
   bind:clientWidth={width}
-  class={['seek', size, { dragging: scrub != null, hovering: hover != null, playing: playing && scrub == null, waving, disabled }]}
+  class={['seek', size, { dragging: scrub != null, hovering: hover != null, playing: playing && scrub == null, waving, disabled, knob: grab === 'knob' }]}
   role="slider"
   tabindex={disabled ? -1 : 0}
   aria-label={label}
@@ -478,6 +497,37 @@
     border: 5px solid transparent;
     border-top-color: #f2f2f5;
     transform: translateX(-50%);
+  }
+
+  /* Only the knob takes a finger (the phone's mini player): it's always there, with a handle bigger
+     than itself; the rest of the bar lets presses through to what's under it. */
+  .seek.knob {
+    pointer-events: none;
+  }
+  .seek.knob::before {
+    display: none;
+  }
+  .seek.knob .thumb {
+    left: clamp(6px, calc(var(--f) * 100%), calc(100% - 6px)); /* (never half off the screen) */
+    pointer-events: auto;
+    transform: translate(-50%, -50%) scale(1);
+    box-shadow:
+      0 0 0 3px color-mix(in srgb, var(--glow) 28%, transparent),
+      0 1px 4px rgb(0 0 0 / 0.5);
+  }
+  /* (A finger-sized handle; wide enough to take from a thumb's width in, past a phone's own edge
+     gestures, when the dot is at either end.) */
+  .seek.knob .thumb::before {
+    content: '';
+    position: absolute;
+    inset: -16px -30px;
+    border-radius: 50%;
+  }
+  .seek.knob.dragging .thumb {
+    transform: translate(-50%, -50%) scale(1.5);
+  }
+  .seek.knob.disabled .thumb {
+    pointer-events: none;
   }
 
   /* The full-screen player's: bigger, and its knob always there (a finger needs to see it). */

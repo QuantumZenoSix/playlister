@@ -360,7 +360,8 @@ what scrolls sideways, `inSidewaysScroller`; on the open sidebar or the scrim, a
 it; both set the drawer's transform as the finger moves, then let its CSS transition finish; none
 of it while the full-screen player, a window, a menu or a panel is open), the track list's body
 (a row swiped right is queued; `.swiping` / `.armed` on the row, `--sx` its offset), the mini player (`Player.svelte`: sideways, next or previous; up, the full
-player), the queue (right), the panel about the track (down, from its header) and `CoverView`
+player; its seek bar is `SeekBar` with `grab="knob"` and `flat`: only the dot, through a bigger
+invisible handle, takes a finger, and drags from where it was; no waveform), the queue (right), the panel about the track (down, from its header) and `CoverView`
 (up or down).
 
 ### The API

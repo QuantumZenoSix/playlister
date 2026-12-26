@@ -13,6 +13,7 @@
   import { bigCover } from '../lib/covers.js';
   import { fmtTime, hue } from '../lib/util.js';
   import { mouseDevice, smallScreen, swipe } from '../lib/input.js';
+  import { MediaQuery } from 'svelte/reactivity';
   import ArtistLinks from './ArtistLinks.svelte';
   import { store } from '../lib/store.svelte.js';
 
@@ -46,13 +47,17 @@
     if (!track?.cover) return;
     ui.coverView = { src: bigCover(track.cover), small: track.cover, title: track.title, track };
   }
+  // (Phones: the bar on top of the mini player is a thin line led by a dot, which a finger drags to
+  // seek; no waveform. A tap elsewhere on the mini player still opens the full-screen one.)
+  const phone = new MediaQuery('max-width: 760px');
+
   // ── Phones: what's playing, swiped sideways, goes to the next track (to the left) or the
   //    previous one (to the right), like Spotify's; swiped up, it opens the full-screen player. ──
   let npEl = $state();
   let skipping = false;
   const miniSwipe = swipe({
     dirs: ['left', 'right', 'up'],
-    start: (e) => smallScreen() && !skipping && !e.target.closest('.controls, .right'),
+    start: (e) => smallScreen() && !skipping && !e.target.closest('.controls, .right, .seek'),
     move({ dx, dy, axis }) {
       if (!npEl) return;
       npEl.style.transition = 'none';
@@ -196,6 +201,8 @@
           wave={track ? waves.of(track) : null}
           onwant={() => track && waves.want(track)}
           bind:scrub
+          grab={phone.current ? 'knob' : 'bar'}
+          flat={phone.current}
         />
         <button
           class="time length"
@@ -589,20 +596,23 @@
       position: relative;
       z-index: 2;
     }
-    /* (The thin bar on top only shows how far in: seek in the full-screen player.) */
+    /* The thin bar on top, led by a dot: a finger drags the dot to seek (SeekBar's grab="knob"),
+       the time it would go to shows above it. Presses anywhere else are the mini player's. */
     .progress {
       z-index: 2;
       pointer-events: none;
     }
     .progress :global(.seek) {
       --rail: 3px;
+      --thumb: 9px;
       height: 3px;
     }
     .progress :global(.seek .rail) {
       border-radius: 0;
     }
-    .progress :global(.seek .thumb),
-    .progress :global(.seek .tip),
+    .progress :global(.seek.dragging .rail) {
+      --rail: 4px;
+    }
     .progress :global(.seek .glow) {
       display: none;
     }

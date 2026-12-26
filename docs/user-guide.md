@@ -380,6 +380,10 @@ Playlister works on a phone (or a tablet) in its browser; touch works like a mus
   the track, a cover shown large, a window), one at a time, before it goes back a page.
 - **The mini player** (what's playing, at the bottom): **swipe it to the left for the next track,
   to the right for the one before**, or **up** for the full-screen player (a tap opens that too).
+  **To seek without opening it, drag the small dot** that leads the thin bar along its top: the time
+  you'd go to shows above it, and the track goes on from there when you let go. It moves from where
+  it is (taking it doesn't make it jump), so you can take it a little to its side. Only the dot
+  takes your finger: a tap anywhere else on the mini player still opens the full-screen player.
 - **The player**: full screen, with big artwork (or the YouTube video), seek, previous / play /
   next, share, **other versions** (the stacked layers: live, acoustic, demos, remixes…; closing
   that window brings you back here), the queue, and ⋯ for the track (add to a playlist, play from
