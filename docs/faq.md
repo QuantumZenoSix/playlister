@@ -112,6 +112,13 @@ what you're playing). To take playlists back to Spotify or elsewhere, use
 playlists you've added to on Spotify since, [import a newer
 export](user-guide.md#importing-a-newer-spotify-export): it only adds.
 
+### Can I share a playlist with someone who doesn't have Playlister?
+
+Yes: a playlist's **Share** button makes it a web page that plays its tracks (from YouTube,
+SoundCloud or Spotify) and links to where they're online, at an address you send them. It goes to
+a storage bucket of yours, set up once, or download the page as a file instead. See
+[Sharing a playlist](sharing.md).
+
 ### Can I use it on my phone?
 
 Yes. On a phone it works like a music app: tap a track to play it (or swipe it to the right to

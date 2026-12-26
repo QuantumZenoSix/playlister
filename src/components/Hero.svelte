@@ -13,7 +13,7 @@
   import { player, isPlayable, spotifyPlayback } from '../lib/player.svelte.js';
   import { sourceMeta } from '../lib/sources.js';
   import { fmtCount, fmtLong, fmtWait } from '../lib/util.js';
-  import { openAddMenu, openLibraryMenu, openPlaylistMenu, saveName } from '../lib/actions.js';
+  import { openAddMenu, openLibraryMenu, openPlaylistMenu, openShare, saveName } from '../lib/actions.js';
   import { ui } from '../lib/ui.svelte.js';
   import { touchInput } from '../lib/input.js';
   import { quiet } from '../lib/quiet.svelte.js';
@@ -22,6 +22,9 @@
   import { toast } from '../lib/toast.svelte.js';
   import { copies } from '../lib/copies.svelte.js';
   import { spotifyNow } from '../lib/spotifynow.svelte.js';
+
+  /** The playlist's shared page (server/sharing.js), if it's shared. */
+  const sharedAt = $derived(store.currentList ? (store.info.sharing?.pages?.[store.currentList.id] ?? null) : null);
 
   const view = $derived(store.view);
   const base = $derived(store.baseTracks);
@@ -296,6 +299,16 @@
         >
           <Icon name="plus" /><span>Add track</span><span class="caret"><Icon name="chevron-down" /></span>
         </button>
+        {#if store.currentList}
+          <button
+            class={['icon-btn', 'share-btn', { shared: sharedAt }]}
+            title={sharedAt ? `Shared: ${sharedAt}` : 'Share this playlist as a web page'}
+            aria-label={sharedAt ? 'Shared: manage its page' : 'Share this playlist'}
+            onclick={() => openShare(store.currentList.id)}
+          >
+            <Icon name="share" />
+          </button>
+        {/if}
         <button
           class="icon-btn options"
           title={store.currentList ? 'Playlist options' : 'Library options'}
@@ -437,6 +450,9 @@
   }
   /* (Sized from nothing, so it shares the row with the source filters, growing into the room
      there is; it only moves to a line of its own when even its smallest doesn't fit.) */
+  .share-btn.shared {
+    color: var(--accent-2);
+  }
   .tools {
     display: flex;
     flex: 1 1 0;
@@ -732,7 +748,8 @@
       flex: 1 1 0;
       min-width: 0;
     }
-    .options {
+    .options,
+    .share-btn {
       order: 3;
     }
     .play {
@@ -748,6 +765,9 @@
   }
   /* Phones: the source filters in one row that scrolls sideways. */
   @media (max-width: 520px) {
+    .share-btn {
+      display: none; /* (Share… is in the ⋯ menu) */
+    }
     .hero {
       padding: calc(var(--topbar-h) + 2px) 16px 12px;
     }

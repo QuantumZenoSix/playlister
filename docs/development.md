@@ -91,6 +91,12 @@ server/             Node side (runs inside Vite)
   genres.js         artists' genres from Deezer (album genres as shares), learned in the background; genre fit
   deezer.js         Deezer's public API: finding an artist (by a track of theirs), their album genres; paced
   auth.js           the optional password: scrypt hash, signed session cookies, this-computer-only without one
+  sharing.js        shared playlists: which links a page shows (shareLinks), shares.json, putting pages
+                    and local covers up, taking them down, updating them when their playlist changes
+  sharepage.js      a shared playlist's page: one HTML file, its style and its player script inside
+                    (YouTube's, SoundCloud's and Spotify's embedded players; the next track follows)
+  s3.js             S3-compatible storage (Amazon S3, R2, B2, MinIO…): settings, addresses, Signature
+                    Version 4, put/delete, and the check (put, open publicly, delete)
   util.js           small helpers (HttpError, atomic writes, paths)
   hostpaths.js      in a container: /music and /data shown as on your computer (PLAYLISTER_HOST_*), and back
 src/                the page (Svelte 5)
@@ -135,7 +141,9 @@ src/                the page (Svelte 5)
                     2.8 px, contrast-stretched, tapered at both ends), FullPlayer (phones),
                     MenuSheet (menus on phones), NowPlaying (the panel about the track), PlayerDock,
                     QueuePanel, SelectionBar, JobStatus, Stats, VersionsDialog (other versions of a
-                    song: every source at once, grouped by kind, preview, add after the song), and the dialogs (CopiesDialog:
+                    song: every source at once, grouped by kind, preview, add after the song), ShareDialog
+                    (a playlist as a web page; ShareStorageForm: where pages go, also in Settings'
+                    ShareSettings), and the dialogs (CopiesDialog:
                     what's being copied; InboxDialog: tracks from Spotify into playlists; …)
     charts/         Stats' charts: Columns, Heatmap, Segmented (one whole in parts), Ranked, Card, Scope (what a tile counts)
 Dockerfile          the server in a container (vite preview on 4173; /data and /music mounted)
@@ -208,6 +216,20 @@ compose.yaml        the same with Docker Compose (PLAYLISTER_PASSWORD, volumes)
   round also queues one track for a backup YouTube link (`library.js`'s `backupCandidates`: one
   playable source or none, ordered by that, then plays, then being in a playlist); what was tried and
   added is in `.cache/backup-links.json`, which `GET /api/links/backups` summarizes for Settings.
+- **Sharing playlists** (`sharing.js`, created by `library.js`, which lends it the storage settings,
+  a playlist's tracks with their working links and covers (`sharePageData`), local covers, and the
+  database's in-memory copy as its change signal): `sharepage.js` renders the page; local covers go
+  up once, beside the pages, named by their content (`covers/<sha1>.jpg`), and are deleted when no
+  page uses them. A page is rendered with a fixed date for its hash, and put up again only when
+  that changes: every minute when the library changed (any table), for pages with `auto` on, and
+  ten minutes after a failure. After a first share, its tracks with no working link online get one
+  looked for (`library.js` `linkOffline` → `health.linkTrack`: `findReplacement`'s twins, then a
+  clear match that plays on YouTube, Spotify, Bandcamp); its progress is the Share window's
+  `linking`, and it's done once the page has what was found. Records (`shares.json`) carry the storage's `place` (endpoint,
+  bucket, folder): a page shared elsewhere isn't updated or deleted from here. `s3.js` signs with
+  Signature Version 4 (checked against AWS's published examples) and speaks path-style to any
+  endpoint, virtual-hosted to Amazon. The preview (`GET /api/share-preview/:id`) is served without
+  the `X-Playlister` header, like cover art, as it opens in a tab of its own.
 - **Rate limits** (`limits.js`): every call to an outside service goes through `whenReady(key)`
   (wait, or fail fast, while the service asked us to wait), `noteLimit(key, ms)` on a "429", and
   `pace(key, gap)` to space requests out. Background work pauses on a limit and carries on with the

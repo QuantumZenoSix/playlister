@@ -3,6 +3,7 @@
   import { flip } from 'svelte/animate';
   import Icon from './Icon.svelte';
   import SpotifySteps from './SpotifySteps.svelte';
+  import ShareSettings from './ShareSettings.svelte';
   import { sourceMeta, spotifyBlocked } from '../lib/sources.js';
   import { DEFAULT_PLAY_ORDER, chosenPlayOrder, player, playerWindows, spotifyPlayback, setSpotifyPreviews, youtubeTrouble } from '../lib/player.svelte.js';
   import { retrySpotifySdk, spotifySdk, sdkUsable, setSdkOff } from '../lib/spotifysdk.svelte.js';
@@ -46,7 +47,11 @@
   const when = (iso) => (iso ? new Date(iso).toLocaleDateString(undefined, { dateStyle: 'medium' }) : '');
   /** What "Include credentials" puts in a backup. (Never the password: it belongs to the install, and a restore doesn't change it.) */
   const credentials = $derived(
-    [info.spotifyApi?.configured && 'the Spotify API key', info.spotifyUser?.connected && 'your Spotify account’s sign-in'].filter(Boolean),
+    [
+      info.spotifyApi?.configured && 'the Spotify API key',
+      info.spotifyUser?.connected && 'your Spotify account’s sign-in',
+      info.sharing?.storage && 'the keys to where shared playlists go',
+    ].filter(Boolean),
   );
 
   $effect(() => {
@@ -619,6 +624,11 @@
               Tidal, Deezer and more. Songs are matched by title, artist and album. One playlist or folder: its ⋯ menu →
               <b>Export for TuneMyMusic</b>.
             </p>
+          </section>
+
+          <section>
+            <h3><Icon name="share" />Sharing playlists <small>{info.sharing?.storage ? 'set up' : 'optional'}</small></h3>
+            <ShareSettings />
           </section>
 
           <section>

@@ -83,6 +83,15 @@
  *   POST   /api/playlists/:id/add            { trackIds } (appends, skips ones already in it)
  *   PUT    /api/playlists/:id/tracks         { trackIds, from? } replace the order (reorder/remove/undo)
  *   POST   /api/playlists/:id/duplicate
+ *   GET    /api/playlists/:id/share         its shared page: { storage, share, counts } (sharing.js)
+ *   POST   /api/playlists/:id/share         { auto? }: share it (or put its page up again)
+ *   PATCH  /api/playlists/:id/share         { auto }: put its page up again when it changes?
+ *   DELETE /api/playlists/:id/share?forget=1  take its page down (forget: one that can't be)
+ *   POST   /api/playlists/:id/share/links   look (again) for links for its tracks not online
+ *   POST   /api/playlists/:id/share/file    the page as a file, covers inside (a download)
+ *   GET    /api/share-preview/:id           the page as it would be, to look at
+ *   GET    /api/shares                      every shared page, for Settings
+ *   POST   /api/shares/check                checks where shared pages go (Settings → Sharing)
  *   POST   /api/folders                      { name, parentId?, index? }
  *   PATCH  /api/folders/:id                  { name }
  *   DELETE /api/folders/:id                  (its contents move up)
@@ -225,6 +234,24 @@ export function createApi({ password = '', open = false, ...options }) {
     ['POST', 'playlists/:id/add', ({ id, json }) => json().then((b) => library.addToPlaylist(id, b))],
     ['PUT', 'playlists/:id/tracks', ({ id, json }) => json().then((b) => library.setEntries(id, b))],
     ['POST', 'playlists/:id/duplicate', ({ id }) => library.duplicatePlaylist(id)],
+    ['GET', 'playlists/:id/share', ({ id }) => library.shareView(id)],
+    ['POST', 'playlists/:id/share', ({ id, json }) => json().then((b) => library.sharePlaylist(id, b))],
+    ['PATCH', 'playlists/:id/share', ({ id, json }) => json().then((b) => library.setShareAuto(id, b))],
+    ['DELETE', 'playlists/:id/share', ({ id, q }) => library.unsharePlaylist(id, { forget: q.get('forget') === '1' })],
+    ['POST', 'playlists/:id/share/links', ({ id }) => library.findShareLinks(id)],
+    ['POST', 'playlists/:id/share/file', async ({ id, res }) => {
+      const { name, html } = await library.sharePage(id, 'file');
+      const body = Buffer.from(html, 'utf8');
+      res.writeHead(200, {
+        'Content-Type': 'text/html; charset=utf-8',
+        'Content-Length': body.length,
+        'Content-Disposition': `attachment; filename="${name}"`,
+        'Cache-Control': 'no-store',
+      });
+      res.end(body);
+    }],
+    ['GET', 'shares', () => library.sharedPages()],
+    ['POST', 'shares/check', () => library.checkShareStorage()],
 
     ['POST', 'folders', ({ json }) => json().then(library.createFolder)],
     ['PATCH', 'folders/:id', ({ id, json }) => json().then((b) => library.updateFolder(id, b))],
@@ -298,6 +325,13 @@ export function createApi({ password = '', open = false, ...options }) {
     if (parts[0] === 'music-file' && parts.length === 1 && reading) return streamLocal(req, res, null, await library.musicFile(url.searchParams.get('path')));
     if (parts[0] === 'art' && parts.length === 2 && reading) return sendArt(req, res, await library.localArt(parts[1]));
     if (parts[0] === 'artist-art' && parts.length === 2 && reading) return sendArt(req, res, await library.artistArt(parts[1]));
+    // A playlist's shared page, as it would be (opened in a tab of its own: no header either).
+    if (parts[0] === 'share-preview' && parts.length === 2 && reading) {
+      const { html } = await library.sharePage(parts[1], 'preview');
+      const body = Buffer.from(html, 'utf8');
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Content-Length': body.length, 'Cache-Control': 'no-store' });
+      return res.end(req.method === 'HEAD' ? undefined : body);
+    }
     // Links in the page (artist/album names) open these: they redirect to Spotify.
     if (parts[0] === 'go' && parts[1] === 'spotify' && /^(artist|album)$/.test(parts[2] ?? '') && parts.length === 4 && reading) {
       const url = await library.spotifyPageUrl(parts[3], parts[2]);

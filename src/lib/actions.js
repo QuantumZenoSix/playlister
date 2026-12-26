@@ -1057,12 +1057,18 @@ export function playlistMenuItems(id) {
     { label: 'Duplicate', icon: 'copy', run: () => duplicatePlaylist(id) },
     { label: 'Move to folder', icon: 'folder', items: () => folderTargets([{ kind: 'playlist', id }]) },
     { label: 'Export for TuneMyMusic', icon: 'download', disabled: !tracks.length, run: () => exportTuneMyMusic({ playlistIds: [id] }) },
+    { label: 'Share…', icon: 'share', hint: store.info.sharing?.pages?.[id] ? 'shared' : undefined, run: () => openShare(id) },
     '-',
     { label: 'Delete playlist', icon: 'trash', danger: true, run: () => deletePlaylists([id]) },
   ];
 }
 
 export const openPlaylistMenu = (where, id, opts) => show(where, playlistMenuItems(id), opts);
+
+/** Shares a playlist as a web page anyone can open (ShareDialog; server/sharing.js). */
+export function openShare(playlistId) {
+  if (store.listById.has(playlistId)) ui.share = { playlistId };
+}
 
 export function openLibraryMenu(where) {
   show(where, [

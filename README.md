@@ -93,6 +93,10 @@ your subscription's audio quality. Playlister is where the playlists you already
 - **See your stats**: what you listen to most (tracks, artists, albums, playlists) over a week, a
   month, a year or all time, when and from where you listen, and what's in your library and on disk.
   Optionally add your Spotify listening history, back to when you joined.
+- **Share a playlist** with people who don't have Playlister, as a web page of its own: the tracks
+  play right in it (YouTube, SoundCloud, Spotify) and link to where they're online, tracks that
+  aren't online get links looked for, and it follows the playlist as you change it. It goes to a
+  bucket of yours (S3, R2, B2, MinIO…), or download it as one file.
 - **Keep it** with full backups, imports of newer Spotify exports that only add, and exports to
   other services.
 
@@ -123,6 +127,11 @@ playing, from every source at once. Click one to hear it; + adds it to the playl
 replacement, with a way to find one.
 
 ![Home's Broken links: a Bandcamp track no longer streamed with no replacement yet; a removed YouTube video replaced by a search; a renamed file found again in the music folder; a video replaced from another copy of the song](docs/images/broken-links.webp)
+
+**A shared playlist:** its own web page, for people who don't have Playlister. The tracks play
+right in it and link to where they're online; one that's only on your computer says so.
+
+![A shared playlist's page, "Autumn Rain": its tracks with their Spotify, YouTube and Bandcamp links, one marked "Not online", and the player at the bottom playing "Overcast" from YouTube, with a button to play it from Spotify instead](docs/images/share-page.webp)
 
 **On a phone:** tap a track to play it, swipe it to the right to queue it, drag the dot on the mini
 player to seek, open the player full screen (swipe its cover for the next track), and find other
@@ -205,6 +214,7 @@ playlists (it needs a Spotify Premium account: see
 | --- | --- |
 | [User guide](docs/user-guide.md) | Home and the inbox; finding, selecting and organizing tracks (artist and album pages); adding them; covers, lengths, the player, other versions of a song and the queue; using it on a phone (its swipes); stats; importing a newer Spotify export; backups; moving playlists to another service; keyboard shortcuts |
 | [Sources and playback](docs/sources-and-playback.md) | The core idea: one track, many sources. How each service plays (and its limits), how a source is chosen (and the play order you set), copies of a network music folder, every way of linking tracks (local files, in-page search, quiet linking, backup YouTube links, auto-link), and links that stop working (checked, replaced, listed on Home) |
+| [Sharing a playlist](docs/sharing.md) | A playlist as a web page anyone can open: what's on it, setting up the storage it goes to (Cloudflare R2, Amazon S3, Backblaze B2, MinIO), downloading it instead, what's online and who can see it |
 | [Spotify](docs/spotify.md) | Full tracks vs previews, the optional Spotify API key and account connection, and Spotify's rate limits |
 | [Running Playlister in Docker](docs/docker.md) | Running it with Docker (the recommended way) on your computer, a server or a NAS, or without Docker as a service: the password, folders, opening it from your phone and other devices, a home lab with Tailscale (`https://` with `tailscale serve`), HTTPS, updating, troubleshooting |
 | [Your data and privacy](docs/data-and-privacy.md) | Where everything is stored, the CSV format (hand edits welcome), what leaves your computer, security, configuration |

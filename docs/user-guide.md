@@ -18,6 +18,7 @@ sources and how playback works is in [Sources and playback](sources-and-playback
 - [Importing a newer Spotify export](#importing-a-newer-spotify-export)
 - [Backups and starting over](#backups-and-starting-over)
 - [Moving playlists to another service (TuneMyMusic)](#moving-playlists-to-another-service-tunemymusic)
+- [Sharing a playlist](#sharing-a-playlist)
 - [Keyboard shortcuts](#keyboard-shortcuts)
 
 ## Home and the inbox
@@ -534,6 +535,18 @@ you added in Playlister, aren't stuck here.
   same name get their folder path added so they stay separate. UTF-8, no byte-order mark.
 - TuneMyMusic doesn't document its upload format, so try one small playlist first. Tracks the
   destination doesn't have (often the reason they were in Playlister) won't be found there.
+
+## Sharing a playlist
+
+A playlist's **Share** button (beside ⋯; on a phone, ⋯ → *Share…*) makes it a web page anyone can
+open, no Playlister needed: the tracks play right in it, one after another (from YouTube,
+SoundCloud or Spotify), and each links to where it's online; a track that's only a file on your
+computer is listed as **Not online**. The page goes to a storage bucket of yours (Amazon S3,
+Cloudflare R2, Backblaze B2, MinIO…, set up once in the Share window or **Settings → Sharing
+playlists**), keeps its address, and follows the playlist as you change it (unless you turn that
+off). Once it's shared, tracks with no working link online get one looked for (another copy's, or a
+clear match on YouTube, Spotify or Bandcamp), linked in your library and on the page. **Stop sharing** deletes it. Or **Download** the page as one file, to send or put anywhere.
+Everything about it, the storage setup included: [Sharing a playlist](sharing.md).
 
 ## Keyboard shortcuts
 

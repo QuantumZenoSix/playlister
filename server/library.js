@@ -29,6 +29,8 @@ import { createLocalCopies, detectShare } from './localcopies.js';
 import { createHealth, HEALTH_SOURCES, STATUS_COLUMN } from './health.js';
 import { classify } from './variants.js';
 import { createHostPaths } from './hostpaths.js';
+import { createSharing, shareLinks } from './sharing.js';
+import { createStorage, providerOf, storageConfig } from './s3.js';
 import { clean as cleanPlay, createPlays, summarize } from './plays.js';
 import { IMPORTED, historyPlays, planHistory, readSpotifyHistory } from './spotifyhistory.js';
 import { createArtistArt, mainArtist } from './artistart.js';
@@ -604,11 +606,11 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, musicM
     const data = await db.load();
     const { settings } = await config();
     const entries = Object.fromEntries(Object.entries(raw).map(([k, v]) => [k, new Uint8Array(v)]));
-    const { spotifyApi, spotifyUser: account, password, ...withoutSecret } = settings;
+    const { spotifyApi, spotifyUser: account, password, shareStorage, ...withoutSecret } = settings;
     const json = (v) => strToU8(JSON.stringify(v, null, 2) + '\n');
     // (Never the password: who may sign in belongs to the install, and a restore doesn't change it.)
     void password;
-    entries['settings.json'] = json(includeSecrets ? { ...withoutSecret, spotifyApi, spotifyUser: account } : withoutSecret);
+    entries['settings.json'] = json(includeSecrets ? { ...withoutSecret, spotifyApi, spotifyUser: account, shareStorage } : withoutSecret);
     if (job?.proposals?.some((p) => !p.linked)) {
       const { cancel, ...rest } = job;
       entries['autolink-review.json'] = json({ ...rest, status: rest.status === 'running' ? 'cancelled' : rest.status });
@@ -622,6 +624,8 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, musicM
     if (inboxCsv) entries['inbox.csv'] = new Uint8Array(inboxCsv);
     const healthCsv = await health.raw();
     if (healthCsv) entries['link-health.csv'] = new Uint8Array(healthCsv);
+    const shared = await sharing.raw();
+    if (shared) entries['shares.json'] = strToU8(shared);
     if (isObject(prefs)) entries['ui-prefs.json'] = json(prefs);
     entries['manifest.json'] = json({
       app: 'playlister',
@@ -631,6 +635,7 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, musicM
       playlists: data?.playlists.rows.length ?? 0,
       folders: data?.folders.rows.length ?? 0,
       spotifyApiIncluded: Boolean(includeSecrets && spotifyApi),
+      shareStorageIncluded: Boolean(includeSecrets && shareStorage),
       files: Object.keys(entries).sort(),
     });
     return zipSync(entries, { level: 6, mtime: new Date() });
@@ -1425,6 +1430,95 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, musicM
   const linkedByYou = (changes) => {
     for (const c of changes) if (HEALTH_SOURCES.includes(c.source)) health.linked(c.id, c.source, c.value, 'you');
   };
+
+  // ── Sharing playlists as web pages (sharing.js) ────────────────────────
+  /** A playlist's tracks for its shared page: names, covers, and the links that work (or null). */
+  async function sharePageData(playlistId) {
+    const data = await db.load();
+    const list = data?.playlists.rows.find((p) => p.id === playlistId);
+    if (!list) return null;
+    const { musicDir } = await config();
+    const byId = new Map(data.tracks.rows.map((t) => [t.id, t]));
+    const rows = data.entries.rows.filter((e) => e.playlist_id === playlistId).map((e) => byId.get(e.track_id)).filter(Boolean);
+    // (Whether local files are there, from the saved folder scan: see snapshot.)
+    if (rows.some((r) => r.local) && (await musicDirFound(musicDir))) await files.loadIndex(musicDir);
+    await covers.ready;
+    const tracks = await Promise.all(
+      rows.map(async (r) => {
+        const shown = shownCover(r, r.local ? await files.localStatus(musicDir, r.local) : null, musicDir);
+        const art = /^\/api\/art\/([0-9a-f]{20})$/.exec(shown);
+        return {
+          title: r.title,
+          artist: r.artist,
+          album: r.album,
+          duration: Number(r.duration) || 0,
+          cover: art ? { local: art[1] } : shown ? { url: shown } : null,
+          ...shareLinks(r),
+        };
+      }),
+    );
+    return { name: list.name, description: list.description ?? '', tracks };
+  }
+  /**
+   * A playlist's tracks with nothing working online: a link looked for each (health.js linkTrack:
+   * another copy's, else a clear match that plays, on YouTube, Spotify with the API key, then
+   * Bandcamp), one track at a time. `report(state)` follows along; `stop()` ends it early.
+   * → { total, done, found: [{ title, artist, source, how }], stopped }
+   */
+  async function linkOffline(playlistId, { report = () => {}, stop = () => false } = {}) {
+    const data = await db.load();
+    const byId = new Map((data?.tracks.rows ?? []).map((t) => [t.id, t]));
+    const ids = [...new Set((data?.entries.rows ?? []).filter((e) => e.playlist_id === playlistId).map((e) => e.track_id))];
+    const todo = ids.map((id) => byId.get(id)).filter((r) => r?.title && !shareLinks(r).links.length);
+    const state = { total: todo.length, done: 0, found: [], stopped: '' };
+    report({ ...state });
+    for (const r of todo) {
+      if (stop()) break;
+      try {
+        const got = await health.linkTrack(r.id, ['youtube', 'spotify', 'bandcamp']);
+        if (got) state.found.push({ title: r.title, artist: r.artist, source: got.source, how: got.how });
+      } catch (err) {
+        if (err?.status === 429) {
+          state.stopped = `${labelOf(err.service ?? '') || 'A service'} asked Playlister to wait`;
+          report({ ...state });
+          break;
+        }
+      }
+      state.done++;
+      report({ ...state, found: [...state.found] });
+    }
+    return state;
+  }
+  const shareStorageOf = (settings) => (isObject(settings?.shareStorage) ? settings.shareStorage : null);
+  const sharing = createSharing({
+    dataDir,
+    readStorage: async () => shareStorageOf(await readSettings()),
+    pageData: sharePageData,
+    localCover: (key) => covers.byKey(key),
+    findLinks: linkOffline,
+    // (The library in memory is another object after every change, of any table.)
+    version: () => db.load(),
+  });
+  /** Settings → Sharing, for the page: never the secret key (and only the start of the key ID). */
+  function storageView(raw) {
+    if (!raw) return null;
+    let cfg = null;
+    try {
+      cfg = storageConfig(raw);
+    } catch {}
+    const id = String(raw.accessKeyId ?? '');
+    return {
+      endpoint: raw.endpoint ?? '',
+      region: raw.region ?? '',
+      bucket: raw.bucket ?? '',
+      folder: cfg?.folder ?? raw.folder ?? '',
+      publicUrl: raw.publicUrl ?? '',
+      accessKeyId: id.length > 8 ? `${id.slice(0, 6)}…` : id,
+      provider: cfg?.provider ?? providerOf(raw.endpoint),
+      // Where pages go: the public address of the folder.
+      where: cfg ? createStorage(cfg).url('').replace(/\/$/, '') : '',
+    };
+  }
 
   // ── Spotify playability (spotify_status) and lengths ───────────────────
   /**
@@ -2254,6 +2348,7 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, musicM
       }
       kickFill(4000); // lengths still missing (once the page has had a chance to load)
       health.start(); // links checked again, a few at a time
+      sharing.start(); // shared playlists' pages put up again when they change
     },
 
     async snapshot() {
@@ -2287,6 +2382,8 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, musicM
             : { connected: false },
         playOrder: playOrderOf(settings),
         backupLinks: settings.backupLinks === true, // backup YouTube links (health.js)
+        // Sharing playlists (sharing.js): where pages go, and the playlists shared ({ [id]: url }).
+        sharing: { storage: storageView(shareStorageOf(settings)), pages: (await sharing.loaded, sharing.urls()) },
       };
       if (!data) return { tracks: [], playlists: [], folders: [], sources: [...PLAY_SOURCES], info };
 
@@ -2599,6 +2696,8 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, musicM
           patch.spotifyApi = current.spotifyApi;
           if (!isObject(saved.spotifyUser)) patch.spotifyUser = current.spotifyUser;
         }
+        // (Where shared pages go, too: kept when the backup was made without credentials.)
+        if (!isObject(saved.shareStorage)) patch.shareStorage = current.shareStorage;
         patch.password = current.password;
         patch.library = { ...(isObject(saved.library) ? saved.library : {}), restoredAt };
         await writeSettings(patch);
@@ -2608,6 +2707,10 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, musicM
       }
       // Another Spotify account: nothing kept for the one before (its token, where its inbox is).
       if ((account?.refreshToken ?? '') !== (current.spotifyUser?.refreshToken ?? '')) await forgetAccount();
+
+      // Shared playlists' pages: the backup's, and those shared here since (still online: kept, so
+      // they can be taken down).
+      await sharing.restore(parse('shares.json'), { merge: true });
 
       // Unreviewed auto-link matches.
       const review = parse('autolink-review.json');
@@ -2705,7 +2808,61 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, musicM
           await writeSettings({ spotifyApi: { clientId, clientSecret } });
         }
       }
-      return { ok: true };
+      // Where shared playlists' pages go (s3.js): checked (a file put, opened, deleted) before it's
+      // saved. Not being able to put one is an error; the rest are warnings.
+      const warnings = [];
+      if (input.shareStorage !== undefined) {
+        if (input.shareStorage === null) await writeSettings({ shareStorage: undefined });
+        else {
+          if (!isObject(input.shareStorage)) throw new HttpError(400, 'shareStorage: expected an object');
+          const saved = shareStorageOf(await readSettings()) ?? {};
+          const raw = {};
+          for (const k of ['endpoint', 'region', 'bucket', 'folder', 'publicUrl', 'accessKeyId', 'secretAccessKey']) raw[k] = oneLine(input.shareStorage[k] ?? '');
+          // Empty keys mean "keep the saved ones" (the page never gets to see them).
+          if (!raw.accessKeyId) raw.accessKeyId = saved.accessKeyId ?? '';
+          if (!raw.secretAccessKey) raw.secretAccessKey = saved.secretAccessKey ?? '';
+          let cfg;
+          try {
+            cfg = storageConfig(raw);
+            warnings.push(...(await createStorage(cfg).check()).warnings);
+          } catch (err) {
+            throw new HttpError(400, err.message);
+          }
+          await writeSettings({
+            shareStorage: { endpoint: cfg.endpoint, region: raw.region, bucket: cfg.bucket, folder: cfg.folder, publicUrl: cfg.publicUrl, accessKeyId: cfg.accessKeyId, secretAccessKey: cfg.secretAccessKey },
+          });
+        }
+      }
+      return { ok: true, warnings };
+    },
+
+    // ── Sharing playlists (sharing.js) ───────────────────────────────────
+    /** The Share window: the playlist's page (if shared), whether it's up to date, what's in it. */
+    shareView: (id) => sharing.view(id),
+    /** Shares a playlist (or puts its page up again): { auto? } → its page's record */
+    sharePlaylist: (id, input) => sharing.share(id, { auto: typeof input?.auto === 'boolean' ? input.auto : undefined }),
+    /** { auto }: whether its page is put up again when the playlist changes. */
+    setShareAuto: (id, input) => sharing.setAuto(id, input?.auto === true),
+    /** Looks (again) for links for its tracks that have none working online. */
+    findShareLinks: (id) => sharing.findLinks(id),
+    /** Takes its page down (`forget`: one Playlister can't take down is only forgotten). */
+    unsharePlaylist: (id, { forget = false } = {}) => sharing.unshare(id, { forget }),
+    /** The page as a file: 'preview' (looked at here) or 'file' (downloaded, covers inside). */
+    sharePage: (id, mode) => sharing.pageHtml(id, mode),
+    /** Every shared page, for Settings. */
+    async sharedPages() {
+      const ids = new Set(((await db.load())?.playlists.rows ?? []).map((p) => p.id));
+      return { pages: await sharing.list((id) => ids.has(id)) };
+    },
+    /** Checks Settings → Sharing as saved (see saveSettings). → { warnings } */
+    async checkShareStorage() {
+      const raw = shareStorageOf(await readSettings());
+      if (!raw) throw new HttpError(409, 'Sharing isn’t set up');
+      try {
+        return { warnings: (await createStorage(raw).check()).warnings };
+      } catch (err) {
+        throw new HttpError(502, err.message);
+      }
     },
 
     // ── Tracks ───────────────────────────────────────────────────────────
@@ -4167,6 +4324,7 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, musicM
       clearTimeout(copiesTimer);
       await copies.stop();
       for (const work of [fill, quiet, job]) if (work?.status === 'running') work.cancel = true;
+      sharing.stop();
       await Promise.all([saveMemory(), saveReview(), health.stop()]);
     },
 

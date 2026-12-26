@@ -797,6 +797,32 @@ export function createHealth(deps) {
     if (changed) saveLog();
   }
 
+  /**
+   * A link for a track that has none working online (sharing a playlist: sharing.js), from each
+   * of `sources` in turn: another copy of the song's link, or a clear search match that plays here
+   * (findReplacement's rules: never a link you removed, nor one that stopped working). The first
+   * found is linked, and an entry about that source's old link is put right.
+   * → { source, value, how } | null. A service asking to wait (429) is thrown: the caller stops.
+   */
+  async function linkTrack(trackId, sources) {
+    await ready;
+    for (const source of sources) {
+      const row = await rowOf(trackId);
+      if (!row) return null;
+      const avoid = new Set(log.filter((e) => e.track_id === row.id && e.source === source).map(keyOfEntry));
+      if (row[source]) avoid.add(linkKey(source, row[source]));
+      const { found, searched } = await findReplacement(row, source, avoid);
+      if (found && (await deps.replaceLink(row.id, source, row[source] ?? '', found.value, 'ok'))) {
+        linked(row.id, source, found.value, found.how);
+        checks.set(`${row.id}|${source}`, { k: linkKey(source, found.value), at: Date.now(), ok: true });
+        saveChecksSoon();
+        return { source, value: found.value, how: found.how };
+      }
+      if (searched) await sleep(deps.searchers[source]?.pause() ?? 500);
+    }
+    return null;
+  }
+
   /** A check made elsewhere (the background fill's first look at new links): noted, so it isn't repeated. */
   function noteChecked(trackId, source, link, status) {
     const k = link ? linkKey(source, link) : '';
@@ -816,6 +842,7 @@ export function createHealth(deps) {
     clear,
     again,
     linked,
+    linkTrack,
     noteChecked,
     /** Working through links right now (the page then follows the changes). */
     busy: () => working,
