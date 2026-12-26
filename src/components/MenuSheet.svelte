@@ -4,6 +4,8 @@
   import TrackArt from './TrackArt.svelte';
   import Cover from './Cover.svelte';
   import PlaylistCover from './PlaylistCover.svelte';
+  import ArtistLinks from './ArtistLinks.svelte';
+  import { store } from '../lib/store.svelte.js';
 
   /**
    * A menu as a sheet from the bottom of the screen (on a phone, instead of MenuPanel's popup):
@@ -62,7 +64,8 @@
   let swipe = null; // { id, y }
   let dy = $state(0);
   function onpointerdown(e) {
-    if (e.pointerType === 'mouse' || !e.target.closest('.grab, .head, .back')) return;
+    // (Not from a link in the header, the track's artist or album: a tap there follows it.)
+    if (e.pointerType === 'mouse' || e.target.closest('a') || !e.target.closest('.grab, .head, .back')) return;
     swipe = { id: e.pointerId, y: e.clientY };
     el.setPointerCapture(e.pointerId);
   }
@@ -118,7 +121,14 @@
       {#if head.track.cover}<TrackArt track={head.track} size={44} />{:else}<Cover name={head.track.album || head.track.title} size="sm" />{/if}
       <div class="who">
         <b>{head.track.title || 'Untitled'}</b>
-        <span>{[head.track.artist, head.track.album].filter(Boolean).join(' · ') || 'Unknown artist'}</span>
+        <span
+          ><ArtistLinks field={head.track.artist} onclick={() => onclose()} />{#if head.track.album}{' · '}<a
+              class="album"
+              href={store.albumHrefOf(head.track)}
+              title="Your tracks from {head.track.album}"
+              onclick={() => onclose()}>{head.track.album}</a
+            >{/if}</span
+        >
       </div>
     </div>
   {:else if head?.label}
@@ -215,6 +225,10 @@
   .who span {
     color: var(--text-2);
     font-size: 13px;
+  }
+  .album {
+    color: inherit;
+    text-underline-offset: 2px;
   }
   .back {
     display: flex;

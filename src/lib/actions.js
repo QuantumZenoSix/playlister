@@ -22,11 +22,14 @@ import {
 import { soundCloudSetTracks } from './engines.js';
 import { spotifyNow } from './spotifynow.svelte.js';
 import { copyText, dirname, fmtCount, fmtWait, playlistHref } from './util.js';
+import { artistHref } from './names.js';
 
 const report = (err) => toast(err.message, 'error');
 const named = (t) => `“${t.title || 'Untitled'}”`;
 const plural = (n, word, many = `${word}s`) => `${fmtCount(n)} ${n === 1 ? word : many}`;
 const listName = (id) => `“${store.playlistName(id)}”`;
+/** A playlist's name in a toast, as a link to it: spread into a message given as parts (see Toasts). */
+const listLink = (id) => ['“', { text: store.playlistName(id), href: playlistHref(id) }, '”'];
 const AUDIO = /\.(mp3|m4a|aac|flac|wav|ogg|oga|opus|weba|webm|mp4|m4v)$/i;
 
 export const openSettings = () => (ui.settings = true);
@@ -87,7 +90,7 @@ export const unlinkLocalFile = (track) => removeLinks([track], 'local');
 async function offerExisting(existing, playlistId) {
   const inList = playlistId && store.listById.get(playlistId)?.ids.includes(existing.id);
   if (!playlistId || inList) {
-    toast(inList ? `${named(existing)} is already in ${listName(playlistId)}` : `${named(existing)} is already in your library`);
+    toast(inList ? [`${named(existing)} is already in `, ...listLink(playlistId)] : `${named(existing)} is already in your library`);
     return;
   }
   const ok = await ask({
@@ -306,7 +309,7 @@ async function addNowPlaying(playlistId, now) {
     });
     if (!playlistId) return toast(`Added “${t.title}” to your library`);
     const after = [...(store.listById.get(playlistId)?.ids ?? [])];
-    undoable(`Added “${t.title}” to ${listName(playlistId)}`, () => store.setEntries(playlistId, before, after));
+    undoable([`Added “${t.title}” to `, ...listLink(playlistId)], () => store.setEntries(playlistId, before, after));
   } catch (err) {
     report(err);
   }
@@ -427,11 +430,11 @@ export async function addTracks(playlistId, trackIds) {
   const before = [...(store.listById.get(playlistId)?.ids ?? [])];
   try {
     const { added } = await store.addToPlaylist(playlistId, trackIds);
-    if (!added) return toast(trackIds.length === 1 ? `Already in ${listName(playlistId)}` : `All already in ${listName(playlistId)}`);
+    if (!added) return toast([trackIds.length === 1 ? 'Already in ' : 'All already in ', ...listLink(playlistId)]);
     const after = [...(store.listById.get(playlistId)?.ids ?? [])];
     const skipped = trackIds.length - added;
     undoable(
-      `Added ${plural(added, 'track')} to ${listName(playlistId)}${skipped ? ` (${fmtCount(skipped)} already there)` : ''}`,
+      [`Added ${plural(added, 'track')} to `, ...listLink(playlistId), skipped ? ` (${fmtCount(skipped)} already there)` : ''],
       () => store.setEntries(playlistId, before, after),
     );
   } catch (err) {
@@ -447,7 +450,7 @@ export async function removeAt(playlistId, positions) {
   selection.clear();
   try {
     await store.setEntries(playlistId, next, ids);
-    undoable(`Removed ${plural(ids.length - next.length, 'track')} from ${listName(playlistId)}`, () =>
+    undoable([`Removed ${plural(ids.length - next.length, 'track')} from `, ...listLink(playlistId)], () =>
       store.setEntries(playlistId, ids, next),
     );
   } catch (err) {
@@ -464,7 +467,7 @@ export async function removeFromPlaylist(playlistId, trackId) {
   try {
     await store.setEntries(playlistId, next, ids);
     const what = store.byId.get(trackId)?.title;
-    undoable(`Removed ${what ? `“${what}”` : 'the track'} from ${listName(playlistId)}`, () => store.setEntries(playlistId, ids, next), {
+    undoable([`Removed ${what ? `“${what}”` : 'the track'} from `, ...listLink(playlistId)], () => store.setEntries(playlistId, ids, next), {
       duration: 10_000,
     });
   } catch (err) {
@@ -627,7 +630,7 @@ async function duplicatePlaylist(id) {
   try {
     const { id: copy } = await store.duplicatePlaylist(id);
     location.hash = playlistHref(copy);
-    toast(`Duplicated ${listName(id)}`);
+    toast(['Duplicated ', ...listLink(id)]);
   } catch (err) {
     report(err);
   }
@@ -1203,9 +1206,11 @@ export function trackMenuItems(rows, { reorder = false } = {}) {
 
   if (rows.length === 1) {
     const t = tracks[0];
-    // (Their tracks across the library; on a phone, where the artist's name isn't a link, the way there.)
-    const artist = String(t.artist ?? '').split(/\s*(?:,|;|&|\sfeat\.?\s|\sft\.?\s)\s*/i)[0];
-    if (artist) items.push({ label: `More by ${artist}`, icon: 'search', run: () => store.searchEverywhere(artist) }, '-');
+    // The artist's and album's pages (on a phone, where a row's names aren't links, the way there).
+    const artist = store.artists.first(t.artist);
+    if (artist) items.push({ label: `More by ${artist}`, icon: 'artist', run: () => (location.hash = artistHref(artist)) });
+    if (t.album) items.push({ label: 'Go to album', hint: t.album, icon: 'disc', run: () => (location.hash = store.albumHrefOf(t)) });
+    if (artist || t.album) items.push('-');
     items.push({ label: t.local ? 'Change local file…' : 'Choose local file…', icon: 'folder', run: () => chooseLocalFile(t) });
     items.push({ label: t.locked ? 'Links & local file…' : 'Edit details…', icon: 'edit', run: () => editTrack(t) });
     items.push({ label: 'Choose cover…', icon: 'image', run: () => (ui.coverPicker = { trackId: t.id }) });

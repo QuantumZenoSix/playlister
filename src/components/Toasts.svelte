@@ -55,7 +55,14 @@
       animate:flip={{ duration: 200 }}
     >
       <Icon name={t.kind === 'error' ? 'alert' : t.kind === 'wait' ? 'clock' : 'check'} />
-      <span>{t.message}</span>
+      <!-- (A message can name a playlist as a link: ['Added 2 tracks to “', { text, href }, '”'].) -->
+      <span
+        >{#if Array.isArray(t.message)}{#each t.message as m, i (i)}{#if typeof m === 'string'}{m}{:else}<a
+                class="in-text"
+                href={m.href}
+                onclick={() => dismissToast(t.id)}>{m.text}</a
+              >{/if}{/each}{:else}{t.message}{/if}</span
+      >
       {#if t.action}
         <button
           class="action"
@@ -107,6 +114,17 @@
   .toasts.over-window {
     top: 14px;
     bottom: auto !important; /* (whatever raised it above the player or a bar) */
+  }
+  .in-text {
+    color: inherit;
+    font-weight: 600;
+    pointer-events: auto; /* (the toasts let clicks through to the page, but their links and buttons) */
+    text-decoration: underline;
+    text-decoration-color: rgb(255 255 255 / 0.35);
+    text-underline-offset: 2px;
+  }
+  .in-text:hover {
+    text-decoration-color: currentColor;
   }
   .action {
     margin-left: 6px;

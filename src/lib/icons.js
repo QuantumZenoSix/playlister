@@ -18,6 +18,7 @@ export const icons = {
   ),
   cloud: stroke('<path d="M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z"/>'),
   disc: stroke('<circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="2"/>'),
+  artist: stroke('<circle cx="12" cy="8" r="5"/><path d="M20 21a8 8 0 0 0-16 0"/>'),
   note: stroke('<circle cx="8" cy="18" r="4"/><path d="M12 18V2l7 4"/>'),
   wave: stroke('<path d="M2 10v3M6 6v11M10 3v18M14 8v7M18 5v13M22 10v3"/>'),
   play: solid('<path d="M7 5.2v13.6a1.2 1.2 0 0 0 1.83 1.02l10.9-6.8a1.2 1.2 0 0 0 0-2.04L8.83 4.18A1.2 1.2 0 0 0 7 5.2z"/>'),

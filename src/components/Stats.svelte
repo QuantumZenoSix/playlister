@@ -19,6 +19,8 @@
   import { copies } from '../lib/copies.svelte.js';
   import { soundcloudBlocked, sourceMeta, spotifyBlocked, youtubeBlocked } from '../lib/sources.js';
   import { fmtAgo, fmtCount, fmtSpan, playlistHref } from '../lib/util.js';
+  import ArtistLinks from './ArtistLinks.svelte';
+  import { albumHref, artistHref } from '../lib/names.js';
 
   /**
    * Stats: what you've listened to in Playlister over a period (from the play log, see
@@ -168,7 +170,8 @@
       : [],
   );
 
-  const searchLibrary = (q) => store.searchEverywhere(q);
+  // Artists and albums open their pages in your library (names.js).
+  const goTo = (href) => (location.hash = href);
   function playTop(t) {
     const list = (L?.tracks ?? []).map((x) => x.id && store.byId.get(x.id)).filter((x) => x && isPlayable(x));
     player.play(t, list.includes(t) ? list : [t], { label: 'Your top tracks', playlistId: null });
@@ -181,7 +184,8 @@
       return {
         key: t.id ?? `t${i}`,
         name: t.title || 'Untitled',
-        sub: [t.artist, dur(t.seconds)].filter(Boolean).join(' · '),
+        by: t.artist,
+        sub: dur(t.seconds),
         value: t.plays,
         figure: count(t.plays, 'play'),
         track: live ?? t,
@@ -198,20 +202,21 @@
       sub: dur(a.seconds),
       value: a.plays,
       figure: count(a.plays, 'play'),
-      run: () => searchLibrary(a.name),
-      title: `Find ${a.name} in your library`,
+      run: () => goTo(artistHref(a.name)),
+      title: `Your tracks by ${a.name}`,
     })),
   );
   const topAlbums = $derived(
     (L?.albums ?? []).map((a, i) => ({
       key: `${a.name}\n${a.artist}\n${i}`,
       name: a.name,
-      sub: [a.artist, dur(a.seconds)].filter(Boolean).join(' · '),
+      by: a.artist,
+      sub: dur(a.seconds),
       value: a.plays,
       figure: count(a.plays, 'play'),
       track: (a.trackId && store.byId.get(a.trackId)) || { album: a.name, title: a.name },
-      run: () => searchLibrary(a.name),
-      title: `Find ${a.name} in your library`,
+      run: () => goTo(albumHref(a.name, store.artists.first(a.artist))),
+      title: `Your tracks from ${a.name}`,
     })),
   );
   const topLists = $derived(
@@ -292,7 +297,7 @@
     [...lib.artists]
       .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
       .slice(0, 10)
-      .map(([name, n]) => ({ key: name, name, value: n, figure: count(n, 'track'), run: () => searchLibrary(name), title: `Find ${name} in your library` })),
+      .map(([name, n]) => ({ key: name, name, value: n, figure: count(n, 'track'), run: () => goTo(artistHref(name)), title: `Your tracks by ${name}` })),
   );
   const bigLists = $derived(
     [...store.lists]
@@ -461,7 +466,12 @@
                     <TrackArt track={(r.id && store.byId.get(r.id)) || r} size={36} />
                     <span class="what">
                       <b>{r.title || 'Untitled'}</b>
-                      <small>{[r.artist, r.playlist && `from ${r.playlist}`].filter(Boolean).join(' · ')}</small>
+                      <small
+                        ><ArtistLinks field={r.artist} fallback="" />{#if r.playlist}{r.artist ? ' · ' : ''}from {#if r.playlistId}<a
+                              class="from"
+                              href={playlistHref(r.playlistId)}>{r.playlist}</a
+                            >{:else}{r.playlist}{/if}{/if}</small
+                      >
                     </span>
                     {#if r.source}
                       <span class="via" style:color={sourceMeta(r.source).color} title="Played from {sourceMeta(r.source).label}"><Icon name={sourceMeta(r.source).icon} /></span>
@@ -827,6 +837,14 @@
   .what small {
     color: var(--text-3);
     font-size: 11.5px;
+  }
+  .from {
+    color: inherit;
+    text-underline-offset: 2px;
+  }
+  .from:hover {
+    color: var(--text);
+    text-decoration: underline;
   }
   .via {
     display: grid;

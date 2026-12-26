@@ -4,7 +4,8 @@
 
   /**
    * An artist's picture, round (artist.jpg, Spotify or Deezer: see artistart.js), or their initials
-   * until there is one. `title`: one of their tracks, to find the right artist. size: 'xs' | 'mini'.
+   * until there is one. `title`: one of their tracks, to find the right artist. size: 'xs' | 'mini' |
+   * 'lg' (an artist's page; it can be resized from outside: its picture fills it).
    */
   let { name, title = '', size = 'xs' } = $props();
   let broken = $state(null); // the src that didn't load
@@ -41,6 +42,22 @@
   .mini img {
     width: 20px;
     height: 20px;
+  }
+  .lg {
+    width: 200px;
+    height: 200px;
+    box-shadow: 0 30px 70px -20px rgb(0 0 0 / 0.7);
+  }
+  .lg img,
+  .lg :global(.cover) {
+    width: 100%;
+    height: 100%;
+  }
+  @media (max-width: 760px) {
+    .lg {
+      width: 132px;
+      height: 132px;
+    }
   }
   img {
     display: block;

@@ -11,8 +11,10 @@
   import { sourceMeta } from '../lib/sources.js';
   import { shareTrack, trackLinks } from '../lib/actions.js';
   import { bigCover } from '../lib/covers.js';
-  import { fmtTime, hue, playlistHref } from '../lib/util.js';
+  import { fmtTime, hue } from '../lib/util.js';
   import { mouseDevice } from '../lib/input.js';
+  import ArtistLinks from './ArtistLinks.svelte';
+  import { store } from '../lib/store.svelte.js';
 
   let scrub = $state(null); // seconds, while dragging the seek bar
 
@@ -34,7 +36,7 @@
   const vol = $derived(player.muted ? 0 : player.volume);
   const via = $derived(player.source ? sourceMeta(player.source) : null);
   const docked = $derived(!player.parked && player.dockable);
-  const from = $derived(player.context.playlistId);
+  const from = $derived(player.contextHref); // (where it's playing from: a playlist, an artist's page…)
   const links = $derived(trackLinks(track, player.source));
   const shareTitle = $derived(
     !links.length ? 'Nothing to share: this track only has a local file' : links.length === 1 ? `Copy the ${links[0].label} link` : 'Copy a link to share',
@@ -42,7 +44,7 @@
 
   function showCover() {
     if (!track?.cover) return;
-    ui.coverView = { src: bigCover(track.cover), small: track.cover, title: track.title, sub: [track.artist, track.album].filter(Boolean).join(' · ') };
+    ui.coverView = { src: bigCover(track.cover), small: track.cover, title: track.title, track };
   }
   // (The panel closes when you click outside it; this button toggles it.)
   const toggleInfo = (e) => {
@@ -67,14 +69,17 @@
       {/if}
       <div class="np-text">
         {#if from}
-          <a class="np-title link" href={playlistHref(from)} title="Go to {player.context.label}">{track.title}</a>
+          <a class="np-title link" href={from} title="Go to {player.context.label}">{track.title}</a>
         {:else}
           <button class="np-title link" title="About this track" onclick={toggleInfo}>{track.title}</button>
         {/if}
+        <!-- (Their pages in your library. "via …" below opens About this track.) -->
         <div class="np-artist">
-          <button class="link" title="About this track" onclick={toggleInfo}>{track.artist || 'Unknown artist'}</button>{#if track.album}<span
-              class="sep">·</span
-            ><button class="link" title="About this track" onclick={toggleInfo}>{track.album}</button>{/if}
+          <ArtistLinks field={track.artist} />{#if track.album}<span class="sep">·</span><a
+              class="link"
+              href={store.albumHrefOf(track)}
+              title="Your tracks from {track.album}">{track.album}</a
+            >{/if}
         </div>
         {#if via}
           <button class={['via', 'link', { loading: player.loading }]} style:--c={via.color} title="About this track" onclick={toggleInfo}>
@@ -250,7 +255,8 @@
     text-overflow: ellipsis;
     white-space: nowrap;
   }
-  /* Title, artist, album and "via": click for more (the title goes to where it's playing from). */
+  /* The title goes to where it's playing from, the artist and album to their pages, "via" opens
+     About this track. */
   .link {
     padding: 0;
     color: inherit;

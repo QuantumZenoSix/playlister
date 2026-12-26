@@ -8,15 +8,14 @@
   import { mouseDevice, touchInput } from '../lib/input.js';
   import { fmtTime, playlistHref } from '../lib/util.js';
   import PlaylistCover from './PlaylistCover.svelte';
+  import ArtistLinks from './ArtistLinks.svelte';
 
-  /** Artist and album names open their Spotify page (or a Spotify search) in a new tab. */
-  const linkProps = {
-    target: '_blank',
-    rel: 'noopener noreferrer',
-    draggable: 'false',
-    onclick: (e) => e.stopPropagation(), // not a row click (selection)
-    ondblclick: (e) => e.stopPropagation(), // …nor a double-click (play)
-  };
+  /**
+   * Artist and album names open their page in the library (names.js); playlist names, the playlist.
+   * A click on one isn't a row click (selection), nor a double-click (play).
+   */
+  const stop = (e) => e.stopPropagation();
+  const linkProps = { draggable: 'false', onclick: stop, ondblclick: stop };
   import { chooseLocalFile } from '../lib/actions.js';
 
   /**
@@ -38,7 +37,6 @@
     }
     return out;
   }
-  const spotifyPage = (kind) => `/api/go/spotify/${kind}/${encodeURIComponent(track.id)}`;
 
   const tags = $derived(showLists ? track.playlists.map((id) => ({ id, name: store.playlistName(id) })) : []);
 
@@ -130,19 +128,13 @@
               >{/each}
           </span>
         {/if}
-        {#if track.artist}
-          <a class="artist link" href={spotifyPage('artist')} {...linkProps} title="{track.artist} on Spotify"
-            >{@render marked(track.artist, hits?.artist)}</a
-          >
-        {:else}
-          <span class="artist">Unknown artist</span>
-        {/if}
+        <span class="artist"><ArtistLinks field={track.artist} hits={hits?.artist} onclick={stop} ondblclick={stop} /></span>
       </span>
     </div>
   </div>
 
   <div class="c-album">
-    {#if track.album}<a class="link" href={spotifyPage('album')} {...linkProps} title="{track.album} on Spotify"
+    {#if track.album}<a class="link" href={store.albumHrefOf(track)} {...linkProps} title="Your tracks from {track.album}"
         >{@render marked(track.album, hits?.album)}</a
       >{/if}
   </div>
@@ -204,9 +196,11 @@
     -webkit-touch-callout: none; /* (a long press opens the track's menu, not the browser's) */
     -webkit-tap-highlight-color: transparent;
   }
-  /* Touch: the artist and album are part of the row (a tap plays it), not links to Spotify. */
+  /* Touch: the artist and album are part of the row (a tap plays it), not links: the track's sheet
+     (press and hold, or ⋯) has them. */
   @media (hover: none) {
-    .row .link {
+    .row .link,
+    .row :global(.name-link) {
       pointer-events: none;
     }
   }

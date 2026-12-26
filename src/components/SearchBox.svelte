@@ -14,7 +14,7 @@
     id="track-search"
     bind:value={store.query}
     type="search"
-    placeholder="Find in {store.currentList ? 'this playlist' : 'your library'}…"
+    placeholder="Find in {store.currentList ? 'this playlist' : store.named?.album ? 'this album' : store.named ? 'their tracks' : 'your library'}…"
     aria-label="Find tracks"
     autocomplete="off"
     spellcheck="false"

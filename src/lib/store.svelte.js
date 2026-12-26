@@ -1,13 +1,23 @@
 import { api, apiIfChanged } from './api.js';
-import { hue } from './util.js';
+import { hue, playlistHref } from './util.js';
 import { playlistCovers } from './covers.js';
 import { fuzzyMatch, terms } from './fuzzy.js';
 import { later } from './later.js';
+import { ArtistNames, albumHref, artistHref, nameKey } from './names.js';
 
-/** #/ (or nothing): Home; #/all: All tracks; #/stats; #/p/<id>: a playlist. */
+/**
+ * #/ (or nothing): Home; #/all: All tracks; #/stats; #/p/<id>: a playlist. All tracks can be
+ * narrowed to an artist or an album (see names.js): #/all?artist=…, #/all?album=…&artist=….
+ */
 export function parseRoute(hash = location.hash) {
   const h = hash.replace(/^#\/?/, '');
   if (h === 'all') return { kind: 'all' };
+  if (h.startsWith('all?')) {
+    const q = new URLSearchParams(h.slice(4));
+    const artist = (q.get('artist') ?? '').trim();
+    const album = (q.get('album') ?? '').trim();
+    return artist || album ? { kind: 'all', artist, album } : { kind: 'all' };
+  }
   if (h === 'stats') return { kind: 'stats' };
   if (h.startsWith('p/')) {
     try {
@@ -83,6 +93,8 @@ class Store {
   filters = $state({}); // { [source]: 'off' }: sources switched off (the pills under a playlist's title); their tracks are hidden
 
   byId = $derived(new Map(this.tracks.map((t) => [t.id, t])));
+  /** The library's artists: each track's artist field split into artists (see names.js). */
+  artists = $derived(new ArtistNames(this.tracks));
   listById = $derived(new Map(this.lists.map((l) => [l.id, l])));
 
   folderById = $derived(new Map(this.folders.map((f) => [f.id, f])));
@@ -104,8 +116,31 @@ class Store {
 
   currentList = $derived(this.view.kind === 'playlist' ? (this.listById.get(this.view.id) ?? null) : null);
 
+  /** An artist's or album's page (All tracks narrowed to it), or null. */
+  named = $derived(this.view.kind === 'all' && (this.view.artist || this.view.album) ? { artist: this.view.artist, album: this.view.album } : null);
+
+  /**
+   * Whether a track is on the album named `album`, and (when `artist` is given) by that artist: an
+   * album is told apart from others of the same name by its artist.
+   */
+  onAlbum = (t, album, artist = '') => nameKey(t.album) === nameKey(album) && (!artist || this.artists.has(t.artist, artist));
+  /** onAlbum for many tracks: (t) → boolean. */
+  albumMatcher(album, artist = '') {
+    const key = nameKey(album);
+    const by = artist ? this.artists.matcher(artist) : () => true;
+    return (t) => nameKey(t.album) === key && by(t.artist);
+  }
+  /** A track's album page, the album told apart by the track's (first) artist ('' with no album). */
+  albumHrefOf = (t) => (String(t?.album ?? '').trim() ? albumHref(t.album, this.artists.first(t.artist)) : '');
+
   baseTracks = $derived.by(() => {
     if (this.view.kind === 'stats' || this.view.kind === 'home') return []; // (no track list there)
+    const named = this.named;
+    if (named?.album) return this.tracks.filter(this.albumMatcher(named.album, named.artist));
+    if (named) {
+      const by = this.artists.matcher(named.artist);
+      return this.tracks.filter((t) => by(t.artist));
+    }
     if (this.view.kind !== 'playlist') return this.tracks;
     return (this.currentList?.ids ?? []).map((id) => this.byId.get(id)).filter(Boolean);
   });
@@ -140,9 +175,28 @@ class Store {
   });
 
   viewTitle = $derived(
-    this.view.kind === 'playlist' ? (this.currentList?.name ?? 'Playlist') : ({ stats: 'Stats', home: 'Home' }[this.view.kind] ?? 'All tracks'),
+    this.view.kind === 'playlist'
+      ? (this.currentList?.name ?? 'Playlist')
+      : this.named
+        ? // (An album's name as its tracks spell it: the link may differ in case.)
+          this.named.album
+          ? (this.baseTracks[0]?.album ?? this.named.album)
+          : this.named.artist
+        : ({ stats: 'Stats', home: 'Home' }[this.view.kind] ?? 'All tracks'),
   );
-  viewHue = $derived(this.view.kind === 'playlist' && this.currentList ? hue(this.currentList.name) : 258); // (the accent until it's known)
+  viewHue = $derived(
+    this.view.kind === 'playlist' && this.currentList ? hue(this.currentList.name) : this.named ? hue(this.named.album || this.named.artist) : 258, // (the accent until it's known)
+  );
+  /** Where this view is (for "Playing from …" links back to it). */
+  viewHref = $derived(
+    this.view.kind === 'playlist'
+      ? playlistHref(this.view.id)
+      : this.named
+        ? this.named.album
+          ? albumHref(this.named.album, this.named.artist)
+          : artistHref(this.named.artist)
+        : { all: '#/all', stats: '#/stats' }[this.view.kind] ?? '#/',
+  );
   hasFilters = $derived(this.query.trim() !== '' || Object.keys(this.filters).length > 0);
   /** Drag-and-drop reordering only makes sense on an unsorted, unfiltered playlist. */
   canReorder = $derived(this.view.kind === 'playlist' && !this.sort && !this.hasFilters);

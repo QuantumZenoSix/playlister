@@ -316,7 +316,14 @@ export function summarize(plays, { period = 'month', tz = '', now = Date.now(), 
     recent: plays
       .slice(-12)
       .reverse()
-      .map((p) => ({ ...trackInfo(p), at: p.played_at, seconds: p.seconds, source: p.source, playlist: p.playlist_id ? lists.get(p.playlist_id) || p.playlist : '' })),
+      .map((p) => ({
+        ...trackInfo(p),
+        at: p.played_at,
+        seconds: p.seconds,
+        source: p.source,
+        playlist: p.playlist_id ? lists.get(p.playlist_id) || p.playlist : '',
+        playlistId: p.playlist_id && lists.has(p.playlist_id) ? p.playlist_id : null, // (to link to it, while it's there)
+      })),
   };
 }
 

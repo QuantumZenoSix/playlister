@@ -41,7 +41,7 @@ export const ui = $state({
   sidebarSort: SIDEBAR_SORTS[stored(SIDEBAR_SORT)] ? stored(SIDEBAR_SORT) : 'custom', // see SIDEBAR_SORTS
   renaming: null, // { kind: 'playlist' | 'folder', id, where: 'sidebar' | 'hero' }: a name being edited in place
   nowPlaying: false, // the now-playing panel (above the player)
-  coverView: null, // { src, title, sub }: a cover shown large
+  coverView: null, // { src, small, title, track }: a cover shown large (CoverView)
   track: null, // TrackDialog: { mode: 'edit', track } | { mode: 'new', draft, playlistId, note }
   settings: false,
   startOver: false,

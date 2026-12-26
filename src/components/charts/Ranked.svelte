@@ -1,8 +1,12 @@
 <script>
+  import ArtistLinks from '../ArtistLinks.svelte';
+
   /**
    * A ranked list: per row its place, a picture, a name (and a line under it), a bar as long as its
-   * share of the first one's, and its figure. Rows with `run` are buttons (play, open, search).
-   * rows: [{ key, name, sub?, value, figure, run?, title? }]; `art(row)` draws the picture.
+   * share of the first one's, and its figure. Rows with `run` do something when clicked (play,
+   * open a page), anywhere on them but the artists' names in the line under the name (`by`: an
+   * artist field, each artist a link to their page; then `sub`).
+   * rows: [{ key, name, by?, sub?, value, figure, run?, title? }]; `art(row)` draws the picture.
    */
   let { rows = [], art = null, empty = 'Nothing yet' } = $props();
   const max = $derived(Math.max(1, ...rows.map((r) => r.value)));
@@ -13,7 +17,9 @@
     {#each rows as r, i (r.key)}
       <li>
         {#if r.run}
-          <button type="button" class="row" title={r.title} onclick={r.run}>{@render inner(r, i)}</button>
+          <div class="row runs">
+            <button type="button" class="hit" title={r.title} aria-label={r.title || r.name} onclick={r.run}></button>{@render inner(r, i)}
+          </div>
         {:else}
           <div class="row" title={r.title}>{@render inner(r, i)}</div>
         {/if}
@@ -29,7 +35,7 @@
   {#if art}<span class="art">{@render art(r)}</span>{/if}
   <span class="what">
     <b>{r.name}</b>
-    {#if r.sub}<small>{r.sub}</small>{/if}
+    {#if r.by || r.sub}<small>{#if r.by}<ArtistLinks field={r.by} />{#if r.sub}{' · '}{/if}{/if}{r.sub ?? ''}</small>{/if}
   </span>
   <span class="meter" aria-hidden="true"><i style:width="{(r.value / max) * 100}%"></i></span>
   <span class="fig">{r.figure}</span>
@@ -58,9 +64,27 @@
   .row:not(:has(.art)) {
     grid-template-columns: 18px minmax(0, 1fr) minmax(48px, 30%) 68px;
   }
-  button.row:hover,
-  button.row:focus-visible {
+  /* (The button lies under the whole row; what's on it lets clicks through, but the artists' links.) */
+  .runs {
+    position: relative;
+  }
+  .hit {
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+  }
+  .runs > :not(.hit) {
+    position: relative;
+    pointer-events: none;
+  }
+  .runs :global(.name-link) {
+    pointer-events: auto;
+  }
+  .runs:hover,
+  .runs:has(.hit:focus-visible) {
     background: var(--hover-strong);
+  }
+  .hit:focus-visible {
     outline: none;
   }
   .n {

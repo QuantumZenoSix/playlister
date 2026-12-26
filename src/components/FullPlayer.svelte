@@ -12,6 +12,8 @@
   import { addTracks, editTrack, playlistTargets, promptNewPlaylist, shareTrack, trackLinks } from '../lib/actions.js';
   import { fmtTime, hue, playlistHref } from '../lib/util.js';
   import { swallowNextClick } from '../lib/input.js';
+  import ArtistLinks from './ArtistLinks.svelte';
+  import { artistHref } from '../lib/names.js';
 
   /**
    * The full-screen player (phones; the mini player opens it, like Spotify's): big artwork (or the
@@ -51,7 +53,12 @@
     closeFullPlayer({ leaving: true });
     location.hash = href;
   }
-  const mainArtist = (t) => String(t?.artist ?? '').split(/\s*(?:,|;|&|\sfeat\.?\s|\sft\.?\s)\s*/i)[0];
+  const mainArtist = (t) => store.artists.first(t?.artist);
+  /** A link's click: this view closes, then the page opens (see goTo). */
+  const follow = (e) => {
+    e.preventDefault();
+    goTo(e.currentTarget.getAttribute('href'));
+  };
 
   function menu(e) {
     const t = track;
@@ -86,7 +93,8 @@
         },
         { label: 'About this track', icon: 'help', run: () => (ui.nowPlaying = true) },
         ...(from ? [{ label: `Go to ${from.name}`, icon: 'library', run: () => goTo(playlistHref(from.id)) }] : []),
-        ...(mainArtist(t) ? [{ label: `More by ${mainArtist(t)}`, icon: 'search', run: () => (closeFullPlayer({ leaving: true }), store.searchEverywhere(mainArtist(t))) }] : []),
+        ...(mainArtist(t) ? [{ label: `More by ${mainArtist(t)}`, icon: 'artist', run: () => goTo(artistHref(mainArtist(t))) }] : []),
+        ...(t.album ? [{ label: 'Go to album', hint: t.album, icon: 'disc', run: () => goTo(store.albumHrefOf(t)) }] : []),
         '-',
         { label: 'Edit details…', icon: 'edit', run: () => editTrack(t) },
         { label: 'Choose cover…', icon: 'image', run: () => (ui.coverPicker = { trackId: t.id }) },
@@ -115,7 +123,7 @@
   let press = null; // { id, x, y, t, el, axis, sideways, down, lastX, lastT, v }
 
   function onpress(e, { sideways = false, down = false } = {}) {
-    if (e.button > 0 || press || settling || e.target.closest('button:not(.names), a, input')) return;
+    if (e.button > 0 || press || settling || e.target.closest('button:not(.names-btn), a, input')) return;
     const now = performance.now();
     press = { id: e.pointerId, x: e.clientX, y: e.clientY, t: now, el: e.currentTarget, axis: null, sideways, down, lastX: e.clientX, lastT: now, v: 0 };
   }
@@ -227,8 +235,8 @@
       <div class="from">
         {#if player.context.label}
           <small>{from ? 'Playing from playlist' : player.from === 'queue' ? 'Playing from your queue' : 'Playing from'}</small>
-          {#if from}
-            <button class="from-name" onclick={() => goTo(playlistHref(from.id))}>{from.name}</button>
+          {#if player.contextHref}
+            <button class="from-name" onclick={() => goTo(player.contextHref)}>{from?.name ?? player.context.label}</button>
           {:else}
             <span class="from-name">{player.context.label}</span>
           {/if}
@@ -255,10 +263,17 @@
 
     <!-- svelte-ignore a11y_no_static_element_interactions -->
     <div class="meta" onpointerdown={(e) => onpress(e, { sideways: true })} onpointermove={onmove} onpointerup={onlift} onpointercancel={onlift}>
-      <button class="names" title="About this track" onclick={() => (ui.nowPlaying = true)}>
-        <b>{track.title || 'Untitled'}</b>
-        <span>{[track.artist || 'Unknown artist', track.album].filter(Boolean).join(' · ')}</span>
-      </button>
+      <div class="names">
+        <button class="names-btn" title="About this track" onclick={() => (ui.nowPlaying = true)}><b>{track.title || 'Untitled'}</b></button>
+        <span class="by"
+          ><ArtistLinks field={track.artist} onclick={follow} />{#if track.album}{' · '}<a
+              class="album"
+              href={store.albumHrefOf(track)}
+              title="Your tracks from {track.album}"
+              onclick={follow}>{track.album}</a
+            >{/if}</span
+        >
+      </div>
       <button
         class="icon-btn"
         aria-label="Share"
@@ -431,8 +446,13 @@
     min-width: 0;
     text-align: left;
   }
+  .names-btn {
+    display: grid;
+    min-width: 0;
+    text-align: left;
+  }
   .names b,
-  .names span {
+  .names .by {
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -442,9 +462,17 @@
     font-weight: 700;
     letter-spacing: -0.01em;
   }
-  .names span {
+  .names .by {
     color: var(--text-2);
     font-size: 14.5px;
+  }
+  .album {
+    color: inherit;
+    text-underline-offset: 2px;
+  }
+  .album:hover {
+    color: var(--text);
+    text-decoration: underline;
   }
   .meta .icon-btn {
     width: 44px;

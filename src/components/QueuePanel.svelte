@@ -7,9 +7,11 @@
   import { ui, anyDialogOpen } from '../lib/ui.svelte.js';
   import { drag } from '../lib/dnd.svelte.js';
   import { sourceMeta } from '../lib/sources.js';
-  import { fmtCount, fmtTime, playlistHref } from '../lib/util.js';
+  import { fmtCount, fmtTime } from '../lib/util.js';
   import { queueTracks } from '../lib/actions.js';
   import { inWindow } from '../lib/toplayer.js';
+  import { touchInput } from '../lib/input.js';
+  import ArtistLinks from './ArtistLinks.svelte';
 
   /**
    * The queue, like Spotify's: what's playing, "Next in queue" (tracks you queued: drag to reorder,
@@ -20,6 +22,8 @@
   const queued = $derived(player.upNext.map((q) => ({ ...q, t: store.byId.get(q.id) })).filter((q) => q.t));
   const more = $derived(player.upcomingCount - player.upcoming.length);
   const via = $derived(player.source ? sourceMeta(player.source) : null);
+  /** Following a link (an artist, where it's playing from) on a touch screen, where this covers the list: it closes, for the page to show. */
+  const leave = () => touchInput() && (ui.queueOpen = false);
 
   let dragKey = $state(null); // a queued track being reordered
   let dropAt = $state(-1); // where it (or tracks from a list) would land in "Next in queue"
@@ -104,7 +108,7 @@
           <TrackArt track={now} size={44} />
           <span class="names">
             <b>{now.title}</b>
-            <small>{now.artist || 'Unknown artist'}{via ? ` · via ${via.label}` : ''}</small>
+            <small><ArtistLinks field={now.artist} onclick={leave} />{via ? ` · via ${via.label}` : ''}</small>
           </span>
           <span class="len">{len(now)}</span>
         </div>
@@ -124,13 +128,12 @@
               ondragend={reset}
               ondragover={(e) => rowDragOver(e, i)}
             >
-              <button class="play" title="Play now" onclick={() => player.playQueued(q.key)}>
-                <TrackArt track={q.t} size={40} />
-                <span class="names">
-                  <b>{q.t.title}</b>
-                  <small>{q.t.artist || 'Unknown artist'}</small>
-                </span>
-              </button>
+              <button class="play" title="Play now" aria-label="Play {q.t.title} now" onclick={() => player.playQueued(q.key)}></button>
+              <span class="art"><TrackArt track={q.t} size={40} /></span>
+              <span class="names">
+                <b>{q.t.title}</b>
+                <small><ArtistLinks field={q.t.artist} onclick={leave} /></small>
+              </span>
               <span class="len">{len(q.t)}</span>
               <button class="icon-btn xs x" aria-label="Remove from the queue" title="Remove from the queue" onclick={() => player.removeFromQueue(q.key)}>
                 <Icon name="x" />
@@ -149,18 +152,17 @@
       {#if player.upcoming.length}
         <h3 class="from">
           Next from:
-          {#if player.context.playlistId}<a href={playlistHref(player.context.playlistId)}>{player.context.label}</a>{:else}{player.context.label}{/if}
+          {#if player.contextHref}<a href={player.contextHref} onclick={leave}>{player.context.label}</a>{:else}{player.context.label}{/if}
         </h3>
         <ol class="list">
           {#each player.upcoming as u (u.index)}
             <li class="row">
-              <button class="play" title="Play now" onclick={() => player.playContextAt(u.index)}>
-                <TrackArt track={u.t} size={40} />
-                <span class="names">
-                  <b>{u.t.title}</b>
-                  <small>{u.t.artist || 'Unknown artist'}</small>
-                </span>
-              </button>
+              <button class="play" title="Play now" aria-label="Play {u.t.title} now" onclick={() => player.playContextAt(u.index)}></button>
+              <span class="art"><TrackArt track={u.t} size={40} /></span>
+              <span class="names">
+                <b>{u.t.title}</b>
+                <small><ArtistLinks field={u.t.artist} onclick={leave} /></small>
+              </span>
               <span class="len">{len(u.t)}</span>
             </li>
           {/each}
@@ -288,20 +290,33 @@
   .row.drop-after::after {
     bottom: -1px;
   }
+  /* A row plays when clicked anywhere (the button under it all), except on an artist's name (a
+     link to their page) or ✕. */
   .play {
-    display: flex;
-    flex: 1;
-    align-items: center;
-    gap: 12px;
-    min-width: 0;
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+  }
+  .row > :not(.play) {
+    position: relative;
+    pointer-events: none;
+  }
+  .row > .x,
+  .names :global(a) {
+    pointer-events: auto;
+  }
+  .art {
+    display: grid;
     padding: 2px;
-    text-align: left;
   }
   .names {
     display: flex;
     flex: 1;
     flex-direction: column;
     min-width: 0;
+  }
+  .row:not(.now) .names {
+    margin-left: 4px;
   }
   .names b,
   .names small {

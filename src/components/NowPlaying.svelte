@@ -15,6 +15,8 @@
   import { editTrack } from '../lib/actions.js';
   import { copies } from '../lib/copies.svelte.js';
   import { swallowNextClick } from '../lib/input.js';
+  import ArtistLinks from './ArtistLinks.svelte';
+  import { artistHref } from '../lib/names.js';
 
   /**
    * More about the playing track (the player's artist, album or "via"): its details, every source
@@ -50,21 +52,17 @@
   );
   const lists = $derived((track?.playlists ?? []).map((id) => ({ id, name: store.playlistName(id) })).filter((l) => l.name));
   const spotifyPage = (kind) => `/api/go/spotify/${kind}/${encodeURIComponent(track.id)}`;
-  const mainArtist = $derived(String(track?.artist ?? '').split(/\s*(?:,|;|&|\sfeat\.?\s|\sft\.?\s)\s*/i)[0]);
+  const mainArtist = $derived(store.artists.first(track?.artist));
   const close = () => (ui.nowPlaying = false);
 
-  function moreByArtist() {
-    close();
-    store.searchEverywhere(mainArtist);
-  }
-
   function showCover() {
-    if (track?.cover) ui.coverView = { src: bigCover(track.cover), small: track.cover, title: track.title, sub: [track.artist, track.album].filter(Boolean).join(' · ') };
+    if (track?.cover) ui.coverView = { src: bigCover(track.cover), small: track.cover, title: track.title, track };
   }
 
   // A press outside closes it, and does only that (it doesn't play the track under it, say).
   function onwindowdown(e) {
-    if (ui.nowPlaying && panel && !panel.contains(e.target) && !e.target.closest?.('.menu')) {
+    // (Not a press on the cover shown large over it: that closes the cover, and this stays.)
+    if (ui.nowPlaying && panel && !panel.contains(e.target) && !e.target.closest?.('.menu, .lightbox')) {
       close();
       swallowNextClick();
     }
@@ -89,8 +87,10 @@
       {/if}
       <div class="what">
         <b class="title">{track.title}</b>
-        {#if track.artist}<span class="by"><ArtistArt name={track.artist} title={track.title} size="mini" />{track.artist}</span>{/if}
-        {#if track.album}<span class="dim">{track.album}</span>{/if}
+        {#if track.artist}<span class="by"
+            ><ArtistArt name={track.artist} title={track.title} size="mini" /><span class="names"><ArtistLinks field={track.artist} onclick={close} /></span></span
+          >{/if}
+        {#if track.album}<a class="dim album" href={store.albumHrefOf(track)} title="Your tracks from {track.album}" onclick={close}>{track.album}</a>{/if}
         <span class="dim small">
           {Number(track.duration) > 0 ? fmtTime(Number(track.duration)) : ''}{track.added_at ? `${Number(track.duration) > 0 ? ' · ' : ''}added ${track.added_at}` : ''}
         </span>
@@ -123,11 +123,11 @@
       </ul>
     </section>
 
-    {#if player.context.playlistId || lists.length}
+    {#if player.contextHref || lists.length}
       <section>
-        {#if player.context.playlistId}
+        {#if player.contextHref}
           <h4>Playing from</h4>
-          <p><a class="list" href={playlistHref(player.context.playlistId)} onclick={close}>{player.context.label}</a></p>
+          <p><a class="list" href={player.contextHref} onclick={close}>{player.context.label}</a></p>
         {/if}
         {#if lists.length}
           <h4>In {lists.length === 1 ? 'a playlist' : `${lists.length} playlists`}</h4>
@@ -142,7 +142,7 @@
     {/if}
 
     <footer>
-      {#if mainArtist}<button class="btn ghost sm" title="More by {mainArtist}" onclick={moreByArtist}><Icon name="search" /><span class="t">More by {mainArtist}</span></button>{/if}
+      {#if mainArtist}<a class="btn ghost sm" href={artistHref(mainArtist)} title="Your tracks by {mainArtist}" onclick={close}><Icon name="artist" /><span class="t">More by {mainArtist}</span></a>{/if}
       {#if track.artist}<a class="btn ghost sm" href={spotifyPage('artist')} target="_blank" rel="noopener noreferrer"><Icon name="spotify" />Artist</a>{/if}
       {#if track.album}<a class="btn ghost sm" href={spotifyPage('album')} target="_blank" rel="noopener noreferrer"><Icon name="spotify" />Album</a>{/if}
       <button class="btn ghost sm" onclick={() => (close(), (ui.coverPicker = { trackId: track.id }))}><Icon name="image" />Choose cover…</button>
@@ -348,5 +348,15 @@
     align-items: center;
     gap: 6px;
     min-width: 0;
+  }
+  .by .names {
+    min-width: 0;
+  }
+  .album {
+    text-underline-offset: 2px;
+  }
+  .album:hover {
+    color: var(--text);
+    text-decoration: underline;
   }
 </style>

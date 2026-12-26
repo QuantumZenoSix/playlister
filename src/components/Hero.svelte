@@ -5,6 +5,10 @@
   import PlaylistCover from './PlaylistCover.svelte';
   import SearchBox from './SearchBox.svelte';
   import InlineName from './InlineName.svelte';
+  import ArtistArt from './ArtistArt.svelte';
+  import ArtistLinks from './ArtistLinks.svelte';
+  import TrackArt from './TrackArt.svelte';
+  import { albumHref, nameKey, spotifySearch } from '../lib/names.js';
   import { store } from '../lib/store.svelte.js';
   import { player, isPlayable, spotifyPlayback } from '../lib/player.svelte.js';
   import { sourceMeta } from '../lib/sources.js';
@@ -20,6 +24,42 @@
 
   const view = $derived(store.view);
   const base = $derived(store.baseTracks);
+
+  // ── An artist's or album's page (All tracks narrowed to it: see names.js) ──
+  const named = $derived(store.named);
+  /** The album's cover: its first track with one. */
+  const albumCover = $derived(named?.album ? (base.find((t) => t.cover) ?? base[0] ?? { album: named.album, title: named.album }) : null);
+  /** Who the album is by: the artist it was opened for, else the artists on it (each once, by their first artist). */
+  const albumBy = $derived.by(() => {
+    if (!named?.album) return [];
+    if (named.artist) return [named.artist];
+    const seen = new Map();
+    for (const t of base) {
+      const a = store.artists.first(t.artist);
+      if (a && !seen.has(nameKey(a))) seen.set(nameKey(a), a);
+    }
+    return [...seen.values()];
+  });
+  /**
+   * Tracks on an album of the same name by other artists: a soundtrack's or compilation's other
+   * artists, or another band's album of that name. One click shows them all.
+   */
+  const otherArtists = $derived.by(() => {
+    if (!named?.album || !named.artist) return [];
+    const key = nameKey(named.album);
+    const by = store.artists.matcher(named.artist);
+    return store.tracks.filter((t) => nameKey(t.album) === key && !by(t.artist));
+  });
+  /** On Spotify: the page of a track's artist or album here (one linked to Spotify), else a Spotify search. */
+  const spotifyPage = $derived.by(() => {
+    if (!named) return null;
+    if (named.album) {
+      const t = base.find((x) => x.spotify);
+      return t ? `/api/go/spotify/album/${encodeURIComponent(t.id)}` : spotifySearch(`${named.album} ${named.artist}`, 'albums');
+    }
+    const t = base.find((x) => x.spotify && nameKey(store.artists.first(x.artist)) === nameKey(named.artist));
+    return t ? `/api/go/spotify/artist/${encodeURIComponent(t.id)}` : spotifySearch(named.artist, 'artists');
+  });
   const brokenLocal = $derived(base.filter((t) => t.local && t.local_status !== 'ok').length);
   const length = $derived.by(() => {
     let total = 0;
@@ -123,12 +163,21 @@
       </div>
     {:else if view.kind === 'playlist'}
       <PlaylistCover id={store.currentList?.id} name={store.viewTitle} size="lg" onpick={store.currentList ? playCover : null} tip={coverTip} />
+    {:else if named?.album}
+      <span class="album-art"><TrackArt track={albumCover} size={320} /></span>
+    {:else if named}
+      <ArtistArt name={named.artist} title={base[0]?.title ?? ''} size="lg" />
     {:else}
       <Cover size="lg" h={store.viewHue} icon="library" />
     {/if}
     {#if store.loaded}
     <div class="info">
-      <div class="eyebrow">{view.kind === 'playlist' ? 'Playlist' : 'Library'}</div>
+      <div class="eyebrow">
+        {#if named}<a class="up" href="#/all" title="All tracks">Library</a><span class="crumb">›</span>{named.album ? 'Album' : 'Artist'}{:else}{view.kind ===
+          'playlist'
+            ? 'Playlist'
+            : 'Library'}{/if}
+      </div>
       {#if store.currentList && ui.renaming?.where === 'hero' && ui.renaming.id === store.currentList.id}
         <h1>
           <InlineName
@@ -150,10 +199,15 @@
           >
         </h1>
       {:else}
-        <h1>{store.viewTitle}</h1>
+        <h1 class={{ long: named && store.viewTitle.length > 24 }}>{store.viewTitle}</h1>
       {/if}
       {#if store.currentList?.description}<p class="desc">{store.currentList.description}</p>{/if}
       <div class="meta">
+        {#if albumBy.length}
+          <span class="by"
+            >by {#if albumBy.length <= 3}<ArtistLinks field={albumBy.join(', ')} />{:else}{fmtCount(albumBy.length)} artists{/if}</span
+          ><span class="dot">•</span>
+        {/if}
         <span>{fmtCount(base.length)} {base.length === 1 ? 'track' : 'tracks'}</span>
         {#if length.total}
           <span class="dot">•</span>
@@ -161,8 +215,18 @@
             {length.unknown ? 'over ' : ''}{fmtLong(length.total)}
           </span>
         {/if}
-        {#if view.kind === 'all' && store.lists.length}
+        {#if view.kind === 'all' && !named && store.lists.length}
           <span class="dot">•</span><span>{store.lists.length} playlists</span>
+        {/if}
+        {#if otherArtists.length}
+          <span class="dot">•</span>
+          <a class="more" href={albumHref(named.album)} title="Every track on an album named “{named.album}”: a soundtrack or compilation’s other artists, or another artist’s album of that name"
+            >{fmtCount(otherArtists.length)} more by other artists</a
+          >
+        {/if}
+        {#if spotifyPage}
+          <span class="dot">•</span>
+          <a class="more ext" href={spotifyPage} target="_blank" rel="noopener noreferrer" title="Open on Spotify"><Icon name="spotify" />Spotify</a>
         {/if}
         {#if brokenLocal}
           <span class="dot">•</span>
@@ -378,6 +442,61 @@
   .dot {
     opacity: 0.5;
   }
+  /* An artist's or album's page: the way back to all tracks, who the album is by, the rest of an
+     album of that name, Spotify. */
+  .up {
+    color: inherit;
+  }
+  .up:hover {
+    color: var(--text);
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+  .crumb {
+    margin: 0 6px;
+    opacity: 0.6;
+  }
+  .by {
+    min-width: 0;
+  }
+  .by :global(.name-link) {
+    color: var(--text);
+  }
+  .more {
+    color: inherit;
+    text-underline-offset: 3px;
+  }
+  .more:hover {
+    color: var(--text);
+    text-decoration: underline;
+  }
+  .ext {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+  }
+  .ext :global(svg) {
+    width: 14px;
+    height: 14px;
+    color: #1db954;
+  }
+  .album-art {
+    display: grid;
+    flex: none;
+  }
+  .album-art :global(.art) {
+    width: 200px;
+    height: 200px;
+    border-radius: 20px;
+    box-shadow: 0 30px 70px -20px rgb(0 0 0 / 0.7);
+  }
+  @media (max-width: 760px) {
+    .album-art :global(.art) {
+      width: 132px;
+      height: 132px;
+      border-radius: 16px;
+    }
+  }
   .warn {
     display: inline-flex;
     align-items: center;
@@ -505,10 +624,15 @@
     }
     .top > :global(.cover.lg),
     .top > :global(.mosaic.lg),
+    .top > :global(.artist.lg),
+    .album-art :global(.art),
     .skel-cover {
       width: min(55vw, 320px);
       height: min(55vw, 320px);
       border-radius: 16px;
+    }
+    .top > :global(.artist.lg) {
+      border-radius: 50%; /* (an artist's picture is round) */
     }
     .top > :global(.cover.lg svg) {
       font-size: min(18vw, 96px);

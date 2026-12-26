@@ -108,6 +108,29 @@ out of it on Spotify changes nothing here. What became of each track is kept in
 - **Sort** by clicking a column header; click again to reverse, a third time to go back to the
   playlist's own order.
 
+### Artists and albums
+
+**Artist, album and playlist names are links** wherever they appear: the track list, the player,
+the queue, *About this track*, the cover shown large, Stats, Home, and the message after adding
+tracks to a playlist. A playlist name opens the playlist; an artist or album opens its page, which
+is *All tracks* narrowed to them:
+
+- **An artist's page** has every track in your library that names them, with their picture, how
+  many tracks and how long, and a link to them on Spotify. A track with several artists counts for
+  each, and each artist's name in it is its own link. "feat." always separates artists; a comma,
+  semicolon or "&" only does when one of the names is an artist on their own somewhere in your
+  library. So "Earth, Wind & Fire" and "Zeal & Ardor" stay one band, and "John Zorn, TRIGGER" is two
+  artists (if you have other John Zorn tracks).
+- **An album's page** has the tracks on that album by that artist: albums with the same name by
+  different artists (several *Greatest Hits*) stay apart. When others share the name, *N more by
+  other artists* shows every track on an album of that name, which is what you want for a
+  soundtrack or a compilation.
+- Search, the source pills and sorting work as on any page. *Library ›* above the name (or Back)
+  returns to *All tracks*. ▶ plays the page, and the player's title then brings you back to it.
+- Right-click a track for *More by …* (the artist's page) and *Go to album*.
+- An artist or album with nothing in your library (one from the inbox, say) shows an empty page with
+  a link to search Spotify.
+
 ## Organizing
 
 - **Drag and drop** (with a mouse; on a touch screen, a press and hold gives much the same in its
@@ -182,8 +205,8 @@ Tracks imported from Spotify are **locked**: their title, artist and album stay 
 but all their links can be changed (add a local file or YouTube/Bandcamp/SoundCloud links; change or remove the
 Spotify link too). Tracks you add yourself are fully editable (right-click → *Edit details…*).
 
-**Artist and album names** open their page on Spotify in a new tab (for tracks without a Spotify
-link, a Spotify search for them).
+**Artist and album names** open their page in your library ([Artists and albums](#artists-and-albums)).
+Their page has a link to them on Spotify, and so does *About this track*.
 
 ## Covers
 
@@ -222,12 +245,15 @@ link, a Spotify search for them).
 - **Which source plays:** a track with several (Spotify, YouTube, Bandcamp, SoundCloud, a local file) plays from
   the first it has in **Settings → Playback**, where you can drag them into any order (or use the
   arrows), say local files first. [More](sources-and-playback.md#how-a-source-is-chosen).
-- **The title** takes you to the playlist the track is playing from.
-- **The artist, album or "via …"** opens a panel about the track: its details; every source it has
+- **The title** takes you back to where the track is playing from: the playlist, or the artist's
+  or album's page, *All tracks* or Stats.
+- **The artist and album** open their pages ([Artists and albums](#artists-and-albums)).
+- **"via …"** opens a panel about the track: its details; every source it has
   (the one playing, the others with *Play from here*, and any that won't play here, with the
   reason); links to it on each service; for a local file, its path and whether it plays from a copy
-  on this computer; where it's playing from and the playlists it's in; and *More by the artist* (finds
-  their tracks in your library), the artist and album on Spotify, *Choose cover…* and *Details…*.
+  on this computer; where it's playing from and the playlists it's in; and *More by the artist* (their
+  page), the artist and album on Spotify, *Choose cover…* and *Details…*. Its artist and album are
+  links too.
   A click outside or Esc closes it.
 - **The cover** shows it large. Esc or a click closes it.
 - **The seek bar** takes each track's colour, glows softly where it's at, and shows how much of the
@@ -317,9 +343,10 @@ Playlister works on a phone (or a tablet) in its browser; touch works like a mus
   [Full tracks or previews](spotify.md#full-tracks-or-previews). If a track waits rather than
   starting, press ▶ (browsers want a tap before a page makes sound).
 - **Smaller layout**: each track shows small icons for the sources it has by the artist (the one
-  playing is lit; a missing local file is red), and the source filters scroll sideways. A track's
-  artist and album aren't links to Spotify on a phone (they'd be too easy to tap by mistake): use
-  *More by …* in the menu or the player.
+  playing is lit; a missing local file is red), and the source filters scroll sideways. In the
+  track list, a track's artist and album aren't links on a phone (they'd be too easy to tap by
+  mistake: a tap plays the track). Its sheet (⋯, or press and hold) has them as links at the top,
+  with *More by …* and *Go to album*, and in the full-screen player they're links.
 
 ## Stats
 

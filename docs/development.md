@@ -101,6 +101,8 @@ src/                the page (Svelte 5)
     toplayer.js         keeps the player and its panels usable over an open window (followWindows)
     auth.svelte.js      the optional password: signed in or not, signing in and out
     artists.svelte.js   artists' pictures (from the server's cache)
+    names.js            artist and album pages (#/all?artist=…, #/all?album=…&artist=…): links, and an
+                        artist field split into its artists (store.artists)
     actions.js          what menus and buttons do (most user flows live here)
     ui.svelte.js        open dialogs, menus, prompts, the sidebar
     quiet.svelte.js     quiet linking for the open playlist
@@ -114,7 +116,8 @@ src/                the page (Svelte 5)
     covers.js           cover sizes and playlist mosaics
     sources.js          source names, colors, link parsing
     selection, dnd, undo, toast, ticker, api, icons, util
-  components/       Home, Sidebar, Hero (playlist header), TrackList/TrackRow, SearchBox, Player,
+  components/       Home, Sidebar, Hero (the header: a playlist's, All tracks', an artist's or
+                    album's), ArtistLinks (a track's artists, each a link), TrackList/TrackRow, SearchBox, Player,
                     SeekBar (glides between position reports; the track's colour, the loaded
                     part, hover time, drag, keys; opens into the waveform: about a bar per
                     2.8 px, contrast-stretched, tapered at both ends), FullPlayer (phones),

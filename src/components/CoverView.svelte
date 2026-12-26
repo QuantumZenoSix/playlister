@@ -3,12 +3,16 @@
   import Icon from './Icon.svelte';
   import { ui } from '../lib/ui.svelte.js';
   import { closeOnBack } from '../lib/input.js';
+  import { store } from '../lib/store.svelte.js';
+  import ArtistLinks from './ArtistLinks.svelte';
 
   /**
    * A cover shown large (the player's cover, or the now-playing panel's): the biggest version there
-   * is (falling back to the one shown if that won't load). A click anywhere, Esc or a phone's Back closes it.
-   * ui.coverView = { src, small, title, sub }
+   * is (falling back to the one shown if that won't load). A click anywhere, Esc or a phone's Back closes it;
+   * a click on the artist or album under it also goes to their page (and closes the panel it was opened from).
+   * ui.coverView = { src, small, title, track }
    */
+  const leave = () => (ui.nowPlaying = false);
   let failed = $state(false);
   const v = $derived(ui.coverView);
   const close = () => {
@@ -31,7 +35,14 @@
       <img src={failed ? v.small : v.src} alt="Cover of {v.title}" referrerpolicy="no-referrer" onerror={() => (failed = true)} />
       <figcaption>
         <b>{v.title}</b>
-        {#if v.sub}<span>{v.sub}</span>{/if}
+        {#if v.track}<span
+            ><ArtistLinks field={v.track.artist} onclick={leave} />{#if v.track.album}{' · '}<a
+                class="album"
+                href={store.albumHrefOf(v.track)}
+                title="Your tracks from {v.track.album}"
+                onclick={leave}>{v.track.album}</a
+              >{/if}</span
+          >{/if}
       </figcaption>
     </figure>
     <button class="icon-btn close" aria-label="Close" title="Close (Esc)"><Icon name="x" /></button>
@@ -77,6 +88,14 @@
   figcaption span {
     color: var(--text-2);
     font-size: 13px;
+  }
+  .album {
+    color: inherit;
+    text-underline-offset: 2px;
+  }
+  .album:hover {
+    color: var(--text);
+    text-decoration: underline;
   }
   .close {
     position: absolute;

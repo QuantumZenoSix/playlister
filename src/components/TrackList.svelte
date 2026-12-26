@@ -10,6 +10,7 @@
   import { drag, startDrag, endDrag } from '../lib/dnd.svelte.js';
   import { checkSpotify } from '../lib/spotifycheck.js';
   import { addFromLink, addFromLocal, moveEndItems, moveTo, newTrack, openTrackMenu, promptNewPlaylist, startReorder, trackMenuItems } from '../lib/actions.js';
+  import { spotifySearch } from '../lib/names.js';
 
   // Only the rows near the viewport are rendered — libraries run to thousands of tracks.
   const ROW_H = 60; // keep in sync with .row height in TrackRow
@@ -455,7 +456,9 @@
         Click to select · Shift/{navigator.platform.startsWith('Mac') ? '⌘' : 'Ctrl'}-click for more · right-click for options ·
         drag onto a playlist in the sidebar{store.canReorder ? ', or up and down to reorder' : ''}
       </p>
-      <p class="tip touch">Tap to play · press and hold for options, to select several, and to reorder the playlist</p>
+      <p class="tip touch">
+        Tap to play · press and hold for options{store.currentList ? ', to select several, and to reorder the playlist' : ' and to select several'}
+      </p>
     {/if}
   {:else if store.loaded}
     <div class="empty">
@@ -464,6 +467,19 @@
         <h3>No matching tracks</h3>
         <p>Nothing in {store.viewTitle} matches your search or source filters.</p>
         <button class="btn ghost" onclick={() => store.clearFilters()}>Clear filters</button>
+      {:else if store.named}
+        <div class="empty-icon"><Icon name={store.named.album ? 'disc' : 'artist'} /></div>
+        <h3>Nothing {store.named.album ? `from “${store.named.album}”` : `by ${store.named.artist}`} in your library</h3>
+        <p>
+          {store.named.album ? 'No track has this album' : 'No track has this artist'}{store.named.album && store.named.artist
+            ? ` by ${store.named.artist}`
+            : ''}. Have a look in <a href="#/all">All tracks</a>, or
+          <a
+            href={spotifySearch(store.named.album ? `${store.named.album} ${store.named.artist}` : store.named.artist, store.named.album ? 'albums' : 'artists')}
+            target="_blank"
+            rel="noopener noreferrer">search Spotify</a
+          >.
+        </p>
       {:else if store.view.kind === 'playlist' && !store.currentList}
         <div class="empty-icon"><Icon name="library" /></div>
         <h3>This playlist doesn’t exist</h3>

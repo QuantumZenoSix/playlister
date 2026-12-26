@@ -3,6 +3,8 @@
   import Icon from './Icon.svelte';
   import PlaylistCover from './PlaylistCover.svelte';
   import ArtistArt from './ArtistArt.svelte';
+  import ArtistLinks from './ArtistLinks.svelte';
+  import { artistHref } from '../lib/names.js';
   import Scope from './charts/Scope.svelte';
   import { store } from '../lib/store.svelte.js';
   import { player, isPlayable } from '../lib/player.svelte.js';
@@ -148,10 +150,10 @@
         <div class="tile">
           <span class="t-label">Most played artist</span>
           {#if W.artist}
-            <span class="who">
+            <a class="who" href={artistHref(W.artist.name)} title="Your tracks by {W.artist.name}">
               <ArtistArt name={W.artist.name} title={W.artist.track} />
-              <b class="t-name" title={W.artist.name}>{W.artist.name}</b>
-            </span>
+              <b class="t-name">{W.artist.name}</b>
+            </a>
             <span class="t-note">{fmtCount(W.artist.plays)} {W.artist.plays === 1 ? 'play' : 'plays'} · {fmtSpan(W.artist.seconds)}</span>
           {:else}
             <b class="t-value">—</b>
@@ -249,7 +251,7 @@
             {#each I.waiting as t (t.id)}
               <li>
                 {#if t.art}<img src={t.art} alt="" loading="lazy" referrerpolicy="no-referrer" />{:else}<span class="ph"><Icon name="note" /></span>{/if}
-                <span><b>{t.title}</b><small>{t.artist}</small></span>
+                <span><b>{t.title}</b><small><ArtistLinks field={t.artist} fallback="" /></small></span>
               </li>
             {/each}
             {#if waiting > I.waiting.length}<li class="more-n">and {fmtCount(waiting - I.waiting.length)} more</li>{/if}
@@ -430,6 +432,11 @@
     gap: 10px;
     min-width: 0;
     margin: 2px 0;
+    color: inherit;
+  }
+  .who:hover .t-name {
+    text-decoration: underline;
+    text-underline-offset: 3px;
   }
   .t-name {
     overflow: hidden;

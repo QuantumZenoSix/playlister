@@ -18,6 +18,7 @@ import { AudioEngine, SoundCloudEngine, SpotifyEngine, YouTubeEngine } from './e
 import { SpotifySdkEngine, sdkUsable, sdkWanted, spotifySdk } from './spotifysdk.svelte.js';
 import { copies } from './copies.svelte.js';
 import { listening } from './listening.svelte.js';
+import { playlistHref } from './util.js';
 
 /** Sources the player can use, in the usual order of preference (also the Sources column's). */
 export const DEFAULT_PLAY_ORDER = ['spotify', 'youtube', 'bandcamp', 'soundcloud', 'local'];
@@ -217,8 +218,13 @@ class Player {
   dockShown = $state(savedDock()); // { spotify, youtube, soundcloud }: the embedded player window, per source
   /** The current source's player window is tucked away (it keeps playing). */
   dockHidden = $derived(!this.dockShown[this.source]);
-  /** The list playing started from: ids in its order (repeats allowed), the current position, its name. */
-  context = $state.raw({ ids: [], index: -1, label: '', playlistId: null });
+  /**
+   * The list playing started from: ids in its order (repeats allowed), the current position, its
+   * name, and where it is (a playlist, an artist's or album's page, All tracks, Stats: href).
+   */
+  context = $state.raw({ ids: [], index: -1, label: '', playlistId: null, href: '' });
+  /** Where to go back to the list playing started from ('' if nowhere: a list that's gone). */
+  contextHref = $derived(this.context.playlistId ? playlistHref(this.context.playlistId) : this.context.href || '');
   /** Tracks queued by hand, played before the context carries on: [{ key, id }]. */
   upNext = $state.raw([]);
   from = $state('context'); // where the current track came from: 'context' | 'queue'
@@ -310,13 +316,13 @@ class Player {
       writeKey(RESUME_AT_KEY, null);
       return;
     }
-    const { ids, index, label, playlistId } = this.context;
+    const { ids, index, label, playlistId, href } = this.context;
     const first = Math.max(0, index - KEEP_BEHIND);
     writeKey(RESUME_KEY, {
       id: this.currentId,
       source: this.source,
       from: this.from,
-      context: { ids: ids.slice(first, Math.max(index, 0) + KEEP_AHEAD), index: index - first, label, playlistId },
+      context: { ids: ids.slice(first, Math.max(index, 0) + KEEP_AHEAD), index: index - first, label, playlistId, href },
       upNext: this.upNext.map((q) => q.id),
     });
     this.#keepPosition();
@@ -349,7 +355,8 @@ class Player {
     if (from === 'context' && index < 0) [ids, index] = [[t.id], 0];
     index = Math.min(Math.max(index, -1), ids.length - 1);
     const playlistId = typeof saved.context?.playlistId === 'string' && store.listById.has(saved.context.playlistId) ? saved.context.playlistId : null;
-    this.context = { ids, index, label: playlistId ? store.listById.get(playlistId).name : String(saved.context?.label ?? ''), playlistId };
+    const href = typeof saved.context?.href === 'string' && /^#\/(all|stats)\b/.test(saved.context.href) ? saved.context.href : '';
+    this.context = { ids, index, label: playlistId ? store.listById.get(playlistId).name : String(saved.context?.label ?? ''), playlistId, href };
     this.from = from;
     this.upNext = (Array.isArray(saved.upNext) ? saved.upNext : []).filter(known).map((id) => ({ key: ++this.#qkey, id }));
     const at = readKey(RESUME_AT_KEY);
@@ -439,7 +446,11 @@ class Player {
    * Starts `track` (from `source`, or its first playable one); `list` becomes what plays after it
    * (`index` is its position there, for lists with repeats). Queued tracks stay queued.
    */
-  play(track, list = store.visible.map((r) => r.t), { source = null, index = null, label = store.viewTitle, playlistId = store.currentList?.id ?? null } = {}) {
+  play(
+    track,
+    list = store.visible.map((r) => r.t),
+    { source = null, index = null, label = store.viewTitle, playlistId = store.currentList?.id ?? null, href = store.viewHref } = {},
+  ) {
     const sources = playableSources(track);
     const src = source && sources.includes(source) ? source : sources[0];
     if (!src) {
@@ -450,7 +461,7 @@ class Player {
     let at = index ?? ids.indexOf(track.id);
     if (ids[at] !== track.id) [ids, at] = [[track.id], 0];
     this.#remember();
-    this.context = { ids, index: at, label, playlistId };
+    this.context = { ids, index: at, label, playlistId, href: playlistId ? '' : href };
     this.from = 'context';
     this.#start(track, src, { explicit: Boolean(source), tried: [] });
   }
@@ -643,7 +654,7 @@ class Player {
     this.currentId = null;
     this.source = null;
     this.#snapshot = null;
-    this.context = { ids: [], index: -1, label: '', playlistId: null };
+    this.context = { ids: [], index: -1, label: '', playlistId: null, href: '' };
     this.upNext = [];
     this.#history = [];
     this.time = 0;
