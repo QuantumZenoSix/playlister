@@ -496,7 +496,7 @@
 
   <div class="foot">
     <button class={['footer', { 'with-copies': copies.on }]} onclick={openSettings} title="Settings">
-      <span class="line" title="Library data folder: {store.info.dataPath}">
+      <span class="line" title="Library data folder: {store.info.dataPath}{store.info.container && !/^[/~]/.test(store.info.dataPath ?? '') ? ' (next to compose.yaml)' : ''}">
         <Icon name="library" /><span class="path"><bdi dir="ltr">{store.info.dataDir ? `${store.info.dataDir}/` : '…'}</bdi></span>
       </span>
       <span class="line" title="Local music folder: {store.info.musicDir}">

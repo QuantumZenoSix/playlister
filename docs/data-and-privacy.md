@@ -131,9 +131,9 @@ saves what's there now to `backups/` first, then:
   when the backup has none (an older backup with only the sign-in keeps this install's key for it),
   and the password: a restore never changes who may sign in;
 - the browser you restore in gets the backup's preferences;
-- the music folder is the backup's. If it isn't on this computer: in Docker, your music at
-  `/music` plays instead (the setting stays as it was); otherwise you're told, and can choose it in
-  Settings. Local links are relative to the music folder, so they carry over.
+- the music folder is the backup's. If it isn't on this computer: in Docker, your music
+  (`DOCKER_MUSIC_DIR`) plays instead (the setting stays as it was); otherwise you're told, and can
+  choose it in Settings. Local links are relative to the music folder, so they carry over.
 
 Not in a backup: what Playlister makes again by itself (the table above), your music files, and
 `.env`.
@@ -215,15 +215,16 @@ Every setting has one home:
 PLAYLISTER_PASSWORD=…        # everyone signs in with it
 HOST=0.0.0.0                 # listen on the network too (default: this computer only; Docker sets it)
 ALLOWED_HOSTS=nas.tail1234.ts.net,nas   # names you'll open it by, besides IP addresses (one line)
-DOCKER_MUSIC_DIR=/mnt/media/music       # Docker only: your music, mounted in the container as /music
+DOCKER_MUSIC_DIR=/mnt/media/music       # Docker only: your music, which the container mounts (as /music)
 DATA_DIR=data                # where the library lives (Docker: data/, as /data)
 PLAYLISTER_OPEN=1            # no password, every address may use it (a network you trust)
 ```
 
 Playlister serves on port 4173 however it runs (`npm run dev`, `npm start`, Docker): Vite's default
 for serving the built app. Its music folder, until you choose one in Settings, is `~/Music`, or in
-Docker `/music`, where the image mounts your music; there, a music folder from outside the container
-that isn't in it (the same library run without Docker, a backup from another computer) means
-`/music` too, so the same setting works with and without Docker.
+Docker the `DOCKER_MUSIC_DIR` folder; there, a music folder the container can't see (a backup from
+another computer) means that one too, so the same setting works with and without Docker. In Docker,
+paths show as they are on your computer, not as the container sees them (`/music`, `/data`): see
+[Folders](docker.md#folders).
 
 To run it on a server (Docker, or as a service), see [Running Playlister in Docker](docker.md).

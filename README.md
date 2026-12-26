@@ -194,7 +194,7 @@ You choose how to begin:
 - **Restore a backup** made by Playlister.
 
 Then set your **local music folder** in ⚙ Settings (the folder holding your `Artist/Album/`
-folders), if you have one; with Docker it's already set (`DOCKER_MUSIC_DIR`, seen inside as `/music`).
+folders), if you have one; with Docker it's already set (`DOCKER_MUSIC_DIR`).
 Optionally, add a [Spotify API key](docs/spotify.md) to search Spotify and auto-link whole
 playlists (it needs a Spotify Premium account: see
 [where you need Premium](docs/spotify.md#where-you-need-spotify-premium)).

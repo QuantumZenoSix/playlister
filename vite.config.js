@@ -21,6 +21,10 @@ export default defineConfig(({ mode }) => {
         open: env.PLAYLISTER_OPEN === '1',
         // (Set by the Docker image: where it mounts your music, /music.)
         musicMount: env.PLAYLISTER_MUSIC_MOUNT,
+        // (Passed in by compose.yaml: those folders as they are on your computer, to show them so.)
+        hostMusic: env.PLAYLISTER_HOST_MUSIC,
+        hostData: env.PLAYLISTER_HOST_DATA,
+        hostHome: env.PLAYLISTER_HOST_HOME,
         // (Settings that moved out of .env: a warning if they're still in it. With Docker, Compose
         // passes their names on as PLAYLISTER_OLD_ENV.)
         oldEnv: [

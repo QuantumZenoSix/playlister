@@ -92,6 +92,7 @@ server/             Node side (runs inside Vite)
   deezer.js         Deezer's public API: finding an artist (by a track of theirs), their album genres; paced
   auth.js           the optional password: scrypt hash, signed session cookies, this-computer-only without one
   util.js           small helpers (HttpError, atomic writes, paths)
+  hostpaths.js      in a container: /music and /data shown as on your computer (PLAYLISTER_HOST_*), and back
 src/                the page (Svelte 5)
   App.svelte        layout, keyboard shortcuts, dialogs
   lib/

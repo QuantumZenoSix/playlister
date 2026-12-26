@@ -28,6 +28,7 @@ import { appleCovers, bandcampCovers, spotifyCovers } from './coversearch.js';
 import { createLocalCopies, detectShare } from './localcopies.js';
 import { createHealth, HEALTH_SOURCES, STATUS_COLUMN } from './health.js';
 import { classify } from './variants.js';
+import { createHostPaths } from './hostpaths.js';
 import { clean as cleanPlay, createPlays, summarize } from './plays.js';
 import { IMPORTED, historyPlays, planHistory, readSpotifyHistory } from './spotifyhistory.js';
 import { createArtistArt, mainArtist } from './artistart.js';
@@ -284,7 +285,7 @@ function checkFolder(d, id) {
   return id || '';
 }
 
-export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, musicMount = null }) {
+export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, musicMount = null, hostPaths = createHostPaths() }) {
   const db = createDb(dataDir);
   files.useIndexCache(path.join(dataDir, '.cache', 'music-index.json'));
   const settingsPath = path.join(dataDir, 'settings.json');
@@ -292,9 +293,63 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, musicM
   const plays = createPlays(dataDir);
   const inbox = createInboxStore(dataDir); // your Spotify playlist named "Playlister" (inbox.js)
   const genres = createGenres(dataDir);
-  const abs = (p) => path.resolve(root, expandHome(String(p).trim()));
-  /** How paths are shown/saved: relative to the project if inside it, else `~/…`. */
-  const portable = (p) => (isInside(root, p) && p !== root ? path.relative(root, p) : tildify(p));
+  // (In a container, the music and data folders as they are on your computer: hostpaths.js. A path
+  // from the page is opened as the app sees it; a path for the page is shown as you know it.)
+  const hp = hostPaths;
+  const abs = (p) => path.resolve(root, expandHome(hp.real(String(p).trim())));
+  /** A path the page was shown, or you typed or pasted (data/… too, in a container): the one to open. */
+  const fromPage = (p) => (typeof p === 'string' ? hp.real(p.trim()) : p);
+  /** …for a file in the music folder, where a relative path is relative to that: only absolute or ~ ones. */
+  const musicFromPage = (p) => (typeof p === 'string' && /^(\/|~|[A-Za-z]:[\\/])/.test(p.trim()) ? hp.real(p.trim()) : p);
+  /** How paths are shown/saved: as on your computer (hostpaths.js), relative to the project if inside it, else `~/…`. */
+  const portable = (p) => hp.hostOf(p) ?? (isInside(root, p) && p !== root ? path.relative(root, p) : tildify(p));
+  /** How a path is shown: as on your computer, else with ~. */
+  const shown = (p) => hp.shown(p);
+
+  /**
+   * A folder listing (files.browse) as you know it, in a container: the music folder named as on
+   * your computer; anywhere else (picking a folder or a file), the paths in a mounted folder as on
+   * your computer (the page sends them back so: abs and fromPage open them), and your music and the
+   * library as the places to start (rather than the container's own home folder, or its empty
+   * /media/cdrom and such).
+   * Up from a mounted folder is the container's own top folder: where another folder you mount
+   * (/downloads, say) is.
+   */
+  async function hostView(r, musicDir) {
+    if (!hp.active || !r) return r;
+    if (r.scope === 'music') {
+      const name = hp.hostOf(musicDir);
+      if (name && r.crumbs?.[0]) r.crumbs[0] = { ...r.crumbs[0], name: path.basename(name) || name };
+      return r;
+    }
+    const m = (p) => (p == null ? p : (hp.hostOf(p) ?? p));
+    const mount = [musicMount, dataDir].find((d) => d && hp.hostOf(d) && (d === r.path || isInside(d, r.path)));
+    let crumbs = r.crumbs;
+    if (mount) {
+      // From the mounted folder down, as on your computer.
+      const top = hp.hostOf(mount);
+      crumbs = [{ name: top, path: top }];
+      let acc = mount;
+      for (const part of path.relative(mount, r.path).split(path.sep).filter(Boolean)) {
+        acc = path.join(acc, part);
+        crumbs.push({ name: part, path: hp.hostOf(acc) });
+      }
+    }
+    const music = musicMount && hp.hostOf(musicMount);
+    return {
+      ...r,
+      path: m(r.path),
+      display: mount ? hp.hostOf(r.path) : r.display,
+      parent: m(r.parent),
+      crumbs,
+      entries: r.entries.map((e) => ({ ...e, path: m(e.path) })),
+      places: r.places && [
+        ...(music ? [{ name: 'Your music', path: music, icon: 'folder' }] : []),
+        ...(hp.hostOf(dataDir) ? [{ name: 'Library data', path: hp.hostOf(dataDir), icon: 'library' }] : []),
+        ...(await Promise.all(r.places.filter((pl) => pl.icon !== 'home').map(async (pl) => ((await fsp.readdir(pl.path).catch(() => [])).length ? pl : null)))).filter(Boolean),
+      ],
+    };
+  }
 
   // ── Settings ───────────────────────────────────────────────────────────
   async function readSettings() {
@@ -425,7 +480,7 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, musicM
     const out = {};
     for (const [k, raw] of Object.entries(input)) {
       const v = oneLine(raw);
-      if (k === 'local') out.local = v ? files.toStoredLocal(musicDir, v) : '';
+      if (k === 'local') out.local = v ? files.toStoredLocal(musicDir, musicFromPage(v)) : '';
       else if (k === 'youtube') {
         const id = videoId(v);
         if (v && !id) throw new HttpError(400, 'That YouTube link doesn’t look right');
@@ -620,7 +675,7 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, musicM
       musicDirFound(musicDir),
     ]);
     const value = {
-      dataPath: tildify(dataDir),
+      dataPath: shown(dataDir),
       library: library + settingsBytes,
       plays: history,
       copies: copied,
@@ -629,7 +684,7 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, musicM
       backups,
       free: st ? st.bavail * st.bsize : null,
       disk: st ? st.blocks * st.bsize : null,
-      music: { path: tildify(musicDir), found, files: scan?.files ?? null, scannedAt: scan?.at ? new Date(scan.at).toISOString() : null, remote: Boolean(copies.view().remote) },
+      music: { path: shown(musicDir), found, files: scan?.files ?? null, scannedAt: scan?.at ? new Date(scan.at).toISOString() : null, remote: Boolean(copies.view().remote) },
     };
     storageSeen = { at: Date.now(), value };
     return value;
@@ -643,7 +698,7 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, musicM
    */
   async function addSpotifyHistory(input, { dryRun = false } = {}) {
     if (!isObject(input)) throw new HttpError(400, 'Expected a JSON object');
-    const { files, ignored, streams } = await readSpotifyHistory(input.files);
+    const { files, ignored, streams } = await readSpotifyHistory((Array.isArray(input.files) ? input.files : [input.files]).map(fromPage));
     const { plays: found, counts } = historyPlays(streams, (await db.load())?.tracks.rows ?? []);
     const valid = found.map(cleanPlay).filter(Boolean);
     const { changed, ...summary } = await plays.rewrite((current) => {
@@ -2208,12 +2263,15 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, musicM
       const found = await musicDirFound(musicDir);
       const info = {
         initialized: Boolean(data),
-        musicDir: tildify(musicDir),
+        musicDir: shown(musicDir),
         musicDirFound: found,
         // (In a container, when the folder chosen in Settings isn't there: the one used is the mounted one.)
-        musicDirChosen: chosenMusicDir !== musicDir ? tildify(chosenMusicDir) : null,
+        musicDirChosen: chosenMusicDir !== musicDir ? shown(chosenMusicDir) : null,
+        // In a container: where your music is mounted, and that folder as it is on your computer
+        // (null when compose.yaml didn't say: then it shows as /music).
+        container: musicMount ? { musicMount, musicHost: hp.hostOf(musicMount) } : null,
         dataDir: portable(dataDir),
-        dataPath: tildify(dataDir),
+        dataPath: shown(dataDir),
         cursor: at,
         busy: busy(),
         fill: fillView(),
@@ -2592,9 +2650,9 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, musicM
         folders: next.folders.rows.length,
         backup: backup && portable(backup),
         prefs: parse('ui-prefs.json'),
-        musicDir: tildify(musicDir),
+        musicDir: shown(musicDir),
         musicDirFound,
-        musicDirChosen: chosenMusicDir !== musicDir ? tildify(chosenMusicDir) : null,
+        musicDirChosen: chosenMusicDir !== musicDir ? shown(chosenMusicDir) : null,
       };
     },
 
@@ -2604,7 +2662,16 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, musicM
         if (!oneLine(input.musicDir)) throw new HttpError(400, 'Choose a local music folder');
         const dir = abs(input.musicDir);
         const st = await fsp.stat(dir).catch(() => null);
-        if (!st?.isDirectory()) throw new HttpError(400, `Folder not found: ${tildify(dir)}`);
+        if (!st?.isDirectory()) {
+          // (In a container, only what's mounted can be seen: say which folder that is.)
+          if (musicMount && !isInside(musicMount, dir)) {
+            throw new HttpError(
+              400,
+              `Playlister runs in Docker here, and only sees ${hp.hostOf(musicMount) ?? musicMount} (DOCKER_MUSIC_DIR in .env): choose that folder or one in it, or change DOCKER_MUSIC_DIR and restart`,
+            );
+          }
+          throw new HttpError(400, `Folder not found: ${shown(dir)}`);
+        }
         await writeSettings({ musicDir: portable(dir) });
         probes.clear();
         shareOf = null; // (is the new one on a share?)
@@ -3249,7 +3316,7 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, musicM
 
     /** Suggested details (from tags or the path) for one or more local files. */
     async inspectLocal(paths) {
-      const list = (Array.isArray(paths) ? paths : [paths]).map(String).filter(Boolean);
+      const list = (Array.isArray(paths) ? paths : [paths]).map(String).filter(Boolean).map(musicFromPage);
       if (!list.length) throw new HttpError(400, 'No files given');
       const { musicDir } = await config();
       copies.holdFor();
@@ -4111,9 +4178,11 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, musicM
     // ── Music folder ─────────────────────────────────────────────────────
     async browse(opts) {
       const { musicDir } = await config();
+      // (Anywhere: a path the page was shown, as on your computer, is opened as the app sees it.)
+      if (opts.scope === 'fs' && opts.at) opts = { ...opts, at: fromPage(String(opts.at)) };
       // (Browsing the music folder: the share answers you first, while copying steps aside.)
       if (opts.scope !== 'fs' || (musicDir && isInside(musicDir, path.resolve(expandHome(String(opts.at ?? '').trim()) || '/')))) copies.holdFor();
-      return files.browse(musicDir, opts);
+      return await hostView(await files.browse(musicDir, opts), musicDir);
     },
 
     async searchFiles(q) {

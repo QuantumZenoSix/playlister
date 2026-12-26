@@ -2,7 +2,8 @@ import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
 import { createApi } from './api.js';
-import { expandHome, tildify } from './util.js';
+import { expandHome } from './util.js';
+import { createHostPaths } from './hostpaths.js';
 
 /**
  * Vite plugin that mounts the Playlister API on both `vite` (dev) and `vite preview`,
@@ -13,8 +14,10 @@ import { expandHome, tildify } from './util.js';
  *   signs in with it (PLAYLISTER_PASSWORD; Settings → Password can't change it then); open: without
  *   a password, answer every address, not just this computer (PLAYLISTER_OPEN=1). See auth.js.
  *   musicMount: in a container, where the music is mounted (PLAYLISTER_MUSIC_MOUNT, set by the
- *   image: /music). oldEnv: variables set that aren't read any more (a warning each). The rest is
- *   set in the app (Settings), and kept in the data folder.
+ *   image: /music). hostMusic, hostData, hostHome: in a container, the music folder, the data
+ *   folder and the home folder as they are on your computer (PLAYLISTER_HOST_*, from compose.yaml),
+ *   so paths show as you know them (hostpaths.js). oldEnv: variables set that aren't read any more
+ *   (a warning each). The rest is set in the app (Settings), and kept in the data folder.
  */
 /**
  * The built app's files under /assets/ have their content's hash in their names (a new build makes
@@ -41,11 +44,14 @@ function cacheHashedAssets(req, res, next) {
 export function playlister(options = {}) {
   let api;
   let dataDir;
+  let hostPaths;
 
   async function announce(server) {
     const { musicDir, chosenMusicDir, settings } = await api.library.config();
+    const show = hostPaths.shown;
+    const inside = hostPaths.hostOf(musicDir) ? `  (in this container: ${musicDir})` : '';
     const music =
-      chosenMusicDir !== musicDir ? `${tildify(musicDir)}  (Settings has ${tildify(chosenMusicDir)}, not in this container: your music here)` : tildify(musicDir);
+      chosenMusicDir !== musicDir ? `${show(musicDir)}${inside}  (Settings has ${show(chosenMusicDir)}, not in this container: your music here)` : `${show(musicDir)}${inside}`;
     const who = options.password
       ? 'everyone signs in (PLAYLISTER_PASSWORD)'
       : settings.password
@@ -54,7 +60,7 @@ export function playlister(options = {}) {
           ? 'anyone who can reach it, no password (PLAYLISTER_OPEN=1)'
           : 'this computer only (set a password to use it from elsewhere)';
     server.config.logger.info(
-      ['', '  ♪ Playlister', `    Library data: ${tildify(dataDir)}`, `    Local music:  ${music}`, `    Who can use it: ${who}`, ''].join('\n'),
+      ['', '  ♪ Playlister', `    Library data: ${show(dataDir)}${hostPaths.hostOf(dataDir) ? `  (next to compose.yaml; in this container: ${dataDir})` : ''}`, `    Local music:  ${music}`, `    Who can use it: ${who}`, ''].join('\n'),
     );
     // (A data folder Docker made by itself belongs to root: nothing could be saved.)
     const writable = await fsp.mkdir(dataDir, { recursive: true }).then(() => fsp.access(dataDir, fs.constants.W_OK)).then(() => true, () => false);
@@ -103,6 +109,12 @@ export function playlister(options = {}) {
     configResolved(config) {
       const resolve = (p) => path.resolve(config.root, expandHome(p));
       dataDir = resolve(options.dataDir || 'data');
+      // (In a container: /music and /data as they are on your computer, when compose.yaml says.)
+      const mount = options.musicMount ? resolve(options.musicMount) : null;
+      hostPaths = createHostPaths({
+        mounts: [mount && options.hostMusic && { inside: mount, host: options.hostMusic }, mount && options.hostData && { inside: dataDir, host: options.hostData }].filter(Boolean),
+        hostHome: options.hostHome || '',
+      });
       api = createApi({
         root: config.root,
         dataDir,
@@ -110,6 +122,7 @@ export function playlister(options = {}) {
         // mounted (/music); else ~/Music.
         musicDir: options.musicMount ? resolve(options.musicMount) : resolve('~/Music'),
         musicMount: options.musicMount ? resolve(options.musicMount) : null,
+        hostPaths,
         password: options.password || '',
         open: Boolean(options.open),
       });

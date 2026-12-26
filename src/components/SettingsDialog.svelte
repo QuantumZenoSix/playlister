@@ -306,8 +306,8 @@
           </div>
           {#if info.musicDirChosen && info.musicDirFound}
             <p class="note">
-              <Icon name="check" />In this container your music is at <code>{info.musicDir}</code>, so that’s the one used. This
-              folder isn’t here: it’s kept for running Playlister without Docker (or on the computer it’s from). Links are saved
+              <Icon name="check" />In Docker, Playlister sees your music at <code>{info.musicDir}</code>, so that’s the one used. This
+              folder isn’t there: it’s kept for running Playlister without Docker (or on the computer it’s from). Links are saved
               relative to the music folder, so they work in both.
             </p>
           {:else if !info.musicDirFound}
@@ -316,6 +316,20 @@
             <p class="note">
               The folder holding your <b>Artist / Album</b> folders. File pickers start here, and links are saved relative to it,
               so you can move it later.
+            </p>
+          {/if}
+          {#if info.container}
+            <!-- (In Docker, only the folder DOCKER_MUSIC_DIR mounts can be seen.) -->
+            <p class="note">
+              {#if info.container.musicHost}
+                Playlister runs in Docker here: it sees <code>{info.container.musicHost}</code> (<code>DOCKER_MUSIC_DIR</code> in
+                <code>.env</code>), so the music folder is that one or a folder in it. Another folder: change
+                <code>DOCKER_MUSIC_DIR</code>, then <code>docker compose up -d</code>.
+              {:else}
+                Playlister runs in Docker here, which mounts your music at <code>{info.container.musicMount}</code>. To see your
+                folders as they are on your computer, pass <code>PLAYLISTER_HOST_MUSIC</code> (the folder <code>DOCKER_MUSIC_DIR</code>
+                names), as the <code>compose.yaml</code> that comes with Playlister does.
+              {/if}
             </p>
           {/if}
           {#if copies.view}{@render copyInfo(copies.view)}{/if}

@@ -4,7 +4,9 @@
 #
 #   docker build -t playlister .
 #   docker run -d -p 4173:4173 -e PLAYLISTER_PASSWORD='…' \
-#     -v "$PWD/data:/data" -v "$HOME/Music:/music:ro" playlister
+#     -v "$PWD/data:/data" -v "$HOME/Music:/music:ro" \
+#     -e PLAYLISTER_HOST_MUSIC="$HOME/Music" -e PLAYLISTER_HOST_DATA="$PWD/data" playlister
+#   (The last two: those folders as they are on your computer, so Playlister shows them so.)
 #
 # Or `docker compose up -d` (compose.yaml). More in docs/docker.md.
 FROM node:22-alpine

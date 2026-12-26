@@ -19,6 +19,11 @@ services:
       PLAYLISTER_OPEN: ${PLAYLISTER_OPEN:-}
       # (Names of settings an older .env still has that aren't read any more: the log says so.)
       PLAYLISTER_OLD_ENV: "${MUSIC_DIR:+MUSIC_DIR} ${SPOTIFY_CLIENT_ID:+SPOTIFY_CLIENT_ID} ${SPOTIFY_CLIENT_SECRET:+SPOTIFY_CLIENT_SECRET}"
+      # (Your music and data folders as they are on this machine, and its home folder, for a ~ in
+      # them: Playlister shows paths as you know them, rather than /music and /data.)
+      PLAYLISTER_HOST_MUSIC: ${DOCKER_MUSIC_DIR:-~/Music}
+      PLAYLISTER_HOST_DATA: data
+      PLAYLISTER_HOST_HOME: ${HOME:-}
     volumes:
       # The library: tracks, playlists, plays, settings, backups. The container runs as uid 1000:
       # this folder must be writable by it (or set `user:` below to your own uid:gid).

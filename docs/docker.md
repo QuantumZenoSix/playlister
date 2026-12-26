@@ -58,8 +58,8 @@ shows what it's doing, starting with:
 
 ```
   ♪ Playlister
-    Library data: /data
-    Local music:  /music
+    Library data: data  (next to compose.yaml; in this container: /data)
+    Local music:  /mnt/media/music  (in this container: /music)
     Who can use it: everyone signs in (PLAYLISTER_PASSWORD)
 ```
 
@@ -77,8 +77,13 @@ docker run -d --name playlister --restart unless-stopped \
   -e PLAYLISTER_PASSWORD='choose-a-good-one' \
   -v "$PWD/data:/data" \
   -v /mnt/media/music:/music:ro \
+  -e PLAYLISTER_HOST_MUSIC=/mnt/media/music -e PLAYLISTER_HOST_DATA="$PWD/data" \
   playlister
 ```
+
+The two `PLAYLISTER_HOST_` lines tell Playlister what those folders are on this machine, so it shows
+them that way (see [Folders](#folders)). Without them it shows `/music` and `/data`, and works the
+same.
 
 Leave `yt-dlp` out of the image (it brings Python along; about 440 MB without it) with
 `docker build --build-arg YTDLP=false -t playlister .`.
@@ -95,17 +100,25 @@ Set in `.env` (Compose reads it) or with `-e`:
 | Variable | What it does |
 | --- | --- |
 | `PLAYLISTER_PASSWORD` | Everyone signs in with it. Needed to use Playlister from anywhere but the container itself. Settings → Password shows it's set here, and can't change it. |
-| `DOCKER_MUSIC_DIR` | The folder on this machine with your music (Artist/Album folders), mounted in the container as `/music` (default `~/Music`). Inside, `/music` is the music folder: see [`/music`](#folders). |
+| `DOCKER_MUSIC_DIR` | The folder on this machine with your music (Artist/Album folders), mounted in the container as `/music` (default `~/Music`). Playlister shows it by this path, not `/music`: see [Folders](#folders). |
 | `ALLOWED_HOSTS` | Names you'll open it by, other than IP addresses, comma-separated: `nas.tail1234.ts.net,music.example.com`. Others are refused. |
 | `PLAYLISTER_OPEN=1` | No password, every address may use it. Only for a network you fully trust: the file picker can list any folder the container can read. |
 
 Set by the image, and best left alone: `DATA_DIR=/data`, `HOST=0.0.0.0`, `PLAYLISTER_MUSIC_MOUNT=/music`
 (where the image mounts your music), and `UV_THREADPOOL_SIZE=16` (more threads for file work, so a
-slow network share doesn't hold up everything else). The port inside is 4173, as with `npm run dev`; publish it as any port you like
+slow network share doesn't hold up everything else). Set by `compose.yaml`, from the above:
+`PLAYLISTER_HOST_MUSIC` (the `DOCKER_MUSIC_DIR` folder), `PLAYLISTER_HOST_DATA` (`data`, next to
+`compose.yaml`) and `PLAYLISTER_HOST_HOME` (your home folder, for a `~` in them): what `/music` and
+`/data` are on this machine, so paths show as you know them. The port inside is 4173, as with `npm run dev`; publish it as any port you like
 (`-p 8080:4173`; connecting your Spotify account then needs `http://127.0.0.1:8080/` among your
 Spotify app's Redirect URIs too).
 
 ## Folders
+
+Inside the container, your music is at `/music` and the library at `/data`. Playlister shows them as
+they are on this machine (Settings, the sidebar, Stats, the file picker, the log), because those are
+the paths you know: `/mnt/media/music`, not `/music`. A path you type or paste, a file's or a
+folder's, works either way.
 
 - **`/data`**: your library: `tracks.csv` and the other tables, `plays.csv`, `inbox.csv`,
   `settings.json` (with your Spotify key, if you add one), `backups/`, caches, and copies of files
@@ -118,19 +131,22 @@ Spotify app's Redirect URIs too).
   `docker run`), with your `id -u` and `id -g`.
 
 - **`/music`**: the folder holding your `Artist/Album` folders (`DOCKER_MUSIC_DIR` in `.env`),
-  mounted read-only (Playlister never changes your music). A new library's *Local music folder* is
-  `/music` already. A library whose *Local music folder* is a path from outside the container
-  (the same library run without Docker, say `/mnt/data/Music`, or a backup from another computer)
-  plays your music from `/music` when that path doesn't exist in the container: the setting stays
-  as it is, so it still works without Docker, and Settings and the log say which is used
-  (`Local music:  /music  (Settings has /mnt/data/Music, not in this container: your music here)`).
-  Tracks' local files are saved relative to the music folder, so they're found in both. (Not when
-  `/music` is empty, which the log warns about, nor for a folder inside `/music`: those show as not
-  found.)
+  mounted read-only (Playlister never changes your music). It's all of your music the container can
+  see: *Settings → Local music folder* is that folder (it is already, in a new library) or a folder
+  in it, and says so. To use another, change `DOCKER_MUSIC_DIR`, then `docker compose up -d`.
 
-- **Files you pick** (a Spotify export, your listening history): the file picker shows the
-  container's folders, so put the file in `data/` (it's at `/data` inside), or mount another
-  folder too, such as `- ~/Downloads:/downloads:ro`.
+  The setting is saved as the path on this machine, so the same library works without Docker too.
+  A library whose *Local music folder* isn't in the container at all (a backup from another
+  computer, or a `DOCKER_MUSIC_DIR` that changed since) plays your music from `DOCKER_MUSIC_DIR`
+  instead: the setting stays as it is, and Settings and the log say which is used
+  (`Local music:  /mnt/media/music  (in this container: /music)  (Settings has /home/me/Music, not
+  in this container: your music here)`). Tracks' local files are saved relative to the music folder,
+  so they're found in both. (Not when the folder is empty, which the log warns about.)
+
+- **Files you pick** (a Spotify export, your listening history): the file picker can only see the
+  container's folders: your music, and the library (it starts in `data/`). Put the file in `data/`,
+  or mount another folder too, such as `- ~/Downloads:/downloads:ro` (that one shows as
+  `/downloads`).
 
 ## Bringing your library along
 
@@ -140,17 +156,19 @@ Either:
   credentials* ticked, to bring your Spotify key and sign-in along); on the new one, *Restore a
   backup* on the first screen (or *Settings → Restore from backup…*). Everything comes back as it
   was: the library, play history, every setting and that browser's preferences. When the old music
-  folder's path isn't there in the container, your music at `/music` plays instead, by itself.
+  folder's path isn't there in the container, your music (`DOCKER_MUSIC_DIR`) plays instead, by itself.
   (What a backup holds: [Your data and privacy](data-and-privacy.md#backups).)
 - **The data folder**: stop the old Playlister, copy its `data/` folder to the new machine's
   `data/`, and make it writable by uid 1000 (see above). Its *Local music folder* setting still
-  points at the old path, which isn't in the container: your music at `/music` plays instead.
+  points at the old path, which isn't in the container: your music (`DOCKER_MUSIC_DIR`) plays
+  instead.
 - **On the same computer** you've been using Playlister on, nothing needs copying: `compose.yaml`
   mounts the project's own `data/` folder, so the container opens your library as it is. Stop
   `npm run dev` / `npm start` first (two Playlisters saving to one folder at once can lose
-  changes). The *Local music folder* setting can stay as it is: in the container your music at
-  `/music` plays when that folder isn't there, so the same library works with and without Docker,
-  with nothing to change when you switch.
+  changes). The *Local music folder* setting can stay as it is: when it's the folder
+  `DOCKER_MUSIC_DIR` names (or one in it), the container uses it as it is, and otherwise plays your
+  music from `DOCKER_MUSIC_DIR`, so the same library works with and without Docker, with nothing to
+  change when you switch.
 
 Tracks' local files are stored relative to the music folder, so they're found again either way.
 
@@ -234,13 +252,13 @@ desktop with a phone over Tailscale:
 ```sh
 PLAYLISTER_PASSWORD=choose-a-good-one        # everyone signs in with it (other devices can't get in without one)
 ALLOWED_HOSTS=quark.tail1234.ts.net,quark    # the full MagicDNS name (and the short one, for http://quark:4173)
-DOCKER_MUSIC_DIR=/mnt/data/Music             # Docker: your music, seen inside as /music
+DOCKER_MUSIC_DIR=/mnt/data/Music             # Docker: your music (the container mounts it)
 HOST=0.0.0.0                                 # npm run dev only, for plain http:// by address or name (tailscale serve doesn't need it)
 ```
 
 That's all `.env` holds: the server's own setup. The rest is set in Playlister, in **Settings**,
-and kept in `data/` (so a backup carries it): the music folder (`/mnt/data/Music` here, which the
-container plays from `/music`), the Spotify API key and your Spotify account's connection, the play
+and kept in `data/` (so a backup carries it): the music folder (`/mnt/data/Music` here, the same
+with and without Docker), the Spotify API key and your Spotify account's connection, the play
 order, and so on. Every variable is in
 [Settings](#settings) and [Configuration](data-and-privacy.md#configuration).
 
@@ -403,8 +421,8 @@ code (a NAS's container app pulling an image by name). If you ever do:
 | `Blocked request. This host ("…") is not allowed.` | Add that name to `ALLOWED_HOSTS` in `.env` (not `vite.config.js`), then `docker compose up -d`. Already there? `ALLOWED_HOSTS` is probably in `.env` twice, and only the last line counts: put every name on one line, comma-separated. |
 | Another device can't reach it at all, with `npm run dev` or `npm start` | It listens on this computer only: `HOST=0.0.0.0` in `.env`, a password, and the port let through the firewall, or `tailscale serve` (see [From your phone](#from-your-phone-with-playlister-on-your-computer)). |
 | Spotify plays 30-second previews on your phone, though your account is connected (with Premium) | The phone opens Playlister with `http://`: full tracks need `https://` (`tailscale serve` and the full MagicDNS name: see [A home lab with Tailscale](#a-home-lab-with-tailscale)). *Settings → Playback → Spotify in this browser* says so. |
-| Local files show as not found | `DOCKER_MUSIC_DIR` in `.env` isn't your music folder (the log's `Local music:` line shows what's used, and warns when `/music` is empty): set it, then `docker compose up -d`. |
-| The log says `MUSIC_DIR` (or `SPOTIFY_CLIENT_ID`) `in .env isn't used any more` | From an older Playlister: Docker's music folder is now `DOCKER_MUSIC_DIR` (rename it, then `docker compose up -d`: until then `/music` is `~/Music`), and the Spotify key is set in *Settings → Spotify API* (enter it there once, then remove the lines). |
+| Local files show as not found | `DOCKER_MUSIC_DIR` in `.env` isn't your music folder (the log's `Local music:` line shows what's used, and warns when it's empty): set it, then `docker compose up -d`. |
+| The log says `MUSIC_DIR` (or `SPOTIFY_CLIENT_ID`) `in .env isn't used any more` | From an older Playlister: Docker's music folder is now `DOCKER_MUSIC_DIR` (rename it, then `docker compose up -d`: until then the container's music is `~/Music`), and the Spotify key is set in *Settings → Spotify API* (enter it there once, then remove the lines). |
 | Spotify says the redirect URI is invalid, or connecting goes nowhere | Open Playlister at `http://127.0.0.1:4173` (from another computer, through the SSH tunnel: see [Spotify](#spotify)), and check that `http://127.0.0.1:4173/` is among your Spotify app's Redirect URIs. Playlister used to run `npm run dev` on 5173: a Spotify app set up then has `http://127.0.0.1:5173/` and needs the 4173 one added. |
 | Forgot the password | Change `PLAYLISTER_PASSWORD` and `docker compose up -d`. (A password set in Settings: remove `password` from `data/settings.json` and restart.) |
 | `docker compose ps` says `unhealthy` | `docker compose logs` says why. |

@@ -506,8 +506,8 @@ A backup is saved before anything changes.
   [Your data and privacy](data-and-privacy.md#backups).
 - **Restore from backup…** loads one: the library, every setting and this browser's preferences go
   back to the backup's (what's there now is saved to `data/backups/` first). If the backup's local
-  music folder isn't on this computer: in Docker, your music at `/music` plays instead; otherwise
-  you're told, and can choose it in Settings.
+  music folder isn't on this computer: in Docker, your music (`DOCKER_MUSIC_DIR`) plays instead;
+  otherwise you're told, and can choose it in Settings.
 - **Settings → Start over…** erases the library and sets it up again from a new Spotify export or
   empty. You can download a backup first, and choose to keep local-file and YouTube links for
   tracks that are also in the new export. If your music folder is on a network share, you can also
