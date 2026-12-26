@@ -342,6 +342,8 @@ class Store {
   /** Sets the cover you chose for tracks ('' = back to the automatic one): [{ id, url }]. → { changed, before } */
   setCover = (changes) => this.#write('/tracks/cover', 'POST', { changes });
   deleteTracks = (ids) => this.#write('/tracks/delete', 'POST', { ids });
+  /** Another version of a track as a track of its own (after it, in a playlist): { trackId, playlistId, variant } → { id, created, added } */
+  addVariant = (body) => this.#write('/variants/add', 'POST', body);
 
   createPlaylist = (fields) => this.#write('/playlists', 'POST', fields);
   updatePlaylist = (id, fields) => this.#write(`/playlists/${enc(id)}`, 'PATCH', fields);

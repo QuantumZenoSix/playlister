@@ -11,6 +11,7 @@ sources and how playback works is in [Sources and playback](sources-and-playback
 - [Covers](#covers)
 - [Lengths](#lengths)
 - [The player](#the-player)
+- [Other versions of a song](#other-versions-of-a-song)
 - [The queue](#the-queue)
 - [On a phone](#on-a-phone)
 - [Stats](#stats)
@@ -301,6 +302,38 @@ their album folders), so you can choose one yourself; the artist's picture on Sp
 with Spotify tracks; or Deezer, matched by one of their tracks so a shared name doesn't bring the
 wrong face. Each is downloaded once and kept on this computer. Until there's one (or if there's
 none), the artist's initials show.
+
+## Other versions of a song
+
+Live performances, acoustic versions, demos, alternate takes, remixes and remasters: **Versions** in
+the player (its own column, beside the track's title), or right-click a track (on a phone, its ⋯,
+or the full-screen player's ⋯) → **Other versions…**, looks for them on every source at once:
+
+- **your music folder** (a live album you have, a demo on a deluxe edition);
+- **Spotify**, which has most remasters, demos and alternate takes (it needs the
+  [Spotify API key](spotify.md#the-spotify-api-key));
+- **Bandcamp**;
+- **YouTube** (live performances, sessions and remixes, mostly). SoundCloud can't be searched
+  ([why](sources-and-playback.md#soundcloud)).
+
+Each source says what it found as it comes. They're grouped by kind, each kind in a box of its own
+and with a tab of its own: first *The original* (for a track that's itself a version), *Acoustic*,
+*Demos*, *Alternate takes*, *Remixes*, *Remasters* and *Edits*, then *Live*, and anything else last. A version is the same song (its title, once words like "Live" or
+"2011 Remaster" are set aside) by the same artist, and not the one you have: covers, karaoke,
+lessons, sped-up edits and other songs with the same words are left out. It goes by how versions
+are named, so a live recording titled plainly is only found when its album says it's live.
+
+- **Click one** to hear it in the window (the player pauses): YouTube's and Spotify's players,
+  Bandcamp's stream, or the file.
+- **+** adds it to the playlist it was opened from (the one playing, or the one you're looking at)
+  as a **track of its own, right after the song**, with Undo. **Add to…** picks another playlist (or
+  a new one). One that's already in your library (*In your library*) adds that track; a file brings
+  its own tags.
+- Opened where there's no playlist (*All tracks*, an artist's page), **+** asks which playlist.
+
+What's found is kept for an hour: opening it again for the same track shows it straight away, on
+the tab you left it on, without searching again (a source that failed is asked again). *Search
+again*, at the bottom, looks afresh everywhere.
 
 ## The queue
 

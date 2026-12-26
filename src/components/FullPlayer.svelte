@@ -9,7 +9,7 @@
   import { store } from '../lib/store.svelte.js';
   import { ui, openMenu, closeFullPlayer, anyDialogOpen, toggleTimeLeft } from '../lib/ui.svelte.js';
   import { sourceMeta } from '../lib/sources.js';
-  import { addTracks, editTrack, playlistTargets, promptNewPlaylist, shareTrack, trackLinks } from '../lib/actions.js';
+  import { addTracks, editTrack, openVersions, playlistTargets, promptNewPlaylist, shareTrack, trackLinks } from '../lib/actions.js';
   import { fmtTime, hue, playlistHref } from '../lib/util.js';
   import { swallowNextClick } from '../lib/input.js';
   import ArtistLinks from './ArtistLinks.svelte';
@@ -95,6 +95,7 @@
         ...(from ? [{ label: `Go to ${from.name}`, icon: 'library', run: () => goTo(playlistHref(from.id)) }] : []),
         ...(mainArtist(t) ? [{ label: `More by ${mainArtist(t)}`, icon: 'artist', run: () => goTo(artistHref(mainArtist(t))) }] : []),
         ...(t.album ? [{ label: 'Go to album', hint: t.album, icon: 'disc', run: () => goTo(store.albumHrefOf(t)) }] : []),
+        ...(t.title ? [{ label: 'Other versions…', hint: 'live, acoustic, remixes…', icon: 'versions', run: () => openVersions(t, player.context.playlistId ?? null) }] : []),
         '-',
         { label: 'Edit details…', icon: 'edit', run: () => editTrack(t) },
         { label: 'Choose cover…', icon: 'image', run: () => (ui.coverPicker = { trackId: t.id }) },

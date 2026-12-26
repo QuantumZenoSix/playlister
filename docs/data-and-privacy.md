@@ -152,10 +152,10 @@ YouTube search every half hour):
 | --- | --- | --- |
 | **Spotify** (open.spotify.com, and its image server) | Playing a Spotify track; checking whether Spotify plays a link (when it's added, when it doesn't play, and now and then: see [Links that stop working](sources-and-playback.md#links-that-stop-working)), its length and cover; filling in an album; opening an artist or album on Spotify (the *Spotify* link on their page in Playlister, or in *About this track*); an artist's picture (once per artist) | The Spotify track ID; the artist's Spotify ID |
 | **Spotify's player** (sdk.scdn.co, and Spotify's streaming servers) | With your account connected with permission to play: the page is a Spotify player of its own, from when it opens (full tracks) | What Spotify's own players send: a short-lived access token for your account, the tracks played |
-| **Spotify Web API** (api.spotify.com, accounts.spotify.com) | Only with your API key: searching Spotify, *Auto-link Spotify*, cover search; with your account connected: *Add what you're playing*, reading your playlist named *Playlister* (the inbox), and starting each Spotify track on the page's player | Search words (artist, title, album); the Spotify track ID; your app's key; your account's sign-in |
-| **YouTube** (youtube.com, youtube-nocookie.com) | Playing a YouTube track; searching YouTube (the Find window, quiet linking, *Auto-link YouTube*, a replacement for a video that stopped working, backup links if you turn them on); looking up a video's length or a pasted link; checking whether a linked video may play outside YouTube | Search words (artist and title); the video ID |
+| **Spotify Web API** (api.spotify.com, accounts.spotify.com) | Only with your API key: searching Spotify, *Auto-link Spotify*, cover search, *Other versions*; with your account connected: *Add what you're playing*, reading your playlist named *Playlister* (the inbox), and starting each Spotify track on the page's player | Search words (artist, title, album); the Spotify track ID; your app's key; your account's sign-in |
+| **YouTube** (youtube.com, youtube-nocookie.com) | Playing a YouTube track; searching YouTube (the Find window, quiet linking, *Auto-link YouTube*, a replacement for a video that stopped working, backup links if you turn them on, *Other versions*: four searches); looking up a video's length or a pasted link; checking whether a linked video may play outside YouTube | Search words (artist and title); the video ID |
 | **`yt-dlp`** (if installed) | When YouTube's search page doesn't answer | The same search words, to YouTube |
-| **Bandcamp** | Playing a Bandcamp track; searching Bandcamp (including for a replacement for a link that stopped working); reading a pasted link or a track's page, and checking it still plays | Search words; the Bandcamp link |
+| **Bandcamp** | Playing a Bandcamp track; searching Bandcamp (including for a replacement for a link that stopped working, and *Other versions*); reading a pasted link or a track's page, and checking it still plays | Search words; the Bandcamp link |
 | **SoundCloud** (soundcloud.com's oEmbed, the page sites use to embed it) | Reading a pasted link; checking whether a linked track may play outside SoundCloud (in the background, and when it doesn't play), and its artwork; following a share link (`on.soundcloud.com`) to its track | The SoundCloud link |
 | **SoundCloud's player** (w.soundcloud.com, and SoundCloud's servers) | Playing a SoundCloud track; reading a set's tracks when you add one | What SoundCloud's own embedded player sends: the track or set played (and SoundCloud's cookies in this browser, if you use SoundCloud here) |
 | **Apple Music** (itunes.apple.com) | Only when you open *Choose cover…* | The artist and album name |
@@ -192,7 +192,9 @@ those services' own privacy policies (YouTube's is loaded in its privacy-enhance
   addresses that you open it by go in `ALLOWED_HOSTS` (Vite refuses names it doesn't know, which
   stops other websites from reaching it through DNS tricks).
 - The dev server (`npm run dev`) never serves the data folder or `.env` files.
-- Audio streaming only serves files your tracks point to, and only audio/video types.
+- Audio streaming only serves files your tracks point to, and only audio/video types; and, to
+  preview another version of a song found in your music folder, audio files inside the music folder
+  (nothing outside it).
 - The Spotify client secret and account sign-in stay on the server: they're never sent to the page.
   To play full tracks through your account, the page gets short-lived access tokens (an hour at
   most) for Spotify's player, and only after you've signed in to Playlister.

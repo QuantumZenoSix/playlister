@@ -49,6 +49,7 @@ export const ui = $state({
   batch: null, // BatchAddDialog: { title, playlistId, items?, paths?, origin }
   picker: null, // { mode, scope, show, start, selected, title, subtitle, track, multiple, confirm, resolve }
   linkSearch: null, // YouTube / Bandcamp search window: { source, query, track: { title, artist, album }, resolve }
+  versions: null, // other versions of a track (VersionsDialog): { trackId, playlistId }
   review: false, // auto-link (YouTube / Spotify) review
   spotifyConnect: null, // { then } — asks for a Spotify API key, then runs then()
   prompt: null, // { title, message, link: { href, label }, value, placeholder, confirm, danger, resolve }
@@ -172,4 +173,4 @@ export function closeMenu() {
 }
 
 export const anyDialogOpen = () =>
-  Boolean(ui.track || ui.settings || ui.startOver || ui.autoLink || ui.batch || ui.picker || ui.prompt || ui.linkSearch || ui.review || ui.spotifyConnect || ui.importer || ui.history || ui.inbox || ui.shortcuts || ui.copies || ui.coverPicker || ui.coverView);
+  Boolean(ui.track || ui.settings || ui.startOver || ui.autoLink || ui.batch || ui.picker || ui.prompt || ui.linkSearch || ui.versions || ui.review || ui.spotifyConnect || ui.importer || ui.history || ui.inbox || ui.shortcuts || ui.copies || ui.coverPicker || ui.coverView);

@@ -27,13 +27,14 @@ import { albumKey, sameSong, titlesAgree } from './match.js';
 import { appleCovers, bandcampCovers, spotifyCovers } from './coversearch.js';
 import { createLocalCopies, detectShare } from './localcopies.js';
 import { createHealth, HEALTH_SOURCES, STATUS_COLUMN } from './health.js';
+import { classify } from './variants.js';
 import { clean as cleanPlay, createPlays, summarize } from './plays.js';
 import { IMPORTED, historyPlays, planHistory, readSpotifyHistory } from './spotifyhistory.js';
 import { createArtistArt, mainArtist } from './artistart.js';
 import { createInboxStore, libraryIndex, suggester } from './inbox.js';
 import { createGenres } from './genres.js';
 import { bestSpotifyMatch, checkCredentials, findOnSpotify, searchSpotify } from './spotifyapi.js';
-import { judgeVideos, pickVideo, searchYouTube, videoId, watchUrl, youtubeEmbeddable, youtubeLength } from './youtube.js';
+import { judgeVideos, pickVideo, searchYouTube, splitVideoTitle, videoId, watchUrl, youtubeEmbeddable, youtubeLength } from './youtube.js';
 import { judgeBandcamp, pickBandcamp, rankBandcamp, searchBandcamp } from './bandcamp.js';
 import { soundcloudCheck, soundcloudLink, soundcloudUrl } from './soundcloud.js';
 import { createArtCache } from './art.js';
@@ -1333,6 +1334,10 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, musicM
     return out.map((x) => x.r);
   }
   const backupOn = async () => (await readSettings()).backupLinks === true;
+
+  // Other versions of a song (variants.js): the sources that can be searched, and what was found lately.
+  const VARIANT_SOURCES = ['spotify', 'youtube', 'bandcamp', 'local'];
+  const variantCache = new Map();
 
   /** Other copies of a track's song in the library (identical links first). */
   let twinsCache = { rows: null, index: null };
@@ -3880,6 +3885,161 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, musicM
         if (url) used.set(url, t.title);
       }
       return { best: best?.id ?? null, results: results.map((r) => ({ ...r, usedBy: used.get(bandcampUrl(r.url)) ?? null })) };
+    },
+
+    // ── Other versions of a song (variants.js) ───────────────────────────
+    /**
+     * Other versions of a track (live, acoustic, demos, alternate takes, remixes, remasters…) on one
+     * source: 'spotify' (needs the API key), 'youtube', 'bandcamp' or 'local' (the music folder).
+     * The page asks each source at once and shows them as they come. Kept for an hour (`fresh`: asked again).
+     * → { source, results: [{ source, id, link, title, artist, album, seconds, thumb, kind, descriptor,
+     *   existing: { id, title } | null }], note: '' | 'no-key' | 'no-folder' }
+     */
+    async variants(id, source, { fresh = false } = {}) {
+      if (!VARIANT_SOURCES.includes(source)) throw new HttpError(400, `Look for versions on ${VARIANT_SOURCES.join(', ')}`);
+      const data = await requireDb();
+      const t = data.tracks.rows.find((r) => r.id === id);
+      if (!t) throw new HttpError(404, 'Track not found');
+      if (!t.title) return { source, results: [], note: '' };
+      const cacheKey = `${id}|${source}|${t.title}|${t.artist}|${t.album}`;
+      const hit = variantCache.get(cacheKey);
+      if (hit && !fresh && Date.now() - hit.at < 3600_000) return hit.value;
+      const song = files.coreTitle(t.title.replace(/\s*[([]?\b(?:feat|ft|featuring)\.?\s[^)\]]*[)\]]?/gi, ' ')).trim();
+      const artist = String(t.artist ?? '').split(/,|;|&|\s(?:feat|ft|featuring)\.?\s/i)[0].trim();
+      const q = `${artist} ${song}`.trim();
+      let raw = [];
+      let note = '';
+      if (source === 'spotify') {
+        const creds = await spotifyCreds();
+        if (!creds) note = 'no-key';
+        else {
+          const found = await searchSpotify(creds, `track:"${song}"${artist ? ` artist:"${artist}"` : ''}`, { limit: 50, maxWait: 20_000 });
+          raw = found.map((r) => ({ source, id: r.id, link: spotifyUrl(r.id), title: r.title, artist: r.artists.join(', '), artists: r.artists, album: r.album, seconds: r.seconds, thumb: r.thumb }));
+        }
+      } else if (source === 'youtube') {
+        // The song, and the kinds of version a plain search buries.
+        const seen = new Set();
+        for (const extra of ['', 'live', 'acoustic', 'remix']) {
+          let found;
+          try {
+            found = await searchYouTube(`${q} ${extra}`.trim(), { maxWait: 20_000 });
+          } catch (err) {
+            if (err.status === 429 && raw.length) break; // (what's found so far)
+            if (raw.length) continue;
+            throw err;
+          }
+          for (const v of found) {
+            if (seen.has(v.id)) continue;
+            seen.add(v.id);
+            // "Artist - Song (Live 1977)": the song part, its version words kept ("(Remastered)" too).
+            const m = /^(.+?)\s+[-–—|]\s+(.+)$/.exec(v.title);
+            const named = m && norm(m[1]).includes(norm(artist).split(' ')[0] ?? '') ? m : null;
+            const split = splitVideoTitle(v.title, v.channel);
+            raw.push({
+              source,
+              id: v.id,
+              link: watchUrl(v.id),
+              title: named ? named[2] : v.title,
+              shown: v.title,
+              artist: named ? named[1] : split.artist,
+              channel: v.channel,
+              album: '',
+              seconds: v.seconds,
+              thumb: `https://i.ytimg.com/vi/${v.id}/mqdefault.jpg`,
+            });
+          }
+        }
+      } else if (source === 'bandcamp') {
+        const found = await searchBandcamp(q, { title: t.title, artist, album: t.album });
+        raw = found.map((r) => ({ source, id: bandcampUrl(r.url) ?? r.url, link: r.url, title: r.title, artist: r.artist, album: r.album, seconds: 0, thumb: r.thumb }));
+      } else {
+        const { musicDir } = await config();
+        if (!(await musicDirFound(musicDir))) note = 'no-folder';
+        else {
+          let rels = await files.searchFiles(musicDir, q);
+          if (!rels.length) rels = await files.searchFiles(musicDir, song);
+          raw = rels.map((rel) => ({ source, id: rel, link: rel, ...files.guessFromPath(rel), seconds: 0, thumb: '' }));
+        }
+      }
+      // Never the track's own links; links already in the library are marked (adding one adds that track).
+      const own = new Set(
+        [
+          spotifyTrackId(t.spotify) && `spotify:${spotifyTrackId(t.spotify)}`,
+          videoId(t.youtube) && `youtube:${videoId(t.youtube)}`,
+          bandcampUrl(t.bandcamp) && `bandcamp:${bandcampUrl(t.bandcamp)}`,
+          t.local && `local:${t.local}`,
+        ].filter(Boolean),
+      );
+      const byLink = new Map();
+      for (const r of data.tracks.rows) {
+        const keys = [
+          spotifyTrackId(r.spotify) && `spotify:${spotifyTrackId(r.spotify)}`,
+          videoId(r.youtube) && `youtube:${videoId(r.youtube)}`,
+          bandcampUrl(r.bandcamp) && `bandcamp:${bandcampUrl(r.bandcamp)}`,
+          r.local && `local:${r.local}`,
+        ];
+        for (const k of keys) if (k && !byLink.has(k)) byLink.set(k, { id: r.id, title: r.title });
+      }
+      const results = classify(t, raw, own).map((r) => ({ ...r, existing: byLink.get(`${r.source}:${r.id}`) ?? null }));
+      const value = { source, results, note };
+      if (variantCache.size > 200) variantCache.clear();
+      variantCache.set(cacheKey, { at: Date.now(), value });
+      return value;
+    },
+
+    /**
+     * Adds another version as a track of its own: { trackId, playlistId?, variant: { source, link,
+     * title, artist, album, seconds } }. One already in the library is that track. In a playlist, it
+     * goes right after the song it's a version of (else at the end). → { id, created, added }
+     */
+    async addVariant(input) {
+      const v = isObject(input?.variant) ? input.variant : null;
+      const source = String(v?.source ?? '');
+      if (!v || !VARIANT_SOURCES.includes(source) || !oneLine(v.link)) throw new HttpError(400, 'Which version?');
+      const { musicDir } = await config();
+      const data = await requireDb();
+      const keyOf = (s, value) => (s === 'local' ? files.toStoredLocal(musicDir, value) : linkKey(s, value));
+      const want = keyOf(source, v.link);
+      const existing = data.tracks.rows.find((r) => r[source] && keyOf(source, r[source]) === want) ?? null;
+      let item = null;
+      if (!existing) {
+        item = { title: oneLine(v.title), artist: oneLine(v.artist), album: oneLine(v.album), duration: Number(v.seconds) > 0 ? String(Math.round(v.seconds)) : '', [source]: oneLine(v.link) };
+        if (source === 'local') {
+          const tags = await files.readDetails(musicDir, v.link).catch(() => null); // (its tags: better than its path)
+          if (tags) item = { ...item, title: tags.title || item.title, artist: tags.artist || item.artist, album: tags.album || item.album, duration: tags.duration || item.duration };
+        }
+        if (!item.title) throw new HttpError(400, 'That version has no title');
+      }
+      const playlistId = input.playlistId ? String(input.playlistId) : null;
+      const after = String(input.trackId ?? '');
+      const result = await db.mutate(['tracks', 'entries', 'removed'], (d) => {
+        if (playlistId) findItem(d, 'playlist', playlistId);
+        const id = existing?.id ?? insertTracks(d, [item], musicDir)[0];
+        let added = false;
+        if (playlistId) {
+          forgetRemoved(d, playlistId, [id]);
+          rewritePlaylist(d.entries, playlistId, (own) => {
+            if (own.some((e) => e.track_id === id)) return own; // (already in it)
+            const at = own.map((e) => e.track_id).lastIndexOf(after);
+            const entry = { playlist_id: playlistId, track_id: id, added_at: today() };
+            if (at >= 0) own.splice(at + 1, 0, entry);
+            else own.push(entry);
+            added = true;
+            return own;
+          });
+        }
+        return { id, created: !existing, added };
+      });
+      if (result.created) fillOne(result.id).catch(() => {});
+      return result;
+    },
+
+    /** A file in the music folder to preview (another version found there): { file } (only audio inside it). */
+    async musicFile(rel) {
+      const { musicDir } = await config();
+      const file = files.resolveLocal(musicDir, String(rel ?? ''));
+      if (!file || !isInside(musicDir, file) || !files.mediaType(file)) throw new HttpError(404, 'Not a file in your music folder');
+      return { file };
     },
 
     /** YouTube search results for the in-page search window (best match marked when a track is given). */

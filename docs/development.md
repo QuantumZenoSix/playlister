@@ -61,6 +61,9 @@ server/             Node side (runs inside Vite)
   csv.js            CSV parsing and writing
   library.js        everything the API does: setup/import, tracks, playlists, folders, links, backups,
                     covers, the changes feed, and the background work (fill, quiet linking, auto-link)
+  variants.js       other versions of a song: the words that mark a version (live, acoustic, demo,
+                    alternate, remix, remaster, edit), which search results are the same song by the
+                    same artist, and their kinds (pure: library.js does the searching)
   health.js         link health: links checked again (when one doesn't play, when a track plays, a
                     playlist's on request, a few in the background), replacements for the ones that
                     stopped working, link-health.csv (Home's Broken links); backup YouTube links
@@ -113,6 +116,8 @@ src/                the page (Svelte 5)
     quiet.svelte.js     quiet linking for the open playlist
     jobs.svelte.js      the auto-link job (progress chip, review)
     linkcheck.svelte.js a playlist's link check (⋯ → Check links): its progress, for the header
+    versions.svelte.js  other versions of tracks (VersionsDialog), asked of each source at once and kept
+                        an hour, so the window opens again at once
     spotifycheck.js     on-screen Spotify playability checks
     spotifynow.svelte.js  what you're playing on Spotify
     copies.svelte.js    progress of the local copies, and what to copy first
@@ -128,7 +133,8 @@ src/                the page (Svelte 5)
                     part, hover time, drag, keys; opens into the waveform: about a bar per
                     2.8 px, contrast-stretched, tapered at both ends), FullPlayer (phones),
                     MenuSheet (menus on phones), NowPlaying (the panel about the track), PlayerDock,
-                    QueuePanel, SelectionBar, JobStatus, Stats, and the dialogs (CopiesDialog:
+                    QueuePanel, SelectionBar, JobStatus, Stats, VersionsDialog (other versions of a
+                    song: every source at once, grouped by kind, preview, add after the song), and the dialogs (CopiesDialog:
                     what's being copied; InboxDialog: tracks from Spotify into playlists; …)
     charts/         Stats' charts: Columns, Heatmap, Segmented (one whole in parts), Ranked, Card, Scope (what a tile counts)
 Dockerfile          the server in a container (vite preview on 4173; /data and /music mounted)

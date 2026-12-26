@@ -9,7 +9,7 @@
   import { player } from '../lib/player.svelte.js';
   import { ui, openFullPlayer, toggleTimeLeft } from '../lib/ui.svelte.js';
   import { sourceMeta } from '../lib/sources.js';
-  import { shareTrack, trackLinks } from '../lib/actions.js';
+  import { openVersions, shareTrack, trackLinks } from '../lib/actions.js';
   import { bigCover } from '../lib/covers.js';
   import { fmtTime, hue } from '../lib/util.js';
   import { mouseDevice } from '../lib/input.js';
@@ -100,6 +100,19 @@
           <Icon name="pip" />
         </button>
       {/if}
+      <!-- Other versions of what's playing (live, acoustic, demos, remixes…): a column of its own. -->
+      <div class="np-col">
+        <button
+          class="versions"
+          title="Other versions of this song: live, acoustic, demos, alternate takes, remixes, remasters"
+          aria-label="Other versions of this track"
+          disabled={!track?.title}
+          onclick={() => openVersions(track, player.context.playlistId ?? store.currentList?.id ?? null)}
+        >
+          <Icon name="versions" />
+          <span>Versions</span>
+        </button>
+      </div>
     </div>
 
     <div class="center">
@@ -280,6 +293,38 @@
   }
   .dock-btn.on {
     color: var(--accent-2);
+  }
+  .np-col {
+    flex: none;
+    display: flex;
+    align-items: center;
+    height: 44px;
+    padding-left: 10px;
+    border-left: 1px solid var(--border);
+  }
+  .versions {
+    display: grid;
+    justify-items: center;
+    gap: 3px;
+    padding: 5px 7px 4px;
+    border-radius: 10px;
+    color: var(--text-3);
+    font-size: 10px;
+    font-weight: 600;
+    letter-spacing: 0.02em;
+    transition:
+      background 0.12s,
+      color 0.12s;
+  }
+  .versions :global(svg) {
+    font-size: 17px;
+  }
+  .versions:hover:not(:disabled) {
+    background: rgb(255 255 255 / 0.07);
+    color: var(--text);
+  }
+  .versions:disabled {
+    opacity: 0.4;
   }
   .np-title {
     font-weight: 600;
@@ -462,6 +507,7 @@
     .mute-btn,
     .queue-btn,
     .share-btn,
+    .np-col,
     .dock-btn,
     .controls button[aria-label='Previous'],
     .right button[aria-label='Close player'] {

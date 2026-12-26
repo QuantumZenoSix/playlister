@@ -481,7 +481,8 @@ export async function guessFolder(dir, track) {
 // ── Details for a new track from a file ──────────────────────────────────
 
 /** Artist/Album/01 - Title.flac, Artist/Title.mp3, "Artist - Title.mp3" → best guesses. */
-function guessFromPath(rel) {
+/** Title, artist and album from a file's path in the music folder (Artist/Album/03 - Title.flac). */
+export function guessFromPath(rel) {
   const parts = rel.split('/');
   const file = parts.pop() ?? '';
   let title = file

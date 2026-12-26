@@ -890,6 +890,14 @@ export async function checkLinks(id) {
 
 export const openReview = () => (ui.review = true);
 
+/**
+ * Other versions of a track (live, acoustic, demos, alternate takes, remixes, remasters), found on
+ * every source, to preview and add (VersionsDialog). `playlistId`: where "Add" puts them.
+ */
+export const openVersions = (track, playlistId = store.currentList?.id ?? null) => {
+  if (track?.id) ui.versions = { trackId: track.id, playlistId };
+};
+
 /** Menu entries for auto-linking links (+ reviewing matches that are waiting). */
 function linkItems(target) {
   const running = jobs.current?.status === 'running';
@@ -1268,7 +1276,8 @@ export function trackMenuItems(rows, { reorder = false } = {}) {
     const artist = store.artists.first(t.artist);
     if (artist) items.push({ label: `More by ${artist}`, icon: 'artist', run: () => (location.hash = artistHref(artist)) });
     if (t.album) items.push({ label: 'Go to album', hint: t.album, icon: 'disc', run: () => (location.hash = store.albumHrefOf(t)) });
-    if (artist || t.album) items.push('-');
+    if (t.title) items.push({ label: 'Other versions…', hint: 'live, acoustic, remixes…', icon: 'versions', run: () => openVersions(t, here) });
+    if (artist || t.album || t.title) items.push('-');
     items.push({ label: t.local ? 'Change local file…' : 'Choose local file…', icon: 'folder', run: () => chooseLocalFile(t) });
     items.push({ label: t.locked ? 'Links & local file…' : 'Edit details…', icon: 'edit', run: () => editTrack(t) });
     items.push({ label: 'Choose cover…', icon: 'image', run: () => (ui.coverPicker = { trackId: t.id }) });

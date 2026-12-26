@@ -4,6 +4,11 @@
  *   GET    /api/library                      everything the app shows
  *   GET    /api/local/:id                    stream a track's local file (Range supported)
  *   GET    /api/tracks/:id/covers?search=1&q=  covers to choose from (its links, its album; or searched for)
+ *   GET    /api/tracks/:id/variants?source=&fresh=1  other versions of it (live, acoustic, demos, alternate takes, remixes,
+ *                                             remasters) on spotify|youtube|bandcamp|local → { source, results, note }
+ *   POST   /api/variants/add                 { trackId, playlistId?, variant }: one of those as a track of its own
+ *                                             (after the song in the playlist) → { id, created, added }
+ *   GET    /api/music-file?path=             a file in the music folder, to preview (audio files inside it only)
  *   POST   /api/tracks/cover                 { changes: [{ id, url }] }: the cover you chose ('' = automatic)
  *   POST   /api/tracks/youtube-check         { id }: ask YouTube now whether its video may play here → { status }
  *   POST   /api/tracks/soundcloud-check      { id }: ask SoundCloud now whether its track may play here → { status }
@@ -176,6 +181,8 @@ export function createApi({ password = '', open = false, ...options }) {
     ['PATCH', 'tracks/:id', ({ id, json }) => json().then((b) => library.updateTrack(id, b))],
     ['GET', 'tracks/:id/local-matches', ({ id }) => library.localMatches(id)],
     ['GET', 'tracks/:id/covers', ({ id, q }) => library.coverChoices(id, { search: q.get('search') === '1', q: q.get('q') ?? '' })],
+    ['GET', 'tracks/:id/variants', ({ id, q }) => library.variants(id, q.get('source') ?? '', { fresh: q.get('fresh') === '1' })],
+    ['POST', 'variants/add', ({ json }) => json().then(library.addVariant)],
     ['POST', 'tracks/cover', ({ json }) => json().then(library.setCover)],
     ['POST', 'tracks/youtube-check', ({ json }) => json().then(library.checkYouTube)],
     ['POST', 'tracks/soundcloud-check', ({ json }) => json().then(library.checkSoundCloud)],
@@ -288,6 +295,7 @@ export function createApi({ password = '', open = false, ...options }) {
 
     // <audio> and <img> elements can't send headers; these only serve what tracks point to.
     if (parts[0] === 'local' && parts.length === 2 && reading) return streamLocal(req, res, parts[1]);
+    if (parts[0] === 'music-file' && parts.length === 1 && reading) return streamLocal(req, res, null, await library.musicFile(url.searchParams.get('path')));
     if (parts[0] === 'art' && parts.length === 2 && reading) return sendArt(req, res, await library.localArt(parts[1]));
     if (parts[0] === 'artist-art' && parts.length === 2 && reading) return sendArt(req, res, await library.artistArt(parts[1]));
     // Links in the page (artist/album names) open these: they redirect to Spotify.
@@ -324,8 +332,9 @@ export function createApi({ password = '', open = false, ...options }) {
     res.end(req.method === 'HEAD' ? undefined : body);
   }
 
-  async function streamLocal(req, res, id) {
-    const local = await library.localFile(id);
+  /** A track's local file (by its id), or `given` ({ file }: a music-folder file to preview). */
+  async function streamLocal(req, res, id, given = null) {
+    const local = given ?? (await library.localFile(id));
     const file = local?.file;
     if (!file) throw new HttpError(404, 'This track has no local file');
     const type = mediaType(file);
@@ -357,10 +366,10 @@ export function createApi({ password = '', open = false, ...options }) {
     headers['Content-Length'] = Math.max(0, end - start + 1);
     res.writeHead(status, headers);
     if (req.method === 'HEAD' || size === 0) return res.end();
-    if (local.copy) {
+    if (local.copy || given) {
       // Browsers abort range requests all the time while seeking — that's not an error.
       await pipeline(fs.createReadStream(file, { start, end }), res).catch(() => {});
-      library.verifyCopy(local.key);
+      if (local.copy) library.verifyCopy(local.key);
       return;
     }
     // From the network share (or a local folder): copying waits while it plays, and a whole-file

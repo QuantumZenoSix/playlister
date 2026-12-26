@@ -45,6 +45,7 @@
     batch: [() => ui.batch, () => import('./components/BatchAddDialog.svelte')],
     picker: [() => ui.picker, () => import('./components/FileBrowser.svelte')],
     linkSearch: [() => ui.linkSearch, () => import('./components/LinkSearch.svelte')],
+    versions: [() => ui.versions, () => import('./components/VersionsDialog.svelte')],
     review: [() => ui.review, () => import('./components/LinkReviewDialog.svelte')],
     spotifyConnect: [() => ui.spotifyConnect, () => import('./components/SpotifyConnectDialog.svelte')],
     importer: [() => ui.importer, () => import('./components/ImportDialog.svelte')],
@@ -319,6 +320,7 @@
 <PromptDialog />
 {#if loaded.picker}<loaded.picker />{/if}
 {#if loaded.linkSearch}<loaded.linkSearch />{/if}
+{#if loaded.versions}<loaded.versions />{/if}
 {#if loaded.review}<loaded.review />{/if}
 {#if loaded.spotifyConnect}<loaded.spotifyConnect />{/if}
 <div class="layer" {@attach followWindows}><QueuePanel /></div>
