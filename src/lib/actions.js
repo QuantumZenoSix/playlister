@@ -892,10 +892,11 @@ export const openReview = () => (ui.review = true);
 
 /**
  * Other versions of a track (live, acoustic, demos, alternate takes, remixes, remasters), found on
- * every source, to preview and add (VersionsDialog). `playlistId`: where "Add" puts them.
+ * every source, to preview and add (VersionsDialog). `playlistId`: where "Add" puts them. `back`:
+ * opened from the full-screen player, which comes back when the window closes.
  */
-export const openVersions = (track, playlistId = store.currentList?.id ?? null) => {
-  if (track?.id) ui.versions = { trackId: track.id, playlistId };
+export const openVersions = (track, playlistId = store.currentList?.id ?? null, { back = false } = {}) => {
+  if (track?.id) ui.versions = { trackId: track.id, playlistId, back };
 };
 
 /** Menu entries for auto-linking links (+ reviewing matches that are waiting). */

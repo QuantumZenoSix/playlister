@@ -356,6 +356,13 @@ Playlister works on a phone (or a tablet) in its browser; touch works like a mus
   row: **+** (add a track), the search, **⋯** (the playlist's options) and **▶** (play). The source
   filters are under that.
 - **Tap a track to play it.** Tapping the one playing carries on (it doesn't restart).
+- **Swipe a track to the right to add it to the queue**, as on Spotify: it follows your finger,
+  showing *+ Add to queue*, which turns solid (with a little buzz) once you've gone far enough; let
+  go there (or flick it) and it's queued. Not far enough, and it slides back.
+- **Swipe in from the left edge for the sidebar** (it follows your finger; past a third of the way,
+  or with a flick, it opens), and **swipe it back to the left** (on it, or on the dimmed page) to
+  put it away. Start a little in from the very edge: a phone's own back gesture takes the first
+  sliver of it.
 - **Press and hold a track** (or tap its ⋯) for its options, in a sheet from the bottom of the screen:
   add to the queue or a playlist, edit, and the rest. *Select tracks* there starts picking several:
   each tap then adds or removes one (a check marks them), and the bar at the bottom plays them,
@@ -366,16 +373,22 @@ Playlister works on a phone (or a tablet) in its browser; touch works like a mus
   right-click with a mouse (play it, rename it, move it, and the rest).
 - **A tap outside a menu or panel just closes it**: it doesn't also play or open what's under it.
   (The same goes for a click with a mouse.) A sheet also closes with a swipe down from its top.
+  A swipe is never a tap as well: what you started it on isn't played or opened.
 - **The phone's Back button closes what's open** (a menu, the sidebar, the queue, the panel about
   the track, a cover shown large, a window), one at a time, before it goes back a page.
-- **The player**: a tap on what's playing (bottom of the screen) opens it full screen, with big
-  artwork (or the YouTube video), seek, previous / play / next, share, the queue, and ⋯ for the
-  track (add to a playlist, play from another source, go to its playlist, edit). A tap on the
+- **The mini player** (what's playing, at the bottom): **swipe it to the left for the next track,
+  to the right for the one before**, or **up** for the full-screen player (a tap opens that too).
+- **The player**: full screen, with big artwork (or the YouTube video), seek, previous / play /
+  next, share, **other versions** (the stacked layers: live, acoustic, demos, remixes…; closing
+  that window brings you back here), the queue, and ⋯ for the track (add to a playlist, play from
+  another source, go to its playlist, edit). A tap on the
   title shows more about the track. **Swipe the artwork (or the title) to the left for the next
   track, to the right for the previous one**: the next one's artwork slides in as you go; let go
   before it's a third of the way (and without a flick) and it stays put. Swiping back always goes to
   the track before, however far into this one you are (the ⏮ button restarts a track after its
   first few seconds). Swipe it down, tap ⌄, or use the phone's Back button to close it.
+- **The queue** (it comes in from the right) **goes with a swipe to the right**; **the panel about
+  the track** with a swipe down from its top; **a cover shown large** with a swipe up or down.
 - **Spotify on a phone** plays full tracks through your Spotify account (connected in Settings,
   with Premium): Spotify's embedded player only gives previews on phones. The phone must open
   Playlister with `https://` (browsers only allow Spotify's copy protection there): over Tailscale,

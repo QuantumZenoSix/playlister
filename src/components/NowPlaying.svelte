@@ -14,7 +14,7 @@
   import PlaylistCover from './PlaylistCover.svelte';
   import { editTrack } from '../lib/actions.js';
   import { copies } from '../lib/copies.svelte.js';
-  import { swallowNextClick } from '../lib/input.js';
+  import { swallowNextClick, swipe } from '../lib/input.js';
   import ArtistLinks from './ArtistLinks.svelte';
   import { artistHref } from '../lib/names.js';
 
@@ -73,13 +73,30 @@
       close();
     }
   }
+
+  // A finger's swipe down on its top (the cover, the title) puts it away, following the finger.
+  const panelSwipe = swipe({
+    dirs: ['down'],
+    move({ dy }) {
+      if (!panel) return;
+      panel.style.transition = 'none';
+      panel.style.transform = `translateY(${Math.max(0, dy)}px)`;
+    },
+    end({ dy, v, cancelled }) {
+      if (!panel) return;
+      const go = !cancelled && (dy > 70 || (v > 0.4 && dy > 24));
+      panel.style.transition = go ? '' : 'transform 0.2s ease';
+      if (go) ui.nowPlaying = false;
+      else panel.style.transform = '';
+    },
+  });
 </script>
 
 <svelte:window onpointerdown={onwindowdown} {onkeydown} />
 
 {#if ui.nowPlaying && track}
   <div class="panel" bind:this={panel} role="dialog" aria-label="About the playing track" transition:fly={{ y: 12, duration: 160 }}>
-    <header>
+    <header {@attach panelSwipe}>
       {#if track.cover}
         <button class="art" title="Show the cover larger" onclick={showCover}><TrackArt {track} size={96} /></button>
       {:else}
@@ -173,6 +190,12 @@
     display: flex;
     align-items: flex-start;
     gap: 14px;
+  }
+  /* (Touch: a swipe down from here closes it.) */
+  @media (hover: none) {
+    header {
+      touch-action: none;
+    }
   }
   .art {
     flex: none;

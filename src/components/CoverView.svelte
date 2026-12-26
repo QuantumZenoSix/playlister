@@ -2,7 +2,7 @@
   import { fade, scale } from 'svelte/transition';
   import Icon from './Icon.svelte';
   import { ui } from '../lib/ui.svelte.js';
-  import { closeOnBack } from '../lib/input.js';
+  import { closeOnBack, swipe } from '../lib/input.js';
   import { store } from '../lib/store.svelte.js';
   import ArtistLinks from './ArtistLinks.svelte';
 
@@ -23,6 +23,31 @@
   $effect(() => {
     if (open) return closeOnBack(close); // (a phone's Back closes it)
   });
+
+  // A finger's swipe up or down sends it away (as in a phone's photo viewer), following the finger.
+  let box = $state();
+  const coverSwipe = swipe({
+    dirs: ['up', 'down'],
+    move({ dy }) {
+      if (!box) return;
+      box.style.transition = 'none';
+      box.style.transform = `translateY(${dy}px)`;
+      box.style.opacity = String(1 - Math.min(0.6, Math.abs(dy) / 400));
+    },
+    end({ dy, v, cancelled }) {
+      if (!box) return;
+      const go = !cancelled && (Math.abs(dy) > 90 || (Math.abs(v) > 0.5 && Math.abs(dy) > 30));
+      box.style.transition = 'transform 0.2s ease, opacity 0.2s';
+      if (go) {
+        box.style.transform = `translateY(${Math.sign(dy) * innerHeight * 0.6}px)`;
+        box.style.opacity = '0';
+        setTimeout(close, 150);
+      } else {
+        box.style.transform = '';
+        box.style.opacity = '';
+      }
+    },
+  });
 </script>
 
 <!-- (preventDefault: opened over a window, Esc closes this, not the window too) -->
@@ -30,8 +55,8 @@
 
 {#if v}
   <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-  <div class="lightbox" role="dialog" aria-label="Cover of {v.title}" tabindex="-1" onclick={close} transition:fade={{ duration: 140 }}>
-    <figure transition:scale={{ start: 0.94, duration: 180 }}>
+  <div class="lightbox" role="dialog" aria-label="Cover of {v.title}" tabindex="-1" onclick={close} transition:fade={{ duration: 140 }} {@attach coverSwipe}>
+    <figure bind:this={box} transition:scale={{ start: 0.94, duration: 180 }}>
       <img src={failed ? v.small : v.src} alt="Cover of {v.title}" referrerpolicy="no-referrer" onerror={() => (failed = true)} />
       <figcaption>
         <b>{v.title}</b>
@@ -51,6 +76,7 @@
 
 <style>
   .lightbox {
+    touch-action: none; /* (a swipe up or down sends it away) */
     position: fixed;
     inset: 0;
     z-index: 70;

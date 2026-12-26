@@ -12,7 +12,7 @@
   import { openVersions, shareTrack, trackLinks } from '../lib/actions.js';
   import { bigCover } from '../lib/covers.js';
   import { fmtTime, hue } from '../lib/util.js';
-  import { mouseDevice } from '../lib/input.js';
+  import { mouseDevice, smallScreen, swipe } from '../lib/input.js';
   import ArtistLinks from './ArtistLinks.svelte';
   import { store } from '../lib/store.svelte.js';
 
@@ -46,6 +46,58 @@
     if (!track?.cover) return;
     ui.coverView = { src: bigCover(track.cover), small: track.cover, title: track.title, track };
   }
+  // ── Phones: what's playing, swiped sideways, goes to the next track (to the left) or the
+  //    previous one (to the right), like Spotify's; swiped up, it opens the full-screen player. ──
+  let npEl = $state();
+  let skipping = false;
+  const miniSwipe = swipe({
+    dirs: ['left', 'right', 'up'],
+    start: (e) => smallScreen() && !skipping && !e.target.closest('.controls, .right'),
+    move({ dx, dy, axis }) {
+      if (!npEl) return;
+      npEl.style.transition = 'none';
+      if (axis === 'x') {
+        // (Toward no track, it only gives a little.)
+        const to = dx < 0 ? player.peekNext : player.peekPrev();
+        const x = to ? dx : dx * 0.25;
+        npEl.style.transform = `translateX(${x}px)`;
+        npEl.style.opacity = String(1 - Math.min(0.7, Math.abs(x) / innerWidth));
+      } else npEl.style.transform = `translateY(${Math.max(-24, dy / 3)}px)`;
+    },
+    end({ dx, dy, axis, v, cancelled }) {
+      if (!npEl) return;
+      const back = () => {
+        npEl.style.transition = '';
+        npEl.style.transform = '';
+        npEl.style.opacity = '';
+      };
+      if (axis === 'y') {
+        back();
+        if (!cancelled && (dy < -40 || v < -0.4)) openFullPlayer();
+        return;
+      }
+      const toNext = dx < 0;
+      const to = toNext ? player.peekNext : player.peekPrev();
+      const go = !cancelled && Boolean(to) && (Math.abs(dx) > innerWidth * 0.25 || (Math.abs(v) > 0.4 && Math.abs(dx) > 30 && Math.sign(v) === Math.sign(dx)));
+      if (!go) return back();
+      // (Off it slides, the track changes, and the next one comes in from the other side.)
+      skipping = true;
+      npEl.style.transition = 'transform 0.16s ease-in, opacity 0.16s';
+      npEl.style.transform = `translateX(${toNext ? -innerWidth : innerWidth}px)`;
+      npEl.style.opacity = '0';
+      setTimeout(() => {
+        if (toNext) player.next();
+        else player.prev({ restart: false });
+        npEl.style.transition = 'none';
+        npEl.style.transform = `translateX(${toNext ? 60 : -60}px)`;
+        requestAnimationFrame(() => {
+          back();
+          skipping = false;
+        });
+      }, 160);
+    },
+  });
+
   // (The panel closes when you click outside it; this button toggles it.)
   const toggleInfo = (e) => {
     e.stopPropagation();
@@ -53,11 +105,11 @@
   };
 </script>
 
-<footer class={['player', { show: player.currentId }]} aria-label="Player">
+<footer class={['player', { show: player.currentId }]} aria-label="Player" {@attach miniSwipe}>
   {#if track}
     <!-- Phones: a tap on what's playing opens the full-screen player (FullPlayer). -->
     <button class="open-full" aria-label="Open the player: {track.title}" onclick={openFullPlayer}></button>
-    <div class="np">
+    <div class="np" bind:this={npEl}>
       <!-- The cover: shown large. -->
       {#if track.cover}
         <button class="cover-btn" title="Show the cover larger" aria-label="Show the cover larger" onclick={showCover}>
@@ -515,6 +567,15 @@
     }
     .controls {
       gap: 4px;
+    }
+    /* (Swipes: sideways, the next or previous track; up, the full-screen player.) */
+    .player {
+      touch-action: none;
+    }
+    .np {
+      transition:
+        transform 0.2s ease,
+        opacity 0.2s;
     }
     /* What's playing (cover, title, artist): one big button to the full-screen player. */
     .open-full {

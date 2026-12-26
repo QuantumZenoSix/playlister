@@ -907,5 +907,10 @@
       transform: none;
       box-shadow: 0 0 80px rgb(0 0 0 / 0.6);
     }
+    /* (A swipe to the left puts it away: sideways moves are the page's, not the list's.) */
+    .sidebar,
+    .sidebar :global(*) {
+      touch-action: pan-y;
+    }
   }
 </style>

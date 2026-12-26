@@ -5,11 +5,22 @@
   import { store } from '../lib/store.svelte.js';
   import { selection } from '../lib/selection.svelte.js';
   import { player, isPlayable } from '../lib/player.svelte.js';
-  import { swallowNextClick, touchInput } from '../lib/input.js';
+  import { EDGE, swallowNextClick, swipe, touchInput } from '../lib/input.js';
   import { ui, openMenu } from '../lib/ui.svelte.js';
   import { drag, startDrag, endDrag } from '../lib/dnd.svelte.js';
   import { checkSpotify } from '../lib/spotifycheck.js';
-  import { addFromLink, addFromLocal, moveEndItems, moveTo, newTrack, openTrackMenu, promptNewPlaylist, startReorder, trackMenuItems } from '../lib/actions.js';
+  import {
+    addFromLink,
+    addFromLocal,
+    moveEndItems,
+    moveTo,
+    newTrack,
+    openTrackMenu,
+    promptNewPlaylist,
+    queueTracks,
+    startReorder,
+    trackMenuItems,
+  } from '../lib/actions.js';
   import { spotifySearch } from '../lib/names.js';
 
   // Only the rows near the viewport are rendered — libraries run to thousands of tracks.
@@ -194,6 +205,44 @@
       if (e.type === 'pointercancel') press = null;
     }
   }
+
+  // ── Touch: a track swiped to the right goes into the queue, as on Spotify. It follows the
+  //    finger, showing "Add to queue"; far enough (or flicked), it's queued. (Not from the left
+  //    edge: that's the sidebar's swipe.) ──────────────────────────────────────────────────────
+  let swiped = null; // { row, armed }
+  const queueAt = (row) => Math.min(120, row.offsetWidth * 0.3);
+  const rowSwipe = swipe({
+    dirs: ['right'],
+    start(e) {
+      const row = rowEl(e);
+      if (reorderMode || !row || e.clientX <= EDGE || e.target.closest('input')) return false;
+      swiped = { row, armed: false };
+      return true;
+    },
+    move({ dx }) {
+      if (!swiped) return;
+      const { row } = swiped;
+      const x = Math.max(0, dx);
+      row.style.setProperty('--sx', `${x}px`);
+      row.classList.add('swiping');
+      const armed = x >= queueAt(row);
+      if (armed && !swiped.armed) navigator.vibrate?.(6); // (far enough: a tick)
+      swiped.armed = armed;
+      row.classList.toggle('armed', armed);
+    },
+    end({ dx, v, cancelled }) {
+      if (!swiped) return;
+      const { row } = swiped;
+      swiped = null;
+      const go = !cancelled && (dx >= queueAt(row) || (v > 0.5 && dx > 48));
+      row.classList.add('settle');
+      row.classList.remove('armed');
+      row.style.setProperty('--sx', '0px');
+      setTimeout(() => row.classList.remove('swiping', 'settle'), 220);
+      const t = go ? rows.find((r) => r.pos === Number(row.dataset.pos))?.t : null;
+      if (t) queueTracks([t]);
+    },
+  });
 
   function onmenu(anchor, pos) {
     if (touchInput()) {
@@ -418,6 +467,7 @@
       aria-multiselectable="true"
       tabindex="-1"
       bind:this={body}
+      {@attach rowSwipe}
       style:height="{rows.length * ROW_H}px"
       {onclick}
       {oncontextmenu}

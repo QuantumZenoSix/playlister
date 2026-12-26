@@ -29,7 +29,7 @@
   import { ui, closeMenu, anyDialogOpen, toggleSidebar } from './lib/ui.svelte.js';
   import { confirmDeleteTracks, endReorder, finishSpotifySignIn, handleExternalDrop, openSettings, removeAt } from './lib/actions.js';
   import { isPlayable } from './lib/player.svelte.js';
-  import { closeOnBack } from './lib/input.js';
+  import { EDGE, closeOnBack, smallScreen, swipe } from './lib/input.js';
   import { recoverPlays } from './lib/listening.svelte.js';
   import { followWindows } from './lib/toplayer.js';
   import { toast } from './lib/toast.svelte.js';
@@ -118,6 +118,41 @@
   });
   $effect(() => {
     if (ui.reorder) return closeOnBack(endReorder); // (reordering a playlist: Back is Done)
+  });
+
+  // ── Phones: a swipe from the left edge brings the sidebar in, following the finger; one back
+  //    to the left (on it, or on the page it dims) puts it away. ──────────────────────────────
+  let drawerEl = null;
+  let scrimEl = null;
+  const drawerFree = () => !anyDialogOpen() && !ui.fullPlayer && !ui.queueOpen && !ui.nowPlaying && !ui.menu && !ui.reorder;
+  function drawerAt(x, w) {
+    // (x: how much of it shows, 0 to w)
+    drawerEl.style.transition = scrimEl.style.transition = 'none';
+    drawerEl.style.transform = `translateX(${x - w}px)`;
+    scrimEl.style.opacity = String(x / w);
+  }
+  const drawerSwipe = swipe({
+    dirs: () => (ui.sidebarOpen ? ['left'] : ['right']),
+    start(e) {
+      if (!smallScreen() || !drawerFree() || e.target.closest('.player, input, textarea, select, [contenteditable]')) return false;
+      drawerEl = document.querySelector('.shell > .sidebar');
+      scrimEl = document.querySelector('.shell > .scrim');
+      if (!drawerEl || !scrimEl) return false;
+      return ui.sidebarOpen ? Boolean(e.target.closest('.sidebar, .scrim')) : e.clientX <= EDGE;
+    },
+    move({ dx }) {
+      const w = drawerEl.offsetWidth;
+      drawerAt(ui.sidebarOpen ? Math.min(w, Math.max(0, w + dx)) : Math.min(w, Math.max(0, dx)), w);
+    },
+    end({ dx, v, cancelled }) {
+      const w = drawerEl.offsetWidth;
+      const open = ui.sidebarOpen ? cancelled || !(dx < -w * 0.3 || v < -0.35) : !cancelled && (dx > w * 0.35 || v > 0.35);
+      // (From where the finger left it, it slides the rest of the way.)
+      drawerEl.style.transition = scrimEl.style.transition = '';
+      drawerEl.style.transform = '';
+      scrimEl.style.opacity = '';
+      ui.sidebarOpen = open;
+    },
   });
 
   let viewEl = $state();
@@ -243,6 +278,7 @@
   {#if loaded.welcome}<loaded.welcome />{/if}
 {:else}
 <div
+  {@attach drawerSwipe}
   class={[
     'shell',
     {
@@ -452,6 +488,14 @@
     .sidebar-open .scrim {
       opacity: 1;
       pointer-events: auto;
+    }
+    /* (Sideways swipes are the page's: from the left edge, the sidebar; on a track, the queue.) */
+    .view,
+    .topbar {
+      touch-action: pan-y pinch-zoom;
+    }
+    .scrim {
+      touch-action: none;
     }
     .topbar {
       gap: 8px;

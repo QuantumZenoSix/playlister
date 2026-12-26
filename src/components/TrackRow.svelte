@@ -196,6 +196,37 @@
     -webkit-touch-callout: none; /* (a long press opens the track's menu, not the browser's) */
     -webkit-tap-highlight-color: transparent;
   }
+  /* Touch: swiped to the right, it goes into the queue (TrackList). It follows the finger,
+     showing what letting go does; far enough, that turns solid. */
+  .row:global(.swiping) {
+    position: relative;
+    overflow: hidden;
+  }
+  .row:global(.swiping) > * {
+    transform: translateX(var(--sx, 0px));
+  }
+  .row:global(.settle) > * {
+    transition: transform 0.2s ease;
+  }
+  .row:global(.swiping)::before {
+    content: '+ Add to queue';
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    padding-left: 16px;
+    border-radius: inherit;
+    background: rgb(139 123 255 / 0.16);
+    color: var(--accent-2);
+    font-size: 13px;
+    font-weight: 600;
+    white-space: nowrap;
+    transition: background 0.12s, color 0.12s;
+  }
+  .row:global(.swiping.armed)::before {
+    background: var(--accent);
+    color: #fff;
+  }
   /* Touch: the artist and album are part of the row (a tap plays it), not links: the track's sheet
      (press and hold, or ⋯) has them. */
   @media (hover: none) {

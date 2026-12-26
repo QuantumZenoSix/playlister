@@ -95,7 +95,7 @@
         ...(from ? [{ label: `Go to ${from.name}`, icon: 'library', run: () => goTo(playlistHref(from.id)) }] : []),
         ...(mainArtist(t) ? [{ label: `More by ${mainArtist(t)}`, icon: 'artist', run: () => goTo(artistHref(mainArtist(t))) }] : []),
         ...(t.album ? [{ label: 'Go to album', hint: t.album, icon: 'disc', run: () => goTo(store.albumHrefOf(t)) }] : []),
-        ...(t.title ? [{ label: 'Other versions…', hint: 'live, acoustic, remixes…', icon: 'versions', run: () => openVersions(t, player.context.playlistId ?? null) }] : []),
+        ...(t.title ? [{ label: 'Other versions…', hint: 'live, acoustic, remixes…', icon: 'versions', run: () => openVersions(t, player.context.playlistId ?? null, { back: true }) }] : []),
         '-',
         { label: 'Edit details…', icon: 'edit', run: () => editTrack(t) },
         { label: 'Choose cover…', icon: 'image', run: () => (ui.coverPicker = { trackId: t.id }) },
@@ -335,7 +335,16 @@
           <Icon name="pip" />
         </button>
       {/if}
-      <button class={['icon-btn queue', { on: ui.queueOpen }]} aria-label="Queue" title="Queue" onclick={() => (ui.queueOpen = true)}>
+      <button
+        class="icon-btn"
+        aria-label="Other versions: live, acoustic, demos, remixes"
+        title="Other versions"
+        disabled={!track.title}
+        onclick={() => openVersions(track, player.context.playlistId ?? null, { back: true })}
+      >
+        <Icon name="versions" />
+      </button>
+            <button class={['icon-btn queue', { on: ui.queueOpen }]} aria-label="Queue" title="Queue" onclick={() => (ui.queueOpen = true)}>
         <Icon name="queue" />
         {#if player.upNext.length}<span class="badge">{player.upNext.length}</span>{/if}
       </button>

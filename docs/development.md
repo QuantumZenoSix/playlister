@@ -349,6 +349,19 @@ closes it; sideways (the artwork, the title) drags the artwork with the neighbou
 (`player.peekNext`, `player.peekPrev()`), and past a third of its width, or flicked, it slides on
 and calls `player.next()` or `player.prev({ restart: false })`.
 
+The other swipes go through `swipe()` (`input.js`), an attachment: the first few pixels decide the
+direction (only the ones asked for count; anything else stays a tap or a scroll), `move` follows
+the finger, `end` gets the distance and the flick's speed, and the click that ends it is swallowed.
+The element needs a `touch-action` that leaves those directions to the page (`pan-y` for sideways
+ones: on phones `.view` and `.topbar` have it, the sidebar and queue's contents too), or the
+browser takes the gesture for scrolling and cancels it. Where they are: the shell (a swipe from the
+left edge, within `EDGE` px, opens the sidebar; on the open sidebar or the scrim, a swipe left
+closes it; both set the drawer's transform as the finger moves, then let its CSS transition
+finish), the track list's body (a row swiped right is queued; `.swiping` / `.armed` on the row,
+`--sx` its offset), the mini player (`Player.svelte`: sideways, next or previous; up, the full
+player), the queue (right), the panel about the track (down, from its header) and `CoverView`
+(up or down).
+
 ### The API
 
 Routes are in `server/api.js`, and its header comment lists them all. Every request needs the header

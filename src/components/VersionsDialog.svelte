@@ -1,7 +1,7 @@
 <script>
   import { untrack } from 'svelte';
   import Icon from './Icon.svelte';
-  import { ui, openMenu } from '../lib/ui.svelte.js';
+  import { ui, openMenu, openFullPlayer } from '../lib/ui.svelte.js';
   import { api } from '../lib/api.js';
   import { store } from '../lib/store.svelte.js';
   import { player } from '../lib/player.svelte.js';
@@ -167,9 +167,11 @@
   }
 
   function onclose() {
+    const back = ui.versions?.back;
     ui.versions = null;
     picked = null; // (stops a preview)
     stream = '';
+    if (back && player.currentId) openFullPlayer(); // (opened from the full-screen player: back to it)
   }
 </script>
 

@@ -10,7 +10,7 @@
   import { fmtCount, fmtTime } from '../lib/util.js';
   import { queueTracks } from '../lib/actions.js';
   import { inWindow } from '../lib/toplayer.js';
-  import { touchInput } from '../lib/input.js';
+  import { swipe, touchInput } from '../lib/input.js';
   import ArtistLinks from './ArtistLinks.svelte';
 
   /**
@@ -80,6 +80,24 @@
     dropAt = -1;
     over = false;
   }
+
+  // A finger's swipe to the right puts it away (it came in from the right), following the finger.
+  const queueSwipe = swipe({
+    dirs: ['right'],
+    start: (e) => !e.target.closest('input'),
+    move({ dx }) {
+      if (!panel) return;
+      panel.style.transition = 'none';
+      panel.style.transform = `translateX(${Math.max(0, dx)}px)`;
+    },
+    end({ dx, v, cancelled }) {
+      if (!panel) return;
+      const go = !cancelled && (dx > panel.offsetWidth * 0.3 || (v > 0.4 && dx > 30));
+      panel.style.transition = go ? '' : 'transform 0.2s ease';
+      if (go) ui.queueOpen = false; // (its own way out carries on from there)
+      else panel.style.transform = '';
+    },
+  });
 </script>
 
 <svelte:window {onkeydown} />
@@ -92,6 +110,7 @@
     style:bottom={player.currentId && !ui.fullPlayer ? 'var(--player-h)' : '0'}
     aria-label="Queue"
     transition:fly={{ x: 40, duration: 180 }}
+    {@attach queueSwipe}
     ondragover={panelDragOver}
     ondragleave={(e) => !e.currentTarget.contains(e.relatedTarget) && (over = false)}
     ondrop={onDrop}
@@ -354,6 +373,13 @@
     .queue {
       width: 100vw;
       border-left: 0;
+    }
+  }
+  /* (Touch: sideways is a swipe that closes it; up and down still scroll.) */
+  @media (hover: none) {
+    .queue,
+    .queue :global(*) {
+      touch-action: pan-y;
     }
   }
   .empty,
