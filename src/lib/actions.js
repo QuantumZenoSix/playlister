@@ -7,6 +7,8 @@ import { toast, toastAfterReload } from './toast.svelte.js';
 import { undoable } from './undo.js';
 import { api, download } from './api.js';
 import {
+  bandcampBlocked,
+  bandcampReason,
   searchUrl,
   soundcloudBlocked,
   soundcloudReason,
@@ -23,6 +25,7 @@ import { soundCloudSetTracks } from './engines.js';
 import { spotifyNow } from './spotifynow.svelte.js';
 import { copyText, dirname, fmtCount, fmtWait, playlistHref } from './util.js';
 import { artistHref } from './names.js';
+import { linkCheck } from './linkcheck.svelte.js';
 
 const report = (err) => toast(err.message, 'error');
 const named = (t) => `“${t.title || 'Untitled'}”`;
@@ -845,6 +848,46 @@ export function openSoundCloudFix(anchor, track) {
   ]);
 }
 
+/** Asks Bandcamp again whether a track's link plays (the artist may stream it again). */
+async function checkBandcampAgain(track) {
+  try {
+    const { status } = await api('/tracks/bandcamp-check', { method: 'POST', body: { id: track.id } });
+    if (!status) return toast('Bandcamp didn’t answer: try again in a moment', 'error');
+    store.patchTracks({ [track.id]: { bandcamp_status: status } });
+    const ok = status === 'ok';
+    toast(ok ? 'Bandcamp plays it again' : `Still won’t play: ${bandcampReason({ bandcamp: 'x', bandcamp_status: status })}`, ok ? 'info' : 'error');
+  } catch (err) {
+    toast(err.message, 'error');
+  }
+}
+
+/** A Bandcamp link that no longer plays: find another, paste one, check again, or open it. */
+export function openBandcampFix(anchor, track) {
+  const href = sourceHref('bandcamp', track.bandcamp);
+  openMenu(anchor, [
+    { heading: `Bandcamp: ${bandcampReason(track)}` },
+    { label: 'Find another on Bandcamp…', icon: 'sparkles', run: () => findOnBandcamp(track) },
+    { label: 'Paste a Bandcamp link…', icon: 'edit', run: () => editTrack(track) },
+    { label: 'Check again', icon: 'reset', run: () => checkBandcampAgain(track) },
+    ...(href ? [{ label: 'Open it on Bandcamp', icon: 'external', run: () => window.open(href, '_blank', 'noopener') }] : []),
+  ]);
+}
+
+/**
+ * Checks a playlist's links now (see linkcheck.svelte.js): the ones not checked in the last day.
+ * Its header shows how it goes, so it's opened if you're elsewhere.
+ */
+export async function checkLinks(id) {
+  const list = store.listById.get(id);
+  if (!list) return;
+  try {
+    await linkCheck.start(id);
+    if (store.currentList?.id !== id) location.hash = playlistHref(id);
+  } catch (err) {
+    report(err);
+  }
+}
+
 export const openReview = () => (ui.review = true);
 
 /** Menu entries for auto-linking links (+ reviewing matches that are waiting). */
@@ -924,7 +967,14 @@ export function openSourceMenu(e, track, source) {
         : { label: track.youtube ? 'Change YouTube link…' : 'Find on YouTube…', icon: 'search', run: () => findOnYouTube(track) },
     );
   }
-  else if (source === 'bandcamp') items.push({ label: track.bandcamp ? 'Change Bandcamp link…' : 'Find on Bandcamp…', icon: 'search', run: () => findOnBandcamp(track) });
+  else if (source === 'bandcamp') {
+    items.push(
+      bandcampBlocked(track)
+        ? { label: 'Find another on Bandcamp…', icon: 'sparkles', hint: bandcampReason(track), run: () => findOnBandcamp(track) }
+        : { label: track.bandcamp ? 'Change Bandcamp link…' : 'Find on Bandcamp…', icon: 'search', run: () => findOnBandcamp(track) },
+    );
+    if (bandcampBlocked(track)) items.push({ label: 'Check again', icon: 'reset', run: () => checkBandcampAgain(track) });
+  }
   else if (source === 'soundcloud') {
     items.push(
       soundcloudBlocked(track)
@@ -985,6 +1035,13 @@ export function playlistMenuItems(id) {
     '-',
     { label: 'Auto-link local files…', icon: 'sparkles', run: () => openAutoLink([...new Set(list.ids)], list.name) },
     ...linkItems({ playlistId: id }),
+    {
+      label: 'Check links',
+      icon: 'pulse',
+      hint: linkCheck.progress?.status === 'running' ? 'checking…' : undefined,
+      disabled: !tracks.length || linkCheck.progress?.status === 'running',
+      run: () => checkLinks(id),
+    },
     '-',
     { label: 'Rename…', icon: 'edit', kbd: 'F2', run: () => startRename('playlist', id) },
     { label: list.description ? 'Edit description…' : 'Add a description…', icon: 'file', run: () => editDescription(id) },
@@ -1160,13 +1217,14 @@ export function trackMenuItems(rows, { reorder = false } = {}) {
       const active = player.currentId === t.id && !player.paused;
       items.push({ label: active ? 'Pause' : 'Play', icon: active ? 'pause' : 'play', run: () => player.toggle(t) });
       const sources = playableSources(t);
-      if (sources.length > 1 || spotifyBlocked(t) || youtubeBlocked(t) || soundcloudBlocked(t)) {
+      if (sources.length > 1 || spotifyBlocked(t) || youtubeBlocked(t) || bandcampBlocked(t) || soundcloudBlocked(t)) {
         items.push({
           label: 'Play from',
           icon: 'wave',
           items: [
             ...(spotifyBlocked(t) ? [{ label: 'Spotify', icon: 'spotify', hint: `Not playable: ${spotifyReason(t)}`, disabled: true }] : []),
             ...(youtubeBlocked(t) ? [{ label: 'YouTube', icon: 'youtube', hint: `Not playable: ${youtubeReason(t)}`, disabled: true }] : []),
+            ...(bandcampBlocked(t) ? [{ label: 'Bandcamp', icon: 'bandcamp', hint: `Not playable: ${bandcampReason(t)}`, disabled: true }] : []),
             ...(soundcloudBlocked(t) ? [{ label: 'SoundCloud', icon: 'soundcloud', hint: `Not playable: ${soundcloudReason(t)}`, disabled: true }] : []),
             ...sources.map((src) => ({
               label: sourceMeta(src).label,
@@ -1219,7 +1277,11 @@ export function trackMenuItems(rows, { reorder = false } = {}) {
         ? { label: 'Find a playable video on YouTube…', icon: 'youtube', hint: `This video: ${youtubeReason(t)}`, run: () => findOnYouTube(t) }
         : { label: t.youtube ? 'Change YouTube link…' : 'Find on YouTube…', icon: 'youtube', run: () => findOnYouTube(t) },
     );
-    items.push({ label: t.bandcamp ? 'Change Bandcamp link…' : 'Find on Bandcamp…', icon: 'bandcamp', run: () => findOnBandcamp(t) });
+    items.push(
+      bandcampBlocked(t)
+        ? { label: 'Find another on Bandcamp…', icon: 'bandcamp', hint: `This one: ${bandcampReason(t)}`, run: () => findOnBandcamp(t) }
+        : { label: t.bandcamp ? 'Change Bandcamp link…' : 'Find on Bandcamp…', icon: 'bandcamp', run: () => findOnBandcamp(t) },
+    );
     items.push(
       soundcloudBlocked(t)
         ? { label: 'Link another SoundCloud track…', icon: 'soundcloud', hint: `This one: ${soundcloudReason(t)}`, run: () => findOnSoundCloud(t) }

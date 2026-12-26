@@ -7,6 +7,7 @@
  *   POST   /api/tracks/cover                 { changes: [{ id, url }] }: the cover you chose ('' = automatic)
  *   POST   /api/tracks/youtube-check         { id }: ask YouTube now whether its video may play here → { status }
  *   POST   /api/tracks/soundcloud-check      { id }: ask SoundCloud now whether its track may play here → { status }
+ *   POST   /api/tracks/bandcamp-check        { id }: ask Bandcamp now whether its track still plays → { status }
  *   POST   /api/tracks/soundcloud-played     { id, link, seconds }: SoundCloud's player played it (and how long it is)
  *   GET    /api/local-copies?next=           copies of local files on this computer (network music folders): progress (next: list that many files waiting)
  *   POST   /api/local-copies                 { mode?: auto|always|off, paused?, remove?, removeSpares? }
@@ -15,7 +16,15 @@
  *   POST   /api/artists/art                  { artists: [{ name, title? }] } → { art: { [name]: url | null } }: artists'
  *                                             pictures (artist.jpg, Spotify, Deezer; downloaded once, see artistart.js)
  *   GET    /api/artist-art/:key              one of those pictures
- *   GET    /api/home?tz=&check=1             Home: this week's listening, playlists played lately, the inbox (check=1: read the inbox playlist now)
+ *   GET    /api/home?tz=&check=1             Home: this week's listening, playlists played lately, the inbox (check=1: read the inbox playlist now),
+ *                                             and links that stopped working (as /api/links)
+ *   POST   /api/links/played                 { id, source, ok }: the page played a track's link, or couldn't (see health.js) → { status }
+ *   GET    /api/links                        links that stopped working: { entries, open, fixed, checked, cleared }
+ *   POST   /api/links/clear                  { ids, restore? }: take entries off that list (or put them back) → { changed }
+ *   POST   /api/links/again                  { id }: look at an entry's link again now → { queued }
+ *   POST   /api/links/check                  { playlistId }: check a playlist's links (those due a check) → { job }
+ *   GET    /api/links/check                  → { job }: its progress
+ *   POST   /api/links/check/cancel           → { job }
  *   GET    /api/inbox                        the inbox (your Spotify playlist named "Playlister", see inbox.js):
  *                                             { summary, tasks: [{ …, suggestion, options }], dismissed, genres }
  *   POST   /api/inbox/check                  read that playlist on Spotify now → summary
@@ -167,6 +176,14 @@ export function createApi({ password = '', open = false, ...options }) {
     ['POST', 'tracks/cover', ({ json }) => json().then(library.setCover)],
     ['POST', 'tracks/youtube-check', ({ json }) => json().then(library.checkYouTube)],
     ['POST', 'tracks/soundcloud-check', ({ json }) => json().then(library.checkSoundCloud)],
+    ['POST', 'tracks/bandcamp-check', ({ json }) => json().then(library.checkBandcamp)],
+    ['POST', 'links/played', ({ json }) => json().then(library.linkPlayed)],
+    ['GET', 'links', () => library.linkHealth()],
+    ['POST', 'links/clear', ({ json }) => json().then(library.clearLinkHealth)],
+    ['POST', 'links/again', ({ json }) => json().then(library.checkLinkAgain)],
+    ['POST', 'links/check', ({ json }) => json().then(async (b) => ({ job: await library.checkLinks(b) }))],
+    ['GET', 'links/check', () => library.linkCheck()],
+    ['POST', 'links/check/cancel', () => library.cancelLinkCheck()],
     ['POST', 'tracks/soundcloud-played', ({ json }) => json().then(library.soundcloudPlayed)],
     ['GET', 'local-copies', ({ q }) => library.localCopies({ next: q.get('next') })],
     ['POST', 'plays', ({ json }) => json().then(library.recordPlays)],

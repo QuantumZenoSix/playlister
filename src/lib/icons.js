@@ -38,6 +38,7 @@ export const icons = {
   ),
   external: stroke('<path d="M7 17 17 7"/><path d="M8 7h9v9"/>'),
   check: stroke('<path d="M20 6 9 17l-5-5"/>'),
+  pulse: stroke('<path d="M22 12h-4l-3 9L9 3l-3 9H2"/>'),
   clock: stroke('<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>'),
   chart: stroke('<path d="M3 3v18h18"/><path d="M7 16v-4M12 16V8M17 16v-7"/>'),
   volume: stroke('<path d="M11 5 6 9H2v6h4l5 4V5z"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/>'),

@@ -75,6 +75,17 @@ export async function localStatus(musicDir, value) {
   return status;
 }
 
+/**
+ * A linked file that's gone (looked for after it didn't play): until the next scan, the index no
+ * longer says it's there, nor offers it as a match.
+ */
+export function forgetFile(musicDir, value) {
+  const file = resolveLocal(musicDir, value);
+  if (!file) return;
+  statCache.delete(file);
+  if (index?.dir === musicDir && isInside(musicDir, file)) index.rels.delete(slashes(path.relative(musicDir, file)));
+}
+
 export const forgetStatus = (musicDir, value) => {
   const file = resolveLocal(musicDir, value);
   if (file) statCache.delete(file);
@@ -283,7 +294,8 @@ function candidates(idx, titleWords) {
     if (!list) return [];
     if (!smallest || list.length < smallest.length) smallest = list;
   }
-  return (smallest ?? []).map((i) => idx.files[i]).filter((f) => titleWords.every((w) => f.words.has(w)));
+  // (Not a file found gone since the scan: see forgetFile.)
+  return (smallest ?? []).map((i) => idx.files[i]).filter((f) => titleWords.every((w) => f.words.has(w)) && idx.rels.has(f.rel));
 }
 
 /** Words that mean "a different recording" when the track's own title doesn't have them. */

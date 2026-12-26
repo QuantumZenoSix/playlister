@@ -10,6 +10,7 @@
     findOnSoundCloud,
     findOnSpotify,
     findOnYouTube,
+    openBandcampFix,
     openSoundCloudFix,
     openSourceMenu,
     openSpotifyFix,
@@ -23,11 +24,12 @@
   /** Sources with an in-page search (SoundCloud: a search there, and its link pasted): a missing link's icon opens it. */
   const FIND = { youtube: findOnYouTube, spotify: findOnSpotify, bandcamp: findOnBandcamp, soundcloud: findOnSoundCloud };
   /** A link that won't play here: what to do about it. */
-  const FIX = { youtube: openYouTubeFix, spotify: openSpotifyFix, soundcloud: openSoundCloudFix };
+  const FIX = { youtube: openYouTubeFix, spotify: openSpotifyFix, soundcloud: openSoundCloudFix, bandcamp: openBandcampFix };
   const FIX_TITLE = {
     youtube: (r) => `Not playable here (${r}): it plays from your other sources instead. Click to find another video`,
     spotify: (r) => `Not playable on Spotify (${r}): it plays from your other sources instead. Click to find another version`,
     soundcloud: (r) => `Not playable from SoundCloud (${r}): it plays from your other sources instead. Click to link another or check again`,
+    bandcamp: (r) => `Not playable from Bandcamp (${r}): it plays from your other sources instead. Click to find another or check again`,
   };
   const value = $derived(track[source]);
   const copyNote = $derived(source === 'local' ? copies.note(track) : '');

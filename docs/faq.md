@@ -58,6 +58,13 @@ Its video won't play outside youtube.com: the owner turned that off, or the vide
 made private. The track plays from its other sources instead. Click the icon to find a playable
 video (an official "Topic" upload usually is), paste another link, or watch it on YouTube itself.
 
+### A link changed by itself. Why?
+
+It had stopped working (a video taken down, a Bandcamp page gone, a file renamed), and Playlister
+found one that works: from another copy of the same song in your library, a clear match on that
+service, or the file under its new name. Home's *Broken links* lists each one, with the old link
+and when it happened. See [Links that stop working](sources-and-playback.md#links-that-stop-working).
+
 ### YouTube says "Sign in to confirm you're not a bot"
 
 That's YouTube distrusting the network's address, usually a VPN. Signing in elsewhere doesn't help

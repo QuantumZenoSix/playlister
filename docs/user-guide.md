@@ -27,6 +27,11 @@ Playlister opens on **Home** (also at the top of the sidebar; *All tracks* is ju
   and days in a row with something played. *More stats* opens [Stats](#stats).
 - **Played lately:** the playlists you played from most recently, newest first. Click one to
   open it, or its ▶ to play it. Until you've played from a playlist, your first playlists show.
+- **Broken links**, when there are any: links that stopped working (a video taken down, a file
+  renamed…), what replaced them, and the ones with no replacement yet, with a way to find one.
+  Links are checked when they don't play, when a track plays, now and then in the background, and
+  when you ask (a playlist's ⋯ → **Check links**). See
+  [Links that stop working](sources-and-playback.md#links-that-stop-working).
 - **From Spotify** (the inbox): tracks to put into playlists, when there are any (then this
   comes first).
 
@@ -432,7 +437,7 @@ A backup is saved before anything changes.
 
 - **Settings → Download backup** saves a `.zip` of everything you've set up, so a backup restored on
   a fresh install (the welcome screen's *Restore a backup*) puts you exactly where you were: the
-  library, your play history and the inbox, every setting (local music folder, play order, copies,
+  library, your play history, the inbox and the list of broken links, every setting (local music folder, play order, copies,
   and your credentials unless you untick *Include credentials*), unreviewed auto-link matches and
   remembered searches, the music-folder scan, and what this browser keeps for itself (layout,
   volume, which players show, what was playing, the waveforms it measured). Details in

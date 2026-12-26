@@ -17,7 +17,7 @@
   import { api } from '../lib/api.js';
   import { openSpotifyHistory } from '../lib/actions.js';
   import { copies } from '../lib/copies.svelte.js';
-  import { soundcloudBlocked, sourceMeta, spotifyBlocked, youtubeBlocked } from '../lib/sources.js';
+  import { bandcampBlocked, soundcloudBlocked, sourceMeta, spotifyBlocked, youtubeBlocked } from '../lib/sources.js';
   import { fmtAgo, fmtCount, fmtSpan, playlistHref } from '../lib/util.js';
   import ArtistLinks from './ArtistLinks.svelte';
   import { albumHref, artistHref } from '../lib/names.js';
@@ -235,7 +235,7 @@
   // ── Library (from what the page has) ────────────────────────────────────
   const lib = $derived.by(() => {
     const tracks = store.tracks;
-    const n = { length: 0, spotify: 0, spotifyNo: 0, youtube: 0, youtubeNo: 0, bandcamp: 0, soundcloud: 0, soundcloudNo: 0, local: 0, localMissing: 0, copied: 0, none: 0 };
+    const n = { length: 0, spotify: 0, spotifyNo: 0, youtube: 0, youtubeNo: 0, bandcamp: 0, bandcampNo: 0, soundcloud: 0, soundcloudNo: 0, local: 0, localMissing: 0, copied: 0, none: 0 };
     const artists = new Map();
     const albums = new Set();
     const added = new Map();
@@ -249,7 +249,10 @@
         n.youtube++;
         if (youtubeBlocked(t)) n.youtubeNo++;
       }
-      if (t.bandcamp) n.bandcamp++;
+      if (t.bandcamp) {
+        n.bandcamp++;
+        if (bandcampBlocked(t)) n.bandcampNo++;
+      }
       if (t.soundcloud) {
         n.soundcloud++;
         if (soundcloudBlocked(t)) n.soundcloudNo++;
@@ -318,7 +321,7 @@
   const coverage = $derived([
     { key: 'spotify', label: 'Spotify', n: lib.spotify, note: lib.spotifyNo ? `${fmtCount(lib.spotifyNo)} won’t play here` : '' },
     { key: 'youtube', label: 'YouTube', n: lib.youtube, note: lib.youtubeNo ? `${fmtCount(lib.youtubeNo)} won’t play on other sites` : '' },
-    { key: 'bandcamp', label: 'Bandcamp', n: lib.bandcamp, note: '' },
+    { key: 'bandcamp', label: 'Bandcamp', n: lib.bandcamp, note: lib.bandcampNo ? `${fmtCount(lib.bandcampNo)} no longer play` : '' },
     { key: 'soundcloud', label: 'SoundCloud', n: lib.soundcloud, note: lib.soundcloudNo ? `${fmtCount(lib.soundcloudNo)} won’t play here` : '' },
     {
       key: 'local',

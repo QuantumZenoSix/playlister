@@ -61,8 +61,12 @@ server/             Node side (runs inside Vite)
   csv.js            CSV parsing and writing
   library.js        everything the API does: setup/import, tracks, playlists, folders, links, backups,
                     covers, the changes feed, and the background work (fill, quiet linking, auto-link)
+  health.js         link health: links checked again (when one doesn't play, when a track plays, a
+                    playlist's on request, a few in the background), replacements for the ones that
+                    stopped working, link-health.csv (Home's Broken links)
   spotify.js        reads the Spotify export's playlists (my_spotify_data.zip, or Playlist1.json…); name normalizing
-  links.js          details from Spotify/Bandcamp/YouTube/SoundCloud links, Spotify playability, Bandcamp streams
+  links.js          details from Spotify/Bandcamp/YouTube/SoundCloud links, Spotify playability, Bandcamp
+                    streams and whether a Bandcamp track still plays
   spotifyapi.js     Spotify Web API search (tracks and albums) and match scoring
   spotifyuser.js    your Spotify account: sign-in, what you're playing / played last, starting a track on
                     the page's own Spotify player (playOn)
@@ -107,6 +111,7 @@ src/                the page (Svelte 5)
     ui.svelte.js        open dialogs, menus, prompts, the sidebar
     quiet.svelte.js     quiet linking for the open playlist
     jobs.svelte.js      the auto-link job (progress chip, review)
+    linkcheck.svelte.js a playlist's link check (⋯ → Check links): its progress, for the header
     spotifycheck.js     on-screen Spotify playability checks
     spotifynow.svelte.js  what you're playing on Spotify
     copies.svelte.js    progress of the local copies, and what to copy first
@@ -177,6 +182,21 @@ compose.yaml        the same with Docker Compose (PLAYLISTER_PASSWORD, volumes)
   status (the last file leaves it `done`; a file saved as it plays can be copied while paused);
   `copies.note(track)` turns that into "plays from its copy / from the share, and why", for the
   panel about the track and the local source icon.
+- **Link health** (`health.js`, created by `library.js`, which lends it the database, saving a
+  status, replacing a link, finding a file, other copies and the searchers): one queue, one link at
+  a time, paced. `POST /api/links/played` is the page saying a link played (noted; the track's
+  other links are queued if due) or didn't (asked now, answer returned so the page can strike it
+  through; a replacement is queued). A link is due after a day, a week if it's broken with no
+  replacement or was already known not to play; when each was last checked is in
+  `.cache/link-checks.json`, saved at most every 20 s. A check that finds a link newly broken logs
+  it (`link-health.csv`) and queues a replacement: another copy (`twinIndex`), the music folder
+  (`files.autoLink`, a clear match), or the source's searcher (clear matches, verified to play).
+  Six "doesn't play" answers in a row from one source, none playing in between, hold that source for
+  30 minutes (the sixth isn't believed); a 429 holds it for as long as asked. A playlist check
+  (`POST /api/links/check`) is a job over the same queue, with counts for the header. Every 30
+  minutes, four tracks with links due (longest unchecked first) are queued. Links you change
+  (`updateTrack`, `setLinks`, auto-link) put their entry right (`health.linked`); the fill's first
+  looks at new links count as checks (`noteChecked`).
 - **Rate limits** (`limits.js`): every call to an outside service goes through `whenReady(key)`
   (wait, or fail fast, while the service asked us to wait), `noteLimit(key, ms)` on a "429", and
   `pace(key, gap)` to space requests out. Background work pauses on a limit and carries on with the

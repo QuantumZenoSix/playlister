@@ -299,6 +299,35 @@ export async function bandcampStream(value) {
   return { stream, duration: Number(info.duration) || 0 };
 }
 
+/**
+ * Whether a Bandcamp track link still plays here: 'ok', 'NOT_FOUND' (the page is gone, or isn't a
+ * track's any more: Bandcamp sends a removed track's link to the artist's page) or 'NO_STREAM' (the
+ * artist no longer lets it stream). null when it can't tell.
+ */
+export async function bandcampCheck(value) {
+  const link = bandcampUrl(value);
+  if (!link || !/\/track\//.test(new URL(link).pathname)) return null;
+  let res;
+  try {
+    res = await fetch(link, { headers: HEADERS, signal: AbortSignal.timeout(15_000), redirect: 'follow' });
+  } catch {
+    return null;
+  }
+  if (res.status === 404 || res.status === 410) return 'NOT_FOUND';
+  if (res.status === 429) {
+    noteLimit('bandcamp', 60_000);
+    throw limitError('bandcamp', limitLeft('bandcamp') || 60_000);
+  }
+  if (!res.ok) return null;
+  if (res.url && !/\/track\//.test(new URL(res.url).pathname)) return 'NOT_FOUND';
+  let info;
+  try {
+    info = JSON.parse(unescapeHtml(/data-tralbum="([^"]+)"/.exec(await res.text())[1])).trackinfo?.[0];
+  } catch {}
+  if (!info) return null; // (not a page Playlister can read)
+  return info.file?.['mp3-128'] ? 'ok' : 'NO_STREAM';
+}
+
 // ── Any link ─────────────────────────────────────────────────────────────
 
 /** Which platform a link belongs to (or null). */

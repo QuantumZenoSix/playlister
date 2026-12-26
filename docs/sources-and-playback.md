@@ -10,6 +10,7 @@ Bandcamp release, a SoundCloud mix and a file from your own collection, and play
 - [Each service, and its limits](#each-service-and-its-limits)
 - [Giving tracks more sources](#giving-tracks-more-sources)
 - [Auto-link Spotify / YouTube / Bandcamp](#auto-link-spotify--youtube--bandcamp)
+- [Links that stop working](#links-that-stop-working)
 - [Removing a link](#removing-a-link)
 - [When a service says "too many requests"](#when-a-service-says-too-many-requests)
 
@@ -37,6 +38,8 @@ Each row shows its sources as icons in the **Sources** column:
   - **YouTube**: the video's owner doesn't allow playing it on other sites, or it was removed or
     made private. Click it to find a playable video, paste a link, check again, or watch it on
     YouTube itself.
+  - **Bandcamp**: the track's page is gone, or the artist no longer lets it stream. Click it to
+    find another, paste a link, check again, or open it on Bandcamp.
   - **SoundCloud**: the track was removed or made private, or its owner keeps it on SoundCloud.
     Click it to link another, check again, or open it on SoundCloud.
 
@@ -53,7 +56,9 @@ in `tracks.csv` gets its own icon and field (links only; they open on that platf
   it's the same on every device, and *Back to the usual order* undoes it. Pressing play again on a
   paused track resumes from the source it was using.
 - **Fallback:** if a source fails (a pulled Spotify track, a removed video, a SoundCloud track its
-  player can't play, a missing file), the next one is tried, with a note saying why. A link that's known not to play here (struck through)
+  player can't play, a missing file), the next one is tried, with a note saying why. Meanwhile the
+  link that failed is checked, and if it's gone for good, a replacement is looked for
+  ([Links that stop working](#links-that-stop-working)). A link that's known not to play here (struck through)
   is skipped altogether, so the next source *is* the track's source until you fix the link.
 - **Choosing yourself:** click a colored source icon, or right-click a track → *Play from ▸* (on a
   touch screen, press and hold the track; in the full-screen player, its ⋯).
@@ -96,8 +101,9 @@ in `tracks.csv` gets its own icon and field (links only; they open on that platf
 - Any video works: official uploads, "Topic" channels, live recordings, fan uploads, full-album
   videos. That's what makes it useful for music YouTube Music doesn't carry.
 - **Some owners don't allow their videos to play on other sites** (YouTube's player refuses them
-  outside youtube.com). Playlister asks YouTube about each linked video once, in the background (a
-  tiny request), and again whenever YouTube's player refuses one: such a video's icon is struck
+  outside youtube.com). Playlister asks YouTube about each linked video in the background (a
+  tiny request), again whenever it doesn't play, and now and then after that
+  ([Links that stop working](#links-that-stop-working)): such a video's icon is struck
   through, the track plays from its other sources, and *Find a playable video…* finds another one
   (an official "Topic" upload usually plays). Videos found automatically are checked before
   they're linked.
@@ -111,6 +117,9 @@ in `tracks.csv` gets its own icon and field (links only; they open on that platf
 
 - **Track** links stream directly in the page (only tracks the artist allows to be streamed);
   **album** links open on Bandcamp instead.
+- **A track that's gone from Bandcamp, or that the artist stopped streaming**, is noticed when it
+  doesn't play (or when its links are [checked](#links-that-stop-working)): its icon is struck
+  through and it plays from its other sources.
 
 ### SoundCloud
 
@@ -127,8 +136,9 @@ in `tracks.csv` gets its own icon and field (links only; they open on that platf
   the uploader is the artist) and its artwork, as the cover of a track without a better one
   (Spotify's, Bandcamp's or its music folder's). SoundCloud's link details don't say how long a
   track is: its player does, so a track gets its length the first time it plays.
-- **Some tracks won't play here.** Playlister asks SoundCloud about each linked track once, in the
-  background (a tiny request), and again whenever its player can't play one: a track that was removed
+- **Some tracks won't play here.** Playlister asks SoundCloud about each linked track in the
+  background (a tiny request), again whenever its player can't play one, and now and then after that
+  ([Links that stop working](#links-that-stop-working)): a track that was removed
   or made private, or whose owner keeps it on SoundCloud, has its icon struck through and plays from
   its other sources.
 - **Tracks for SoundCloud Go+ listeners** play only a 30-second preview outside SoundCloud. When
@@ -283,6 +293,66 @@ Good to know:
   survive a restart. *Discard* in the review window drops them.
 - One search runs at a time.
 
+## Links that stop working
+
+Videos get taken down, Bandcamp pages move, Spotify loses a licence, a file gets renamed. Playlister
+keeps an eye on your links, and when one stops working it looks for another and tells you on Home.
+
+**When a link is checked** (the service is asked, with the same small request as when the link was
+added; a file is looked for in your music folder):
+
+- **When it doesn't play.** The track carries on from its next source straight away, as always.
+  Meanwhile the service is asked about the link. A browser can fail to play something for reasons of
+  its own, so only the service's answer counts.
+- **When a track plays:** its *other* links, so they're known to work before they're needed.
+- **When you ask:** a playlist's ⋯ → **Check links** checks every link of its tracks, one at a time.
+  The playlist's header shows how it's going, and how it went.
+- **In the background:** four tracks every half hour, the ones checked longest ago first. That's
+  about 200 tracks a day, so a big library is gone through roughly once a month.
+
+Each link is checked **at most once a day**: playing a track again, or checking a playlist again,
+doesn't ask again sooner. A link that stopped working and has no replacement yet, or that was
+already known not to play here, is checked **once a week**. The exception is a link that just
+didn't play: it's checked straight away, and then not again for ten minutes.
+
+**When a link has stopped working**, it's struck through (the track plays from its other sources),
+and a replacement is looked for, in this order:
+
+1. **Another copy of the same song in your library** with a link for that source that works (the
+   same strict "same song" as [quiet linking](#quietly-when-you-open-a-playlist)).
+2. **For a local file:** the music folder, for the file under its new name or folder (a clear match
+   only).
+3. **A search of that service:** a **clear** match only, and only once the service confirms it plays
+   here. Spotify's search needs the [Spotify API key](spotify.md#the-spotify-api-key). SoundCloud
+   has no search Playlister can use ([why](#soundcloud)), so for SoundCloud only another copy in
+   your library can help.
+
+A replacement found is linked straight away, without asking. If none is found, the link stays
+(struck through), and the search is tried again a week later.
+
+**Home → Broken links** lists every link that stopped working:
+
+- the track (click its title to play it), the source and what's wrong, and when it was found;
+- the old link, and what replaced it: from another copy, found by searching, found elsewhere in
+  your music folder, linked by you, or "it plays again";
+- for one with no replacement yet, when it's checked again, with **Find…** (search for one
+  yourself, or paste a link) and **Look again** (check it now, whatever the week says);
+- the sources the track plays from now, or a warning when nothing plays it;
+- **✕** takes an entry off the list, and **Clear the fixed ones** takes off every one that's been
+  put right (both can be undone). Fixed entries leave the list by themselves after 90 days.
+
+A link already known not to play here, like a Spotify track that was never available in your
+country, isn't news: it's checked weekly, in case it plays again, but it isn't listed. Auto-link
+finds versions of those.
+
+**A burst of bad answers isn't trusted.** If one service says six links in a row don't play, with
+none playing in between, it's likelier that the service is turning Playlister away than that six
+links died at once. That answer isn't believed, and checks of that service wait half an hour (a
+playlist check says so). The same goes for files when a music folder is only partly there. Checks
+also wait whenever a service [asks Playlister to slow down](#when-a-service-says-too-many-requests),
+and a file is never declared missing while the music folder itself isn't there (a share that's
+away, a drive that isn't mounted).
+
 ## Removing a link
 
 Right-click (or press and hold) a source icon → *Remove … link* (or *Unlink local file*), or right-click tracks →
@@ -298,8 +368,9 @@ Spotify, YouTube, Bandcamp and SoundCloud all ask apps to slow down now and then
 when each service asked to wait, and everything that talks to that service waits until it's allowed
 again instead of asking over and over (which only makes the wait longer):
 
-- auto-link, quiet linking and the background length/cover fill **pause and carry on by
-  themselves**; the progress chip says so ("YouTube asked to slow down · resumes in 20 s");
+- auto-link, quiet linking, link checks and the background length/cover fill **pause and carry on
+  by themselves**; the progress chip (or the playlist's header) says so ("YouTube asked to slow down ·
+  resumes in 20 s");
 - a search you're waiting on waits up to 30 seconds; longer waits say how long;
 - anything you're waiting on that takes more than a few seconds shows a "Still working…" note with
   the reason.

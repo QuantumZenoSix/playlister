@@ -205,13 +205,53 @@ export function soundcloudReason(t) {
   return SOUNDCLOUD_REASONS[s] ?? (s ? `SoundCloud says ${s.toLowerCase().replace(/_/g, ' ')}` : '');
 }
 
-/** A link of `source` known not to play here (Spotify's, YouTube's and SoundCloud's are checked). */
+/** The track's Bandcamp link no longer plays (its page is gone, or the artist stopped streaming it). */
+export const bandcampBlocked = (t) => Boolean(t?.bandcamp && t.bandcamp_status && t.bandcamp_status !== 'ok');
+
+const BANDCAMP_REASONS = {
+  NOT_FOUND: 'the page is gone',
+  NO_STREAM: 'the artist no longer lets it stream',
+};
+
+/** Why Bandcamp won't play a track, in a few words. */
+export function bandcampReason(t) {
+  const s = String(t?.bandcamp_status ?? '');
+  return BANDCAMP_REASONS[s] ?? (s ? `Bandcamp says ${s.toLowerCase().replace(/_/g, ' ')}` : '');
+}
+
+/** A link of `source` known not to play here (they're all checked: see server/health.js). */
 export const sourceBlocked = (t, source) =>
-  source === 'spotify' ? spotifyBlocked(t) : source === 'youtube' ? youtubeBlocked(t) : source === 'soundcloud' ? soundcloudBlocked(t) : false;
+  source === 'spotify'
+    ? spotifyBlocked(t)
+    : source === 'youtube'
+      ? youtubeBlocked(t)
+      : source === 'soundcloud'
+        ? soundcloudBlocked(t)
+        : source === 'bandcamp'
+          ? bandcampBlocked(t)
+          : false;
 
 /** Why a source's link won't play here, in a few words ('' if it does, or isn't checked). */
 export const sourceReason = (t, source) =>
-  source === 'spotify' ? spotifyReason(t) : source === 'youtube' ? youtubeReason(t) : source === 'soundcloud' ? soundcloudReason(t) : '';
+  source === 'spotify'
+    ? spotifyReason(t)
+    : source === 'youtube'
+      ? youtubeReason(t)
+      : source === 'soundcloud'
+        ? soundcloudReason(t)
+        : source === 'bandcamp'
+          ? bandcampReason(t)
+          : '';
+
+/** The track field saying whether a source's link plays here (a local file's: local_status). */
+export const STATUS_COLUMN = { spotify: 'spotify_status', youtube: 'youtube_status', bandcamp: 'bandcamp_status', soundcloud: 'soundcloud_status' };
+
+/** What a check found wrong with a link (server/health.js's problem codes), in a few words. */
+export function problemText(source, problem) {
+  if (source === 'local') return problem === 'MISSING' ? 'the file isn’t in your music folder any more' : 'the file can’t be played';
+  const status = STATUS_COLUMN[source];
+  return status ? sourceReason({ [source]: 'x', [status]: problem }, source) : String(problem ?? '').toLowerCase().replace(/_/g, ' ');
+}
 
 /** Why YouTube won't play a track's video here, in a few words. */
 export function youtubeReason(t) {

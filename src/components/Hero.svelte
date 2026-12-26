@@ -17,6 +17,7 @@
   import { ui } from '../lib/ui.svelte.js';
   import { touchInput } from '../lib/input.js';
   import { quiet } from '../lib/quiet.svelte.js';
+  import { linkCheck, summary as checkSummary } from '../lib/linkcheck.svelte.js';
   import { albumOf } from '../lib/covers.js';
   import { toast } from '../lib/toast.svelte.js';
   import { copies } from '../lib/copies.svelte.js';
@@ -126,6 +127,18 @@
   });
   const note = $derived(q && hidden !== q.id && (q.total || q.checking || q.status === 'error') ? q : null);
   const tracksWord = (n) => `${fmtCount(n)} ${n === 1 ? 'track' : 'tracks'}`;
+  const linksWord = (n) => `${fmtCount(n)} ${n === 1 ? 'link' : 'links'}`;
+
+  // ⋯ → Check links: how it goes, and how it went (for a while).
+  const lc = $derived(linkCheck.progress?.playlistId === store.currentList?.id ? linkCheck.progress : null);
+  let lcHidden = $state(null);
+  $effect(() => {
+    if (!lc || lc.status === 'running') return;
+    const id = lc.id;
+    const t = setTimeout(() => (lcHidden = id), lc.broken ? 30_000 : 12_000);
+    return () => clearTimeout(t);
+  });
+  const checkNote = $derived(lc && lcHidden !== lc.id ? lc : null);
   // (When Spotify only plays previews here, tracks only it plays count as having nothing to play.)
   const nothing = $derived(spotifyPlayback.previews ? 'with nothing to play in full' : 'with nothing to play');
 
@@ -322,6 +335,31 @@
         {:else}
           No clear YouTube matches for the {tracksWord(note.total)} {nothing}. ⋯ → Auto-link YouTube… lets you review the
           unsure ones.
+        {/if}
+      </span>
+    </p>
+  {/if}
+  {#if checkNote}
+    <p class={['quiet', 'check', checkNote.status]} role="status" style:--c={checkNote.broken && checkNote.replaced < checkNote.broken ? 'var(--warn)' : 'var(--accent-2)'}>
+      <Icon name="pulse" />
+      <span>
+        {#if checkNote.status === 'running'}
+          Checking the links of {tracksWord(checkNote.tracks)} · {fmtCount(checkNote.done)}/{fmtCount(checkNote.total)}{checkNote.broken
+            ? ` · ${fmtCount(checkNote.broken)} stopped working${checkNote.replaced ? `, ${fmtCount(checkNote.replaced)} replaced` : ''}`
+            : ''}{#if checkNote.waiting}
+            · {checkNote.waiting.why === 'burst'
+              ? `${checkNote.waiting.service} said several in a row don’t play, which can mean it’s turning Playlister away: checking again in ${fmtWait(checkNote.waiting.seconds)}`
+              : `paused: ${checkNote.waiting.service} asked Playlister to slow down, resuming in ${fmtWait(checkNote.waiting.seconds)}`}{/if}
+          <button class="link-btn" onclick={() => linkCheck.cancel()} title="Stop checking (what’s been found stays)">Stop</button>
+        {:else if checkNote.status === 'cancelled'}
+          Stopped checking links: {fmtCount(checkNote.done - checkNote.recent)} of {linksWord(checkNote.total - checkNote.recent)} checked{checkNote.broken ? `, ${fmtCount(checkNote.broken)} stopped working` : ''}.
+        {:else if checkNote.done - checkNote.recent <= 0}
+          All {linksWord(checkNote.links)} were checked in the last day, so not again yet. Home lists any that stopped working.
+        {:else}
+          Checked {linksWord(checkNote.done - checkNote.recent)}{checkNote.recent
+            ? ` (the other ${fmtCount(checkNote.recent)} were checked in the last day)`
+            : ''}: {checkSummary(checkNote)}.{#if checkNote.broken}
+            <a class="link-btn" href="#/">See them on Home</a>{/if}
         {/if}
       </span>
     </p>
@@ -523,6 +561,18 @@
   }
   .quiet.error {
     color: var(--warn);
+  }
+  .link-btn {
+    margin-left: 6px;
+    padding: 0;
+    color: var(--accent-2);
+    font: inherit;
+    font-weight: 600;
+    text-decoration: underline;
+    text-underline-offset: 2px;
+  }
+  .link-btn:hover {
+    color: var(--text);
   }
   @keyframes quiet-pulse {
     50% {

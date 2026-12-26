@@ -25,6 +25,7 @@ what you've made (all of it in a [backup](#backups)); in `backups/`, automatic b
 | `folders.csv` | Sidebar folders | Yes |
 | `removed.csv` | Tracks you took out of playlists and playlists you deleted (a newer Spotify import asks before bringing them back) | Yes |
 | `inbox.csv` | Each track seen in your Spotify playlist named *Playlister* (by Spotify ID, with its title, artist and album) and what became of it: put into a playlist (which), already in one, left out, or still to do. See [the inbox](user-guide.md#home-and-the-inbox) | Yes |
+| `link-health.csv` | Links that stopped working (see [Links that stop working](sources-and-playback.md#links-that-stop-working)): the track, the source, the link, what was wrong, when it was found and last checked, and what replaced it (and how), or when you took it off Home's list | Yes |
 | `plays.csv` | What you've listened to in Playlister, for [Stats](user-guide.md#stats): one row per play (when, for how long, from which source, the track's title, artist and album, and the playlist it played from). Also your Spotify listening history, if you [added it](user-guide.md#adding-your-spotify-listening-history): only when, for how long, and the title, artist and album; Spotify's file also has IP addresses, countries and devices, which are never read into it. Kept through *Start over*; delete the file to clear your history | Yes |
 | `settings.json` | Local music folder, how the library was set up, copies on this computer, the order sources play in (if you changed it), the playlists the inbox never suggests; the credentials: the Spotify API key and your Spotify account's sign-in; a password set in Settings | Yes (the credentials if you tick *Include credentials*; never the password) |
 | `backups/` | Automatic backups (zip), made before any import, restore or start over | No: they're backups |
@@ -33,6 +34,7 @@ what you've made (all of it in a [backup](#backups)); in `backups/`, automatic b
 | `.cache/autolink-memory.json` | Remembered search results (30 days) | Yes |
 | `.cache/music-index.json` | The list of audio files in your local music folder, for the last few folders used (so switching between running in Docker, with the music at `/music`, and without, doesn't rescan); rebuilt in the background | Yes (saves rescanning a big or network folder, at the same path) |
 | `.cache/fill-tried.json` | Length and cover lookups that found nothing (not retried) | No: made again |
+| `.cache/link-checks.json` | When each link was last checked, and whether it played (so it isn't checked again too soon) | No: checked again |
 | `.cache/limits.json` | Waits a service asked for that outlast a restart | No |
 | `.cache/art/` | Local files' covers, one per album folder | No: read again from your files |
 | `.cache/spotify-inbox.json` | Where the inbox playlist is on Spotify and when it was last read | No: found again |
@@ -61,7 +63,8 @@ tab. Make a backup first if you're doing something big.
 
 | File | Columns |
 | --- | --- |
-| `tracks.csv` | `id, title, artist, album, duration, origin, spotify, spotify_status, local, youtube, youtube_status, bandcamp, soundcloud, soundcloud_status, art, chosen_cover, unlinked, added_at` |
+| `tracks.csv` | `id, title, artist, album, duration, origin, spotify, spotify_status, local, youtube, youtube_status, bandcamp, bandcamp_status, soundcloud, soundcloud_status, art, chosen_cover, unlinked, added_at` |
+| `link-health.csv` | `id, track_id, source, link, problem, found_at, checked_at, replacement, replaced_at, how, cleared_at` |
 | `playlists.csv` | `id, name, description, folder_id, position, created_at, export_name` |
 | `playlist_tracks.csv` | `playlist_id, track_id, added_at` |
 | `folders.csv` | `id, name, parent_id, position, created_at` |
@@ -78,6 +81,8 @@ About `tracks.csv`:
   (`COUNTRY_RESTRICTED`, `NOT_FOUND`, …).
 - `youtube_status` is the same for the YouTube link: blank, `ok`, `NOT_EMBEDDABLE` (its owner
   doesn't allow playing it on other sites) or `NOT_FOUND` (removed or private).
+- `bandcamp_status` is the same for the Bandcamp link: blank, `ok`, `NOT_FOUND` (the page is gone)
+  or `NO_STREAM` (the artist no longer lets it stream).
 - `soundcloud` is a SoundCloud track's page (`https://soundcloud.com/artist/track`), and
   `soundcloud_status` the same as `youtube_status`, for it. (Before SoundCloud was a source, a
   `soundcloud` column you added by hand was a link only; its links now play.)
@@ -87,6 +92,12 @@ About `tracks.csv`:
   linking won't suggest again.
 - Extra columns are kept. An `apple_music`, `tidal`, `deezer` or `youtube_music` column gives that
   platform its own icon and field.
+
+In `link-health.csv`, `how` says how a link that stopped working was put right: `copy` (another
+copy of the song had one), `search` (found searching that service), `folder` (the file, elsewhere in
+the music folder), `you` (you linked another, or removed it) or `back` (it plays again); blank while
+it hasn't been. `problem` is the service's reason, as in the `…_status` columns (`MISSING` for a
+file).
 
 In `playlists.csv`, `export_name` is the playlist's name in the Spotify export (so a newer import
 still finds it after you rename it). Folders and playlists that share a parent are ordered together
@@ -101,6 +112,7 @@ right back where you were, on this computer or on a fresh install (once its serv
 - the library: `tracks.csv`, `playlists.csv`, `playlist_tracks.csv`, `folders.csv`, `removed.csv`;
 - your play history, `plays.csv` (restoring a backup adds its plays to yours: none are lost);
 - the inbox's record, `inbox.csv` (which tracks from your Spotify *Playlister* playlist were handled, and how);
+- the links that stopped working, `link-health.csv` (Home's *Broken links*);
 - `settings.json`, every setting: the local music folder, the order sources play in, copies on this
   computer, the playlists the inbox skips; and, if **Include credentials** is ticked (it is at
   first), the Spotify API key and your Spotify account's sign-in. Untick it before sharing a backup
@@ -128,17 +140,20 @@ Not in a backup: what Playlister makes again by itself (the table above), your m
 ## What leaves your computer
 
 Playlister sends nothing anywhere on its own: no analytics, no tracking, no account. It only talks
-to a service when a feature needs it, and only sends what that feature needs:
+to a service when a feature needs it, and only sends what that feature needs. Some of that runs in
+the background: filling in lengths and covers, and [checking links](sources-and-playback.md#links-that-stop-working)
+(a few tracks every half hour, each link at most once a day), which asks the same services about
+the same links, with the same small requests, as the rows below:
 
 | Service | When | What's sent |
 | --- | --- | --- |
-| **Spotify** (open.spotify.com, and its image server) | Playing a Spotify track; checking whether Spotify plays a link, its length and cover; filling in an album; opening an artist or album on Spotify (the *Spotify* link on their page in Playlister, or in *About this track*); an artist's picture (once per artist) | The Spotify track ID; the artist's Spotify ID |
+| **Spotify** (open.spotify.com, and its image server) | Playing a Spotify track; checking whether Spotify plays a link (when it's added, when it doesn't play, and now and then: see [Links that stop working](sources-and-playback.md#links-that-stop-working)), its length and cover; filling in an album; opening an artist or album on Spotify (the *Spotify* link on their page in Playlister, or in *About this track*); an artist's picture (once per artist) | The Spotify track ID; the artist's Spotify ID |
 | **Spotify's player** (sdk.scdn.co, and Spotify's streaming servers) | With your account connected with permission to play: the page is a Spotify player of its own, from when it opens (full tracks) | What Spotify's own players send: a short-lived access token for your account, the tracks played |
 | **Spotify Web API** (api.spotify.com, accounts.spotify.com) | Only with your API key: searching Spotify, *Auto-link Spotify*, cover search; with your account connected: *Add what you're playing*, reading your playlist named *Playlister* (the inbox), and starting each Spotify track on the page's player | Search words (artist, title, album); the Spotify track ID; your app's key; your account's sign-in |
-| **YouTube** (youtube.com, youtube-nocookie.com) | Playing a YouTube track; searching YouTube (the Find window, quiet linking, *Auto-link YouTube*); looking up a video's length or a pasted link; checking whether a linked video may play outside YouTube | Search words (artist and title); the video ID |
+| **YouTube** (youtube.com, youtube-nocookie.com) | Playing a YouTube track; searching YouTube (the Find window, quiet linking, *Auto-link YouTube*, a replacement for a video that stopped working); looking up a video's length or a pasted link; checking whether a linked video may play outside YouTube | Search words (artist and title); the video ID |
 | **`yt-dlp`** (if installed) | When YouTube's search page doesn't answer | The same search words, to YouTube |
-| **Bandcamp** | Playing a Bandcamp track; searching Bandcamp; reading a pasted link or a track's page | Search words; the Bandcamp link |
-| **SoundCloud** (soundcloud.com's oEmbed, the page sites use to embed it) | Reading a pasted link; checking whether a linked track may play outside SoundCloud (once, in the background), and its artwork; following a share link (`on.soundcloud.com`) to its track | The SoundCloud link |
+| **Bandcamp** | Playing a Bandcamp track; searching Bandcamp (including for a replacement for a link that stopped working); reading a pasted link or a track's page, and checking it still plays | Search words; the Bandcamp link |
+| **SoundCloud** (soundcloud.com's oEmbed, the page sites use to embed it) | Reading a pasted link; checking whether a linked track may play outside SoundCloud (in the background, and when it doesn't play), and its artwork; following a share link (`on.soundcloud.com`) to its track | The SoundCloud link |
 | **SoundCloud's player** (w.soundcloud.com, and SoundCloud's servers) | Playing a SoundCloud track; reading a set's tracks when you add one | What SoundCloud's own embedded player sends: the track or set played (and SoundCloud's cookies in this browser, if you use SoundCloud here) |
 | **Apple Music** (itunes.apple.com) | Only when you open *Choose cover…* | The artist and album name |
 | **Deezer** (api.deezer.com, and its image server) | An artist's picture, once per artist, when they have no `artist.jpg` and no Spotify picture; artists' genres, once per artist, when the inbox needs them to suggest a playlist | The artist's name and one of their track titles |

@@ -6,14 +6,27 @@
   import ArtistLinks from './ArtistLinks.svelte';
   import { artistHref } from '../lib/names.js';
   import Scope from './charts/Scope.svelte';
+  import TrackArt from './TrackArt.svelte';
   import { store } from '../lib/store.svelte.js';
-  import { player, isPlayable } from '../lib/player.svelte.js';
+  import { player, isPlayable, playableSources } from '../lib/player.svelte.js';
   import { plays } from '../lib/listening.svelte.js';
   import { ui } from '../lib/ui.svelte.js';
   import { api } from '../lib/api.js';
   import { toast } from '../lib/toast.svelte.js';
-  import { openInbox, setUpSpotify } from '../lib/actions.js';
+  import {
+    chooseLocalFile,
+    findOnBandcamp,
+    findOnSoundCloud,
+    findOnSpotify,
+    findOnYouTube,
+    findSpotifyVersion,
+    openInbox,
+    setUpSpotify,
+  } from '../lib/actions.js';
   import { fmtAgo, fmtCount, fmtSpan, playlistHref } from '../lib/util.js';
+  import { problemText, sourceHref, sourceMeta } from '../lib/sources.js';
+  import { linkCheck } from '../lib/linkcheck.svelte.js';
+  import { undoable } from '../lib/undo.js';
 
   /**
    * Home: this week's listening, the inbox (your Spotify playlist named "Playlister": tracks to
@@ -98,6 +111,89 @@
     player.play(tracks[at], tracks, { index: at, label: list.name, playlistId: list.id });
   }
   const playingFrom = (id) => player.context.playlistId === id && player.currentId;
+
+  // ── Broken links (see server/health.js) ──────────────────────────────────
+  // Links that stopped working, what replaced them, and what else plays the track. Read again when
+  // a playlist's links have been checked.
+  const L = $derived(data?.links ?? null);
+  const broken = $derived(
+    (L?.entries ?? [])
+      .map((e) => {
+        const t = store.byId.get(e.trackId);
+        // (What plays the track now, and, for one with no replacement, how to find one yourself.)
+        return t && { e, t, meta: sourceMeta(e.source), plays: playableSources(t), fix: e.how ? null : fixer(e.source, t) };
+      })
+      .filter(Boolean),
+  );
+  const fixedBroken = $derived(broken.filter((x) => x.e.how));
+  const FEW = 5;
+  let allBroken = $state(false);
+  const shownBroken = $derived(allBroken ? broken : broken.slice(0, FEW));
+  let checkSeen = null;
+  $effect(() => {
+    const p = linkCheck.progress;
+    if (!p || p.status === 'running' || p.id === checkSeen) return;
+    checkSeen = p.id;
+    untrack(() => load());
+  });
+  const when = (iso) => new Date(iso).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+  const day = (iso) => new Date(iso).toLocaleDateString([], { month: 'short', day: 'numeric' });
+  /** A link as a few readable words: its address without the https://www., or a file's name and folder. */
+  function shortLink(source, value) {
+    if (!value) return '';
+    if (source === 'local') return value.split('/').slice(-2).join('/');
+    const href = sourceHref(source, value);
+    try {
+      const u = new URL(href);
+      return `${u.host.replace(/^www\./, '')}${u.pathname}${u.search}`.replace(/\/$/, '');
+    } catch {
+      return value;
+    }
+  }
+  function howText(e) {
+    const label = sourceMeta(e.source).label;
+    if (e.how === 'copy') return 'from another copy of the song in your library';
+    if (e.how === 'search') return `found on ${label}`;
+    if (e.how === 'folder') return 'found elsewhere in your music folder';
+    if (e.how === 'back') return 'it plays again';
+    return e.replacement ? 'you linked another' : 'you removed it';
+  }
+  /** What you can do about one with no replacement: find one yourself. */
+  function fixer(source, t) {
+    if (source === 'youtube') return { label: 'Find a video…', run: () => findOnYouTube(t) };
+    if (source === 'bandcamp') return { label: 'Find one…', run: () => findOnBandcamp(t) };
+    if (source === 'soundcloud') return { label: 'Link another…', run: () => findOnSoundCloud(t) };
+    if (source === 'local') return { label: 'Choose the file…', run: () => chooseLocalFile(t) };
+    return store.info.spotifyApi?.configured
+      ? { label: 'Find a version…', run: () => findSpotifyVersion(t) }
+      : { label: 'Find one…', run: () => findOnSpotify(t) };
+  }
+  function playBroken(t) {
+    if (!isPlayable(t)) return toast(`Nothing plays “${t.title}” right now`, 'error');
+    player.play(t, [t], { label: 'Home', playlistId: null, href: '#/' });
+  }
+  async function clearBroken(ids, what) {
+    try {
+      await api('/links/clear', { method: 'POST', body: { ids } });
+      load();
+      undoable(what, async () => {
+        await api('/links/clear', { method: 'POST', body: { ids, restore: true } });
+        load();
+      });
+    } catch (err) {
+      toast(err.message, 'error');
+    }
+  }
+  async function lookAgain(e, t) {
+    try {
+      await api('/links/again', { method: 'POST', body: { id: e.id } });
+      toast(`Looking at the ${sourceMeta(e.source).label} link of “${t.title}” again…`);
+      store.followChanges(1500);
+      setTimeout(() => load(), 6000);
+    } catch (err) {
+      toast(err.message, 'error');
+    }
+  }
 </script>
 
 <div class="home">
@@ -198,8 +294,84 @@
     </section>
   {/if}
 
+  {#if broken.length}{@render brokenBlock()}{/if}
+
   {#if I && !waiting}{@render inboxBlock()}{/if}
 </div>
+
+{#snippet brokenBlock()}
+  <section class="block" aria-labelledby="broken-h">
+    <div class="block-head">
+      <h2 id="broken-h">Broken links</h2>
+      <span class="hint">
+        {fmtCount(L.checked)} {L.checked === 1 ? 'link' : 'links'} checked in the last 30 days
+        {#if fixedBroken.length}<button
+            class="link"
+            onclick={() =>
+              clearBroken(
+                fixedBroken.map((x) => x.e.id),
+                `Took ${fmtCount(fixedBroken.length)} fixed ${fixedBroken.length === 1 ? 'link' : 'links'} off the list`,
+              )}>Clear the fixed ones</button
+          >{/if}
+      </span>
+    </div>
+    <ul class="broken">
+      {#each shownBroken as { e, t, meta, plays, fix } (e.id)}
+        <li class={['bl', { open: !e.how }]}>
+          <button class="bl-art" title="Play “{t.title}”" aria-label="Play {t.title}" onclick={() => playBroken(t)}><TrackArt track={t} size={44} /></button>
+          <div class="bl-main">
+            <div class="bl-head">
+              <button class="bl-title" title="Play" onclick={() => playBroken(t)}>{t.title}</button>
+              <span class="bl-by"><ArtistLinks field={t.artist} /></span>
+            </div>
+            <div class="bl-what" style:--c={meta.color}>
+              <Icon name={meta.icon} />
+              <span><b>{meta.label}</b>: {problemText(e.source, e.problem)} · <time datetime={e.foundAt} title="Found {new Date(e.foundAt).toLocaleString()}">{when(e.foundAt)}</time></span>
+            </div>
+            <div class="bl-links">
+              {#if e.source === 'local'}
+                <span class="old" title={e.link}>{shortLink(e.source, e.link)}</span>
+              {:else}
+                <a class="old" href={sourceHref(e.source, e.link)} target="_blank" rel="noopener noreferrer" title="The link that stopped working: {e.link}">{shortLink(e.source, e.link)}</a>
+              {/if}
+              {#if e.how && e.replacement && e.how !== 'back'}
+                <span class="arrow" aria-label="replaced by">→</span>
+                {#if e.source === 'local'}
+                  <span class="new" title={e.replacement}>{shortLink(e.source, e.replacement)}</span>
+                {:else}
+                  <a class="new" href={sourceHref(e.source, e.replacement)} target="_blank" rel="noopener noreferrer" title={e.replacement}>{shortLink(e.source, e.replacement)}</a>
+                {/if}
+              {/if}
+            </div>
+            <div class="bl-status">
+              {#if e.how}
+                <span class="ok"><Icon name="check" /> {howText(e)} · <time datetime={e.replacedAt}>{when(e.replacedAt)}</time></span>
+              {:else}
+                <span class="wait">No replacement found yet · checked {fmtAgo(e.checkedAt)}, again around <time datetime={e.nextAt}>{day(e.nextAt)}</time></span>
+                <span class="acts">
+                  <button class="link" onclick={fix.run}>{fix.label}</button>
+                  <button class="link" title="Check the link again, and look for a replacement, now" onclick={() => lookAgain(e, t)}>Look again</button>
+                </span>
+              {/if}
+            </div>
+            <div class="bl-also">
+              {#if plays.length}
+                <span>Plays from</span>
+                {#each plays as s (s)}<span class="ico" style:--c={sourceMeta(s).color} title={sourceMeta(s).label}><Icon name={sourceMeta(s).icon} /></span>{/each}
+              {:else}
+                <span class="none"><Icon name="alert" /> Nothing else plays it right now</span>
+              {/if}
+            </div>
+          </div>
+          <button class="bl-x" title="Take it off this list" aria-label="Take {t.title} off this list" onclick={() => clearBroken([e.id], `Took “${t.title}” off the list`)}><Icon name="x" /></button>
+        </li>
+      {/each}
+    </ul>
+    {#if broken.length > FEW}
+      <div class="row"><button class="btn ghost sm" onclick={() => (allBroken = !allBroken)}>{allBroken ? 'Show fewer' : `Show all ${fmtCount(broken.length)}`}</button></div>
+    {/if}
+  </section>
+{/snippet}
 
 {#snippet problem()}
   {#if I.error}
@@ -617,6 +789,171 @@
     font-size: 12.5px;
   }
 
+  /* Broken links */
+  .broken {
+    display: grid;
+    gap: 8px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .bl {
+    position: relative;
+    display: grid;
+    grid-template-columns: 44px minmax(0, 1fr) auto;
+    align-items: start;
+    gap: 12px;
+    padding: 12px 10px 12px 14px;
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    background: var(--panel);
+    font-size: 12.5px;
+  }
+  .bl.open {
+    border-color: rgb(245 181 68 / 0.3);
+  }
+  .bl-art {
+    padding: 0;
+    border-radius: 6px;
+    overflow: hidden;
+  }
+  .bl-main {
+    display: grid;
+    gap: 3px;
+    min-width: 0;
+  }
+  .bl-head {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+    min-width: 0;
+  }
+  .bl-title {
+    flex: none;
+    max-width: 70%;
+    overflow: hidden;
+    padding: 0;
+    color: var(--text);
+    font: inherit;
+    font-size: 14px;
+    font-weight: 600;
+    text-align: left;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .bl-title:hover {
+    text-decoration: underline;
+    text-underline-offset: 2px;
+  }
+  .bl-by {
+    overflow: hidden;
+    color: var(--text-3);
+    font-size: 12.5px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .bl-what {
+    display: flex;
+    align-items: flex-start;
+    gap: 6px;
+    color: var(--text-2);
+  }
+  .bl-what > :global(svg) {
+    flex: none;
+    margin-top: 2px;
+    color: var(--c);
+    font-size: 14px;
+  }
+  .bl-what b {
+    color: var(--text);
+    font-weight: 600;
+  }
+  .bl-links {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 2px 8px;
+    min-width: 0;
+  }
+  .old,
+  .new {
+    max-width: 100%;
+    overflow: hidden;
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 11.5px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .old {
+    color: var(--text-3);
+    text-decoration: line-through;
+    text-decoration-color: rgb(255 255 255 / 0.3);
+  }
+  .new {
+    color: var(--accent-2);
+  }
+  a.old:hover,
+  a.new:hover {
+    color: var(--text);
+  }
+  .arrow {
+    color: var(--text-3);
+  }
+  .bl-status {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 2px 12px;
+    color: var(--text-3);
+  }
+  .bl-status .ok {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    color: var(--text-2);
+  }
+  .bl-status .ok > :global(svg) {
+    color: #16a34a;
+  }
+  .bl-status .wait {
+    color: var(--warn);
+  }
+  .acts {
+    display: inline-flex;
+    gap: 14px;
+  }
+  .bl-also {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    color: var(--text-3);
+  }
+  .bl-also .ico {
+    display: inline-flex;
+    color: var(--c);
+    font-size: 13px;
+  }
+  .bl-also .none {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    color: var(--warn);
+  }
+  .bl-x {
+    display: grid;
+    place-items: center;
+    width: 30px;
+    height: 30px;
+    border-radius: 8px;
+    color: var(--text-3);
+    font-size: 14px;
+  }
+  .bl-x:hover {
+    background: rgb(255 255 255 / 0.07);
+    color: var(--text);
+  }
+
   @media (max-width: 760px) {
     .home {
       padding: 0 16px 40px;
@@ -689,6 +1026,29 @@
     .sub,
     .play {
       display: none;
+    }
+    .bl {
+      grid-template-columns: 40px minmax(0, 1fr) auto;
+      gap: 10px;
+      padding: 10px 4px 10px 10px;
+    }
+    .bl-head {
+      flex-direction: column;
+      align-items: start;
+      gap: 0;
+    }
+    .bl-title {
+      max-width: 100%;
+    }
+    .bl-x,
+    .acts .link {
+      min-height: 40px;
+    }
+    .acts {
+      gap: 20px;
+    }
+    .bl-x {
+      width: 40px;
     }
   }
 </style>

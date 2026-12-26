@@ -3,7 +3,9 @@ import { store } from './store.svelte.js';
 import { toast } from './toast.svelte.js';
 import { api } from './api.js';
 import {
+  bandcampBlocked,
   bandcampTrack,
+  STATUS_COLUMN,
   soundcloudBlocked,
   soundcloudTrack,
   sourceMeta,
@@ -108,7 +110,7 @@ function target(t, source) {
     return id ? `spotify:track:${id}` : null;
   }
   if (source === 'youtube') return youtubeBlocked(t) ? null : youtubeId(t.youtube); // (won't play here)
-  if (source === 'bandcamp') return bandcampTrack(t.bandcamp);
+  if (source === 'bandcamp') return bandcampBlocked(t) ? null : bandcampTrack(t.bandcamp); // (gone, or no longer streams)
   if (source === 'soundcloud') return soundcloudBlocked(t) ? null : soundcloudTrack(t.soundcloud); // (won't play here)
   if (source === 'local') return t.local && t.local_status === 'ok' ? `/api/local/${encodeURIComponent(t.id)}` : null;
   return null;
@@ -403,7 +405,10 @@ class Player {
         if (self.#engine !== engine) return;
         if (paused && !self.paused) self.#keepPosition();
         self.paused = paused;
-        if (!paused) self.loading = false;
+        if (!paused) {
+          self.loading = false;
+          self.#linkPlayed();
+        }
         if (!paused && kind === 'youtube') self.#youtubeStarted();
       },
       time(t, d) {
@@ -425,8 +430,7 @@ class Player {
         if (self.#engine !== engine) return;
         if (info?.sdkFatal) return self.#sdkFallback(message);
         if (info?.youtube === 'stalled') self.#youtubeStalled();
-        else if (info?.youtube) self.#youtubeRefused(info.youtube);
-        if (info?.soundcloud) self.#soundcloudFailed(info.soundcloud);
+        if (info?.soundcloud) self.#soundcloudFailed();
         self.#failed(message, { stalled: info?.youtube === 'stalled' || info?.soundcloud === 'stalled' });
       },
       /** (SoundCloud's player:) what it loaded: { seconds: its full length, preview: only a preview plays here }. */
@@ -797,16 +801,30 @@ class Player {
     }
   }
 
+  // ── Link health (server/health.js) ─────────────────────────────────────
+  #playedSeq = -1; // the start (#seq) whose link was reported as playing (once)
+
+  /** The track's link plays: the server notes it, and checks the track's other links if they're due. */
+  #linkPlayed() {
+    if (this.#playedSeq === this.#seq || !this.currentId || !this.source) return;
+    this.#playedSeq = this.#seq;
+    api('/links/played', { method: 'POST', body: { id: this.currentId, source: this.source, ok: true }, background: true }).catch(() => {});
+  }
+
   /**
-   * YouTube's player refused the video (100: removed or private; 101/150: not allowed on other
-   * sites). Some browsers get that for every video, so it isn't taken on trust: the server asks
-   * YouTube, and only its answer marks the link (then the track plays from elsewhere from now on).
+   * A link didn't play. A browser can fail for reasons of its own (some get YouTube's refusal for
+   * every video), so it isn't taken on trust: the server asks the source, and only its answer marks
+   * the link (then the track plays from elsewhere from now on). One that's gone gets a replacement
+   * looked for while the track plays from its next source; it arrives through the changes feed.
    */
-  #youtubeRefused(code) {
-    if (![100, 101, 150].includes(code) || !this.currentId) return;
-    const id = this.currentId;
-    api('/tracks/youtube-check', { method: 'POST', body: { id }, background: true })
-      .then(({ status }) => status && store.patchTracks({ [id]: { youtube_status: status } }))
+  #linkFailed(track, source) {
+    if (!track || !source) return;
+    const id = track.id;
+    api('/links/played', { method: 'POST', body: { id, source, ok: false }, background: true })
+      .then(({ status }) => {
+        if (status && status !== 'ok') store.patchTracks({ [id]: source === 'local' ? { local_status: 'missing' } : { [STATUS_COLUMN[source]]: status } });
+        store.followChanges(1500);
+      })
       .catch(() => {});
   }
 
@@ -855,24 +873,19 @@ class Player {
 
   /**
    * SoundCloud's player couldn't play the track ('error': it showed an error; 'stalled': it never
-   * started; 'blocked': not in this country): its other sources first this session, and after an
-   * error the server asks SoundCloud whether it's gone (only its answer marks the link).
+   * started; 'blocked': not in this country): its other sources first this session. (Whether it's
+   * gone is asked of SoundCloud, like any link that doesn't play: see #linkFailed.)
    */
-  #soundcloudFailed(why) {
-    const id = this.currentId;
+  #soundcloudFailed() {
     const link = soundcloudTrack(this.current?.soundcloud);
-    if (!id || !link) return;
-    soundcloudAside.add(link);
-    if (why !== 'error') return;
-    api('/tracks/soundcloud-check', { method: 'POST', body: { id }, background: true })
-      .then(({ status }) => status && store.patchTracks({ [id]: { soundcloud_status: status } }))
-      .catch(() => {});
+    if (link) soundcloudAside.add(link);
   }
 
   /** A source failed: try the next one the track has (unless that source was asked for). */
   #failed(message, { stalled = false } = {}) {
     const track = this.current;
     const label = sourceMeta(this.source ?? '').label;
+    this.#linkFailed(track, this.source);
     const next = !this.#explicit && track ? playableSources(track).find((s) => !this.#tried.includes(s)) : null;
     if (next) {
       toast(`Couldn’t play from ${label}: ${message}. Trying ${sourceMeta(next).label}…`, 'error');
