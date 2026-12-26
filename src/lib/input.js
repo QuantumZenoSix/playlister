@@ -101,10 +101,19 @@ export function longPress(onpress, delay = 480) {
 }
 
 /**
- * How far in from the left edge a swipe can start to open the sidebar (phones). (A phone's own
- * back gesture may take the first sliver of the edge: a swipe that starts a little in still works.)
+ * Near the left edge (phones), a swipe to the right opens the sidebar even over a track (whose own
+ * swipe to the right, elsewhere, queues it). (A phone's own back gesture may take the first
+ * sliver of the edge: a swipe that starts a little in still works.)
  */
 export const EDGE = 48;
+
+/** Whether `el` (or an element it's in) scrolls sideways: its own swipes are its, not the page's (the source pills). */
+export function inSidewaysScroller(el) {
+  for (let n = el; n && n !== document.body; n = n.parentElement) {
+    if (n.scrollWidth > n.clientWidth + 1 && /^(auto|scroll)$/.test(getComputedStyle(n).overflowX)) return true;
+  }
+  return false;
+}
 
 /**
  * Attachment: a finger's swipe on the element, which follows the finger. The first few pixels

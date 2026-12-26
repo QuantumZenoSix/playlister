@@ -29,7 +29,7 @@
   import { ui, closeMenu, anyDialogOpen, toggleSidebar } from './lib/ui.svelte.js';
   import { confirmDeleteTracks, endReorder, finishSpotifySignIn, handleExternalDrop, openSettings, removeAt } from './lib/actions.js';
   import { isPlayable } from './lib/player.svelte.js';
-  import { EDGE, closeOnBack, smallScreen, swipe } from './lib/input.js';
+  import { EDGE, closeOnBack, inSidewaysScroller, smallScreen, swipe } from './lib/input.js';
   import { recoverPlays } from './lib/listening.svelte.js';
   import { followWindows } from './lib/toplayer.js';
   import { toast } from './lib/toast.svelte.js';
@@ -120,8 +120,10 @@
     if (ui.reorder) return closeOnBack(endReorder); // (reordering a playlist: Back is Done)
   });
 
-  // ── Phones: a swipe from the left edge brings the sidebar in, following the finger; one back
-  //    to the left (on it, or on the page it dims) puts it away. ──────────────────────────────
+  // ── Phones: a swipe to the right, from anywhere on the page, brings the sidebar in, following
+  //    the finger; one back to the left (on it, or on the page it dims) puts it away. A track's
+  //    own swipe to the right queues it (TrackList), except from near the left edge; what scrolls
+  //    sideways (the source pills) keeps its swipes; the full-screen player has its own. ───────
   let drawerEl = null;
   let scrimEl = null;
   const drawerFree = () => !anyDialogOpen() && !ui.fullPlayer && !ui.queueOpen && !ui.nowPlaying && !ui.menu && !ui.reorder;
@@ -138,7 +140,9 @@
       drawerEl = document.querySelector('.shell > .sidebar');
       scrimEl = document.querySelector('.shell > .scrim');
       if (!drawerEl || !scrimEl) return false;
-      return ui.sidebarOpen ? Boolean(e.target.closest('.sidebar, .scrim')) : e.clientX <= EDGE;
+      if (ui.sidebarOpen) return Boolean(e.target.closest('.sidebar, .scrim'));
+      if (e.clientX <= EDGE) return true;
+      return !e.target.closest('.list-body .row') && !inSidewaysScroller(e.target);
     },
     move({ dx }) {
       const w = drawerEl.offsetWidth;

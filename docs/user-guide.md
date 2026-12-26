@@ -359,10 +359,12 @@ Playlister works on a phone (or a tablet) in its browser; touch works like a mus
 - **Swipe a track to the right to add it to the queue**, as on Spotify: it follows your finger,
   showing *+ Add to queue*, which turns solid (with a little buzz) once you've gone far enough; let
   go there (or flick it) and it's queued. Not far enough, and it slides back.
-- **Swipe in from the left edge for the sidebar** (it follows your finger; past a third of the way,
-  or with a flick, it opens), and **swipe it back to the left** (on it, or on the dimmed page) to
-  put it away. Start a little in from the very edge: a phone's own back gesture takes the first
-  sliver of it.
+- **Swipe to the right for the sidebar**, from anywhere on the page (it follows your finger; past a
+  third of the way, or with a flick, it opens), and **swipe it back to the left** (on it, or on the
+  dimmed page) to put it away. On a track, a swipe to the right queues it instead (above), unless it
+  starts near the left edge; what scrolls sideways (the source filters) just scrolls; and in the
+  full-screen player, swiping the artwork still changes track. (At the very edge, a phone's own
+  back gesture may take the swipe: start a little in.)
 - **Press and hold a track** (or tap its ⋯) for its options, in a sheet from the bottom of the screen:
   add to the queue or a playlist, edit, and the rest. *Select tracks* there starts picking several:
   each tap then adds or removes one (a check marks them), and the bar at the bottom plays them,

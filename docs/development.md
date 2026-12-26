@@ -354,11 +354,12 @@ direction (only the ones asked for count; anything else stays a tap or a scroll)
 the finger, `end` gets the distance and the flick's speed, and the click that ends it is swallowed.
 The element needs a `touch-action` that leaves those directions to the page (`pan-y` for sideways
 ones: on phones `.view` and `.topbar` have it, the sidebar and queue's contents too), or the
-browser takes the gesture for scrolling and cancels it. Where they are: the shell (a swipe from the
-left edge, within `EDGE` px, opens the sidebar; on the open sidebar or the scrim, a swipe left
-closes it; both set the drawer's transform as the finger moves, then let its CSS transition
-finish), the track list's body (a row swiped right is queued; `.swiping` / `.armed` on the row,
-`--sx` its offset), the mini player (`Player.svelte`: sideways, next or previous; up, the full
+browser takes the gesture for scrolling and cancels it. Where they are: the shell (a swipe to the right
+opens the sidebar, from anywhere but a track row, unless within `EDGE` px of the left edge, and
+what scrolls sideways, `inSidewaysScroller`; on the open sidebar or the scrim, a swipe left closes
+it; both set the drawer's transform as the finger moves, then let its CSS transition finish; none
+of it while the full-screen player, a window, a menu or a panel is open), the track list's body
+(a row swiped right is queued; `.swiping` / `.armed` on the row, `--sx` its offset), the mini player (`Player.svelte`: sideways, next or previous; up, the full
 player), the queue (right), the panel about the track (down, from its header) and `CoverView`
 (up or down).
 
