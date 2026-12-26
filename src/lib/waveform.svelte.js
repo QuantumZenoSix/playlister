@@ -1,4 +1,5 @@
 import { SvelteMap } from 'svelte/reactivity';
+import { copies } from './copies.svelte.js';
 
 /**
  * Waveforms for the seek bar: how loud each stretch of a track is.
@@ -11,7 +12,11 @@ import { SvelteMap } from 'svelte/reactivity';
  *
  * Local files are measured when they start playing if reading them is cheap (a copy on this
  * computer, or a music folder that isn't on a network share); otherwise the first time the wave
- * is asked for (`want`): hovering over the seek bar, or opening the full-screen player.
+ * is asked for (`want`): hovering over the seek bar, or opening the full-screen player. A file on a
+ * network share that's being copied to this computer isn't read from the share for its wave (a
+ * whole read of it there holds up copying, as playing from the share does, whatever source the
+ * track is playing from): it's put first in the copying queue instead, and measured from its copy,
+ * when it's asked for again.
  */
 export const POINTS = 288; // (measured; the seek bar draws as many bars as fit: see shape)
 const STORE_KEY = 'playlister:waveforms:2';
@@ -56,6 +61,7 @@ class Waves {
     const key = keyOf(track);
     if (!key || this.#real.has(key) || this.#failed.has(key) || this.#fromStore(key)) return;
     if (Number(track.duration) > MAX_SECONDS) return void this.#failed.add(key);
+    if ((copies.on || copies.unsure) && !track.local_copy) return void copies.prioritize([track], 3);
     if (!this.#queue.some((q) => q.key === key)) this.#queue.push({ key, id: track.id });
     this.#next();
   }

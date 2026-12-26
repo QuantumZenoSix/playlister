@@ -233,7 +233,9 @@ link, a Spotify search for them).
 - **The seek bar** takes each track's colour, glows softly where it's at, and shows how much of the
   track has loaded ahead (local files, Bandcamp, YouTube, SoundCloud). **Point at it** and it opens into the
   track's waveform (the full-screen player on a phone always shows it). For a local file it's the
-  real thing: how loud each part of the file is, measured once in your browser and kept there.
+  real thing: how loud each part of the file is, measured once in your browser and kept there (for
+  a music folder on a network share, from its copy on this computer: one not copied yet is copied
+  first, and has a stylised wave until then).
   Spotify, YouTube, SoundCloud and Bandcamp play in their own players, whose sound Playlister can't read, so
   their tracks get a stylised wave (always the same for a track), not their actual sound. It shows the
   time under the pointer; drag it (with a finger, in the full-screen player on a phone) and it

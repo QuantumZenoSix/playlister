@@ -23,7 +23,7 @@
   $effect(() => {
     const t = player.current;
     if (!t?.local || t.local_status !== 'ok' || player.parked || player.paused) return;
-    if (!t.local_copy && copies.on) return;
+    if (!t.local_copy && (copies.on || copies.unsure)) return;
     const timer = setTimeout(() => waves.want(t), 1500);
     return () => clearTimeout(timer);
   });

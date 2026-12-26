@@ -35,6 +35,16 @@ class Copies {
     return Boolean(this.view && this.view.status !== 'off' && this.view.files > 0);
   }
 
+  /**
+   * Not known yet whether copying is on: the page has only just asked, or the server hasn't
+   * looked at the music folder yet (just started). Then a file isn't read from the music folder
+   * when it needn't be (see waveform.svelte.js): it may be on a network share.
+   */
+  get unsure() {
+    const v = this.view;
+    return !v || (v.status === 'off' && Boolean(v.mode) && v.mode !== 'off' && !v.looked);
+  }
+
   async refresh() {
     try {
       this.#update(await api(`/local-copies${this.#watching ? `?next=${LIST}` : ''}`, { background: true }));

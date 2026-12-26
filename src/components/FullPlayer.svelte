@@ -30,9 +30,13 @@
   let scrub = $state(null); // seconds, while dragging the seek bar
   const shown = $derived(scrub ?? player.time);
 
-  // (Its seek bar shows the waveform: a local file's is measured now, if it hasn't been.)
+  // (Its seek bar shows the waveform: a local file's is measured now, if it hasn't been; on a
+  // network share, once its copy on this computer is there.)
   $effect(() => {
-    if (open && track) untrack(() => waves.want(track));
+    if (open && track) {
+      void track.local_copy;
+      untrack(() => waves.want(track));
+    }
   });
 
   // (Nothing playing any more, or a window opening: it closes.)

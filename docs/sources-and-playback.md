@@ -157,7 +157,8 @@ in `tracks.csv` gets its own icon and field (links only; they open on that platf
   `data/local-copies/`, in the background: what's playing and coming up first, then the playlist on
   screen, then the rest; newly linked files as soon as they're linked. Tracks then play from the
   copy: they start and seek instantly, and play even when the share isn't there. While a track plays
-  from the share, copying waits, and that track is saved as it streams. While you browse the music
+  from the share, copying waits, and that track is saved as it streams; play it from another source
+  instead (YouTube, say) and copying carries on, starting with its file. While you browse the music
   folder or choose a file in it (and for 20 seconds after), copying steps aside too, keeping what it
   has of the file under way, so the share answers you first. A copy is checked against
   the share now and then, and copied again if the file there changed. The sidebar shows the

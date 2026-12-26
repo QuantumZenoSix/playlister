@@ -564,6 +564,7 @@ export function createLocalCopies({ dir, onCopied = () => {}, busy = () => false
     return {
       status,
       remote: Boolean(state.share?.remote),
+      looked: Boolean(state.share), // whether the music folder was looked at yet (is it a share?)
       fs: state.share?.fs ?? '',
       source: state.share?.source ?? '',
       files: keys.length,
