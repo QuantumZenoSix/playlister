@@ -238,6 +238,28 @@ with the same length. Only empty sources are filled; a Spotify link is only swap
 won't play it here and the other copy's does; and a link you removed from a track isn't brought
 back.
 
+### Backup YouTube links (if you turn them on)
+
+A track that plays from **one source only** (a Spotify-only track, one only a file plays) has
+nothing to fall back on if that source stops. **Settings → Playback → Find a YouTube backup for
+tracks that play from one source only** gives those tracks a YouTube link too. It's off at first,
+and kept with your library.
+
+- **Slowly, in the background:** one track every half hour (about 48 a day). That's deliberate:
+  searching YouTube quickly for thousands of tracks is what gets "Sign in to confirm you're not a
+  bot", which stops YouTube playing here too. Turning it on starts the first one in a few seconds.
+- **The ones that need it most first:** tracks with nothing to play at all, then the ones you play
+  most, then the rest of your playlists, then the rest of the library.
+- **Clear matches only:** like [quiet linking](#quietly-when-you-open-a-playlist), a match is
+  only linked once YouTube confirms it plays here. An unsure match isn't linked, but it's
+  remembered, so *Auto-link YouTube…* on a playlist shows it for your review without searching
+  again.
+- **Each track is looked at once.** One with no clear match is tried again after 90 days, or
+  sooner if you edit its title or artist. Tracks you removed a YouTube link from are left alone.
+- Settings shows how many it has added, how many had no clear match, and how many are left (with
+  roughly how long that takes). **Remove the ones it added…** takes those links off again (any you
+  changed since stay), and they aren't looked for again.
+
 ### Copies of the same track share their links
 
 Tracks with an **identical link** (the same Spotify track, YouTube video, Bandcamp or SoundCloud track, or file)

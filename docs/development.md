@@ -63,7 +63,8 @@ server/             Node side (runs inside Vite)
                     covers, the changes feed, and the background work (fill, quiet linking, auto-link)
   health.js         link health: links checked again (when one doesn't play, when a track plays, a
                     playlist's on request, a few in the background), replacements for the ones that
-                    stopped working, link-health.csv (Home's Broken links)
+                    stopped working, link-health.csv (Home's Broken links); backup YouTube links
+                    (opt-in) for tracks that play from one source only
   spotify.js        reads the Spotify export's playlists (my_spotify_data.zip, or Playlist1.json…); name normalizing
   links.js          details from Spotify/Bandcamp/YouTube/SoundCloud links, Spotify playability, Bandcamp
                     streams and whether a Bandcamp track still plays
@@ -196,7 +197,10 @@ compose.yaml        the same with Docker Compose (PLAYLISTER_PASSWORD, volumes)
   (`POST /api/links/check`) is a job over the same queue, with counts for the header. Every 30
   minutes, four tracks with links due (longest unchecked first) are queued. Links you change
   (`updateTrack`, `setLinks`, auto-link) put their entry right (`health.linked`); the fill's first
-  looks at new links count as checks (`noteChecked`).
+  looks at new links count as checks (`noteChecked`). With `settings.backupLinks` on, each
+  round also queues one track for a backup YouTube link (`library.js`'s `backupCandidates`: one
+  playable source or none, ordered by that, then plays, then being in a playlist); what was tried and
+  added is in `.cache/backup-links.json`, which `GET /api/links/backups` summarizes for Settings.
 - **Rate limits** (`limits.js`): every call to an outside service goes through `whenReady(key)`
   (wait, or fail fast, while the service asked us to wait), `noteLimit(key, ms)` on a "429", and
   `pace(key, gap)` to space requests out. Background work pauses on a limit and carries on with the

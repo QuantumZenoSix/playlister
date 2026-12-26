@@ -10,6 +10,7 @@
   import { store } from '../lib/store.svelte.js';
   import { toast } from '../lib/toast.svelte.js';
   import { fmtCount, fmtLeft } from '../lib/util.js';
+  import { api } from '../lib/api.js';
   import { copies, gb } from '../lib/copies.svelte.js';
   import { auth, loadAuth, setPassword, signOut } from '../lib/auth.svelte.js';
   import {
@@ -64,11 +65,52 @@
       order = [...chosenPlayOrder()];
       orderError = '';
       loadAuth();
+      loadBackups();
       if (!dialog.open) dialog.showModal();
     });
   });
 
   const close = () => (ui.settings = false);
+
+  // ── Playback: backup YouTube links (server/health.js) ───────────────────
+  let backups = $state(null); // { on, added, unsure, none, left, perDay }
+  let backupBusy = $state(false);
+  async function loadBackups() {
+    backups = await api('/links/backups', { background: true }).catch(() => null);
+  }
+  async function setBackups(on) {
+    backupBusy = true;
+    try {
+      await store.saveSettings({ backupLinks: on });
+      await loadBackups();
+      if (on) {
+        toast(`Looking for backup YouTube links: the first in a moment, then about ${fmtCount(backups?.perDay ?? 48)} a day`);
+        store.followChanges(20_000); // (the first one, when it's linked)
+      }
+    } catch (err) {
+      toast(err.message, 'error');
+    } finally {
+      backupBusy = false;
+    }
+  }
+  async function removeBackups() {
+    const n = backups?.added ?? 0;
+    const ok = await ask({
+      title: `Remove ${fmtCount(n)} backup ${n === 1 ? 'link' : 'links'}?`,
+      message: `The YouTube ${n === 1 ? 'link' : 'links'} backup linking added (and you haven’t changed since) come off ${n === 1 ? 'its track' : 'their tracks'}, and aren’t looked for again.`,
+      confirm: 'Remove them',
+      danger: true,
+    });
+    if (!ok) return;
+    try {
+      const { removed } = await api('/links/backups/remove', { method: 'POST' });
+      toast(`Removed ${fmtCount(removed)} backup YouTube ${removed === 1 ? 'link' : 'links'}`);
+      await loadBackups();
+    } catch (err) {
+      toast(err.message, 'error');
+    }
+  }
+  const days = (n, perDay) => Math.max(1, Math.ceil(n / Math.max(1, perDay)));
 
   // ── Playback: the order sources are tried in ────────────────────────────
   const ORDER_HINT = {
@@ -445,6 +487,33 @@
             Spotify only plays previews here: play other sources first
           </label>
           {/if}
+          <h4>Backup YouTube links</h4>
+          <label class="check two">
+            <input type="checkbox" checked={info.backupLinks === true} disabled={backupBusy} onchange={(e) => setBackups(e.currentTarget.checked)} />
+            <span>
+              Find a YouTube backup for tracks that play from one source only
+              <small
+                >A Spotify-only track, or one only a file plays, gets the same song on YouTube too, so it still plays if that source
+                stops. Slowly, in the background (one every half hour), those with nothing to play first, then the ones you play most.
+                Only a clear match that plays here is added; unsure ones wait for ⋯ → Auto-link YouTube…</small
+              >
+            </span>
+          </label>
+          {#if backups && (backups.on || backups.added)}
+            <p class="note backup-note">
+              {#if backups.added}<b>{fmtCount(backups.added)}</b> added so far{:else}None added yet{/if}{#if backups.unsure + backups.none}, {fmtCount(
+                  backups.unsure + backups.none,
+                )} with no clear match ({fmtCount(backups.unsure)} to review){/if}.
+              {#if backups.on && backups.left}
+                {fmtCount(backups.left)} {backups.left === 1 ? 'track' : 'tracks'} to go: about {fmtCount(days(backups.left, backups.perDay))}
+                {days(backups.left, backups.perDay) === 1 ? 'day' : 'days'}.
+              {:else if backups.on}
+                Every track that could use one has been looked at.
+              {/if}
+              {#if backups.added}<button type="button" class="linklike" onclick={removeBackups}>Remove the ones it added…</button>{/if}
+            </p>
+          {/if}
+
           <h4>Player windows in this browser</h4>
           <label class="check two">
             <input type="checkbox" checked={playerWindows.hideByDefault} onchange={(e) => player.setHidePlayers(e.currentTarget.checked)} />

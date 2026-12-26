@@ -249,7 +249,9 @@ Their page has a link to them on Spotify, and so does *About this track*.
 
 - **Which source plays:** a track with several (Spotify, YouTube, Bandcamp, SoundCloud, a local file) plays from
   the first it has in **Settings → Playback**, where you can drag them into any order (or use the
-  arrows), say local files first. [More](sources-and-playback.md#how-a-source-is-chosen).
+  arrows), say local files first. [More](sources-and-playback.md#how-a-source-is-chosen). Tracks
+  that play from one source only can get a YouTube link as a backup, slowly in the background, if
+  you turn that on there ([Backup YouTube links](sources-and-playback.md#backup-youtube-links-if-you-turn-them-on)).
 - **The title** takes you back to where the track is playing from: the playlist, or the artist's
   or album's page, *All tracks* or Stats.
 - **The artist and album** open their pages ([Artists and albums](#artists-and-albums)).

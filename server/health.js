@@ -22,6 +22,14 @@
  *
  * When a check is last made of each link: .cache/link-checks.json,
  * { checks: { "<track id>|<source>": [link key, unix seconds, 1 (plays) | 0] } }.
+ *
+ * Backup YouTube links (opt-in, Settings → Playback): a track that plays from one source only (or
+ * none) gets a YouTube link too, so it still plays if that source stops. One track every half hour
+ * (about 48 a day), those with nothing to play first, then the ones you play most, then the rest
+ * of your playlists; a clear match that plays here is linked, an unsure one remembered for
+ * Auto-link YouTube's review. Which tracks were tried, and what it added: .cache/backup-links.json,
+ * { tried: { "<track id>": [artist|title, unix seconds, added | unsure | none | removed] },
+ *   added: { "<track id>": video id } }.
  */
 import crypto from 'node:crypto';
 import fsp from 'node:fs/promises';
@@ -56,6 +64,7 @@ const SWEEP_TRACKS = 4;
 const BURST = 6; // links of one source in a row newly found not playing: something's off (see suspicious)
 const BURST_PAUSE = 30 * MIN;
 const KEEP_FIXED = 90 * DAY; // put-right entries leave the list after this
+const BACKUP_RETRY = 90 * DAY; // a backup search that found nothing clear: tried again after this
 
 const iso = (ms = Date.now()) => new Date(ms).toISOString();
 const when = (s) => Date.parse(s) || 0;
@@ -92,12 +101,16 @@ async function ask(source, row, localCheck) {
  *   replaceLink(id, source, before, after, status) → saved?, localCheck(value), findLocal(row, avoid),
  *   twins(row) → other copies of the song (a promise), isUnlinked(row, source, value),
  *   withoutUnlinked(verdict, row, source), searchers, spotifyCreds(), remember(source, track, verdict),
- *   userJob() → the auto-link job ({ source, status }) or null
+ *   userJob() → the auto-link job ({ source, status }) or null,
+ *   backupOn() → backup YouTube links wanted, backupCandidates() → tracks that could use one (best
+ *   first), needsBackup(row) → whether a track still could
  */
 export function createHealth(deps) {
   const { db, dataDir, linkKey } = deps;
   const logFile = path.join(dataDir, 'link-health.csv');
   const checksFile = path.join(dataDir, '.cache', 'link-checks.json');
+  const backupFile = path.join(dataDir, '.cache', 'backup-links.json');
+  let backups = { tried: {}, added: {} };
   /** @type {Record<string, string>[]} */
   let log = [];
   /** `${trackId}|${source}` → { k: link key, at: ms, ok } */
@@ -112,7 +125,10 @@ export function createHealth(deps) {
     for (const [key, v] of Object.entries(isObject(saved?.checks) ? saved.checks : {})) {
       if (Array.isArray(v) && v.length >= 3) checks.set(key, { k: String(v[0]), at: Number(v[1]) * 1000, ok: v[2] === 1 });
     }
+    const b = await fsp.readFile(backupFile, 'utf8').then(JSON.parse, () => null);
+    backups = { tried: isObject(b?.tried) ? b.tried : {}, added: isObject(b?.added) ? b.added : {} };
   }
+  const saveBackups = () => writeAtomic(backupFile, JSON.stringify(backups)).catch(() => {});
 
   function parseLog(text) {
     const [header, ...rows] = text ? parseCsv(text) : [];
@@ -338,7 +354,7 @@ export function createHealth(deps) {
   function nextIndex() {
     const own = deps.userJob();
     return queue.findIndex(
-      (i) => !held(i.source) && !(i.kind === 'replace' && own?.status === 'running' && own.source === i.source),
+      (i) => !held(i.source) && !(i.kind !== 'check' && own?.status === 'running' && own.source === i.source),
     );
   }
 
@@ -355,7 +371,7 @@ export function createHealth(deps) {
         queued.delete(itemKey(i));
         let pause = 0;
         try {
-          pause = i.kind === 'check' ? await checkItem(i) : await replaceItem(i);
+          pause = i.kind === 'check' ? await checkItem(i) : i.kind === 'backup' ? await backupItem(i) : await replaceItem(i);
         } catch (err) {
           if (err.status === 429) {
             // A service asked to slow down: this one again when it says (everything of that source waits).
@@ -583,6 +599,80 @@ export function createHealth(deps) {
     return { status: status === 'later' ? null : status };
   }
 
+  // ── Backup YouTube links (opt-in) ──────────────────────────────────────
+  const detailsKey = (r) => `${String(r.artist ?? '').trim().toLowerCase()}|${String(r.title ?? '').trim().toLowerCase()}`;
+  /** Tried already: added or removed (never again), or nothing clear found lately (its details unchanged). */
+  function backupTried(r, now = Date.now()) {
+    const t = backups.tried[r.id];
+    if (!Array.isArray(t) || t[0] !== detailsKey(r)) return false;
+    return t[2] === 'added' || t[2] === 'removed' || now - Number(t[1]) * 1000 < BACKUP_RETRY;
+  }
+  async function nextBackup() {
+    for (const r of await deps.backupCandidates()) if (!backupTried(r) && !queued.has(`backup|${r.id}|youtube`)) return r;
+    return null;
+  }
+
+  /** Looks for a track's backup on YouTube: a clear match that plays here is linked. */
+  async function backupItem(i) {
+    const row = await rowOf(i.trackId);
+    if (!row || !(await deps.needsBackup(row))) return 0;
+    const t = {
+      id: row.id,
+      title: row.title,
+      artist: row.artist,
+      album: row.album,
+      duration: row.duration,
+      spotify: row.spotify,
+      youtube: row.youtube,
+      youtube_status: row.youtube_status,
+      unlinked: row.unlinked,
+    };
+    let verdict = await deps.searchers.youtube.find(t); // (a 429 waits, then this one again: see work)
+    deps.remember('youtube', t, verdict); // (an unsure one waits for Auto-link YouTube's review)
+    verdict = deps.withoutUnlinked(verdict, row, 'youtube');
+    const top = verdict.kind === 'clear' ? verdict.candidates?.[0] : null;
+    let result = verdict.kind === 'none' || !verdict.candidates?.length ? 'none' : 'unsure';
+    if (top && (await ask('youtube', { youtube: watchUrl(top.id) }, deps.localCheck)) === 'ok') {
+      const value = watchUrl(top.id);
+      if (await deps.replaceLink(row.id, 'youtube', row.youtube ?? '', value, 'ok')) {
+        result = 'added';
+        backups.added[row.id] = top.id;
+        checks.set(`${row.id}|youtube`, { k: linkKey('youtube', value), at: Date.now(), ok: true });
+        saveChecksSoon();
+      }
+    }
+    backups.tried[row.id] = [detailsKey(row), Math.round(Date.now() / 1000), result];
+    await saveBackups();
+    return deps.searchers.youtube.pause();
+  }
+
+  /** How backup linking is going, for Settings: { on, added, unsure, none, left, perDay } */
+  async function backupView() {
+    await ready;
+    const rows = (await db.load())?.tracks.rows ?? [];
+    const byId = new Map(rows.map((r) => [r.id, r]));
+    let added = 0;
+    for (const [id, video] of Object.entries(backups.added)) if (videoId(byId.get(id)?.youtube) === video) added++;
+    const counts = { unsure: 0, none: 0 };
+    for (const t of Object.values(backups.tried)) if (Array.isArray(t) && t[2] in counts) counts[t[2]]++;
+    const left = (await deps.backupCandidates()).filter((r) => !backupTried(r)).length;
+    return { on: await deps.backupOn(), added, ...counts, left, perDay: Math.round(DAY / SWEEP_EVERY) };
+  }
+
+  /** Takes off the YouTube links backup linking added (those still as it left them). → { removed } */
+  async function removeBackups() {
+    await ready;
+    let removed = 0;
+    for (const [id, video] of Object.entries(backups.added)) {
+      const row = await rowOf(id);
+      if (row && videoId(row.youtube) === video && (await deps.replaceLink(id, 'youtube', row.youtube, '', ''))) removed++;
+      if (row && backups.tried[id]) backups.tried[id][2] = 'removed'; // (not added again)
+      delete backups.added[id];
+    }
+    await saveBackups();
+    return { removed };
+  }
+
   // ── A few in the background ────────────────────────────────────────────
   let sweepTimer = null;
   function schedule(ms) {
@@ -611,10 +701,14 @@ export function createHealth(deps) {
   async function sweep() {
     try {
       await ready;
-      if (!queue.length && !working && !(job?.status === 'running')) {
+      // (Not while there's work to do: only items waiting for a service, which don't stop the rest.)
+      if (!working && nextIndex() < 0 && !(job?.status === 'running')) {
         const rows = (await db.load())?.tracks.rows ?? [];
         const pick = pickForSweep(rows);
         enqueue(pick.flatMap((r) => HEALTH_SOURCES.filter((s) => due(r, s)).map((s) => ({ kind: 'check', trackId: r.id, source: s, why: 'sweep' }))));
+        // One backup YouTube link looked for, when that's wanted.
+        const next = (await deps.backupOn()) ? await nextBackup() : null;
+        if (next) enqueue([{ kind: 'backup', trackId: next.id, source: 'youtube', why: 'backup' }]);
       }
     } catch {}
     schedule(SWEEP_EVERY);
@@ -727,6 +821,10 @@ export function createHealth(deps) {
     busy: () => working,
     /** The background checks start (once the app is served). */
     start: () => schedule(SWEEP_FIRST),
+    /** The next background round, sooner (backup linking was just turned on). */
+    soon: (ms = 15_000) => schedule(ms),
+    backups: backupView,
+    removeBackups,
     async stop() {
       stopped = true;
       clearTimeout(sweepTimer);
@@ -741,7 +839,8 @@ export function createHealth(deps) {
       queued.clear();
       log = [];
       checks = new Map();
-      await Promise.all([saveLog(), saveChecks()]);
+      backups = { tried: {}, added: {} };
+      await Promise.all([saveLog(), saveChecks(), saveBackups()]);
     },
     /** For a backup: the log's file (null if there's none). */
     raw: async () => {
@@ -757,6 +856,6 @@ export function createHealth(deps) {
       await saveLog();
     },
     // (For tests.)
-    _: { due, pickForSweep, checks: () => checks, log: () => log, holds },
+    _: { due, pickForSweep, checks: () => checks, log: () => log, holds, backups: () => backups, sweep, work },
   };
 }

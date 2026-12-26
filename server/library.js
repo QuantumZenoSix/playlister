@@ -1260,6 +1260,8 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, musicM
         p.local_status = 'ok';
         p.local_copy = copies.has(after);
       }
+      // (A YouTube link taken off a track whose cover was the video's thumbnail.)
+      if (source === 'youtube' && !after && !row.art && !row.chosen_cover && !row.local) p.cover = '';
       return { ...p, ...coverPatch(row, p) };
     });
     if (!patch) return false;
@@ -1298,6 +1300,40 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, musicM
     return (await localCheck(rel)) === 'ok' ? rel : null;
   }
 
+  // Backup YouTube links (opt-in; see health.js): tracks that play from one source only, or none.
+  /**
+   * How many sources a track plays from, if it could use a backup YouTube link (null if not: it has
+   * a working one, two other sources, no title, or you removed a YouTube link from it before).
+   */
+  async function backupNeed(r) {
+    if (!r?.title || (videoId(r.youtube) && !ytBlocked(r)) || removedBefore(r, 'youtube')) return null;
+    let n = 0;
+    if (spotifyTrackId(r.spotify) && (!r.spotify_status || r.spotify_status === 'ok')) n++;
+    if (bandcampUrl(r.bandcamp) && /\/track\//.test(r.bandcamp) && !bcBlocked(r)) n++;
+    if (soundcloudUrl(r.soundcloud) && !scBlocked(r)) n++;
+    if (n < 2 && r.local) {
+      const { musicDir } = await config();
+      if (copies.has(r.local) || (await files.localStatus(musicDir, r.local).catch(() => null)) === 'ok') n++;
+    }
+    return n <= 1 ? n : null;
+  }
+  /** The tracks that could use one, best first: nothing to play, then the most played, then those in playlists. */
+  async function backupCandidates() {
+    const data = await db.load();
+    if (!data) return [];
+    const inList = new Set(data.entries.rows.map((e) => e.track_id));
+    const played = new Map();
+    for (const p of await plays.all()) if (p.track_id) played.set(p.track_id, (played.get(p.track_id) ?? 0) + 1);
+    const out = [];
+    for (const [i, r] of data.tracks.rows.entries()) {
+      const n = await backupNeed(r);
+      if (n != null) out.push({ r, i, n, plays: played.get(r.id) ?? 0, listed: inList.has(r.id) });
+    }
+    out.sort((a, b) => a.n - b.n || b.plays - a.plays || Number(b.listed) - Number(a.listed) || a.i - b.i);
+    return out.map((x) => x.r);
+  }
+  const backupOn = async () => (await readSettings()).backupLinks === true;
+
   /** Other copies of a track's song in the library (identical links first). */
   let twinsCache = { rows: null, index: null };
   async function twinsOf(row) {
@@ -1321,6 +1357,9 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, musicM
     spotifyCreds: () => spotifyCreds(),
     remember: (source, t, verdict) => remember(source, t, verdict),
     userJob: () => job,
+    backupOn,
+    backupCandidates,
+    needsBackup: async (r) => (await backupNeed(r)) != null,
   });
   /** Links you set (or removed) on tracks: an entry for one that had stopped working is put right. */
   const linkedByYou = (changes) => {
@@ -2184,6 +2223,7 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, musicM
             ? { connected: true, name: settings.spotifyUser.name ?? '', canStream: spotifyUser.canStream(settings.spotifyUser.scope) }
             : { connected: false },
         playOrder: playOrderOf(settings),
+        backupLinks: settings.backupLinks === true, // backup YouTube links (health.js)
       };
       if (!data) return { tracks: [], playlists: [], folders: [], sources: [...PLAY_SOURCES], info };
 
@@ -2573,6 +2613,12 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, musicM
         if (!isPlayOrder(order)) throw new HttpError(400, `playOrder lists each of ${PLAY_SOURCES.join(', ')} once`);
         await writeSettings({ playOrder: order.join() === PLAY_SOURCES.join() ? undefined : order });
       }
+      // Backup YouTube links for tracks that play from one source only (health.js): the first is looked for soon.
+      if (input.backupLinks !== undefined) {
+        const on = input.backupLinks === true;
+        await writeSettings({ backupLinks: on || undefined });
+        if (on) health.soon();
+      }
       if (input.spotifyApi !== undefined) {
         if (input.spotifyApi === null) {
           await writeSettings({ spotifyApi: undefined, spotifyUser: undefined }); // the account sign-in belongs to that app
@@ -2773,6 +2819,9 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, musicM
       return health.view(await db.load());
     },
     clearLinkHealth: (input) => health.clear(input),
+    /** Backup YouTube links: how it's going ({ on, added, unsure, none, left, perDay }), and taking off what it added. */
+    backupLinks: () => health.backups(),
+    removeBackupLinks: () => health.removeBackups(),
     checkLinkAgain: (input) => health.again(input),
 
     /**

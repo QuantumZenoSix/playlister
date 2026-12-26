@@ -27,7 +27,7 @@ what you've made (all of it in a [backup](#backups)); in `backups/`, automatic b
 | `inbox.csv` | Each track seen in your Spotify playlist named *Playlister* (by Spotify ID, with its title, artist and album) and what became of it: put into a playlist (which), already in one, left out, or still to do. See [the inbox](user-guide.md#home-and-the-inbox) | Yes |
 | `link-health.csv` | Links that stopped working (see [Links that stop working](sources-and-playback.md#links-that-stop-working)): the track, the source, the link, what was wrong, when it was found and last checked, and what replaced it (and how), or when you took it off Home's list | Yes |
 | `plays.csv` | What you've listened to in Playlister, for [Stats](user-guide.md#stats): one row per play (when, for how long, from which source, the track's title, artist and album, and the playlist it played from). Also your Spotify listening history, if you [added it](user-guide.md#adding-your-spotify-listening-history): only when, for how long, and the title, artist and album; Spotify's file also has IP addresses, countries and devices, which are never read into it. Kept through *Start over*; delete the file to clear your history | Yes |
-| `settings.json` | Local music folder, how the library was set up, copies on this computer, the order sources play in (if you changed it), the playlists the inbox never suggests; the credentials: the Spotify API key and your Spotify account's sign-in; a password set in Settings | Yes (the credentials if you tick *Include credentials*; never the password) |
+| `settings.json` | Local music folder, how the library was set up, copies on this computer, the order sources play in (if you changed it), whether tracks get backup YouTube links, the playlists the inbox never suggests; the credentials: the Spotify API key and your Spotify account's sign-in; a password set in Settings | Yes (the credentials if you tick *Include credentials*; never the password) |
 | `backups/` | Automatic backups (zip), made before any import, restore or start over | No: they're backups |
 | `local-copies/` | Copies of the audio files your tracks use, when the music folder is on a network share (see [Sources and playback](sources-and-playback.md#local-files)) | No: copied again |
 | `.cache/autolink-review.json` | Auto-link matches waiting for review | Yes |
@@ -35,6 +35,7 @@ what you've made (all of it in a [backup](#backups)); in `backups/`, automatic b
 | `.cache/music-index.json` | The list of audio files in your local music folder, for the last few folders used (so switching between running in Docker, with the music at `/music`, and without, doesn't rescan); rebuilt in the background | Yes (saves rescanning a big or network folder, at the same path) |
 | `.cache/fill-tried.json` | Length and cover lookups that found nothing (not retried) | No: made again |
 | `.cache/link-checks.json` | When each link was last checked, and whether it played (so it isn't checked again too soon) | No: checked again |
+| `.cache/backup-links.json` | Backup YouTube links: which tracks were looked at (and what came of it), and the links it added (so *Remove the ones it added* knows them) | No: looked at again |
 | `.cache/limits.json` | Waits a service asked for that outlast a restart | No |
 | `.cache/art/` | Local files' covers, one per album folder | No: read again from your files |
 | `.cache/spotify-inbox.json` | Where the inbox playlist is on Spotify and when it was last read | No: found again |
@@ -143,14 +144,16 @@ Playlister sends nothing anywhere on its own: no analytics, no tracking, no acco
 to a service when a feature needs it, and only sends what that feature needs. Some of that runs in
 the background: filling in lengths and covers, and [checking links](sources-and-playback.md#links-that-stop-working)
 (a few tracks every half hour, each link at most once a day), which asks the same services about
-the same links, with the same small requests, as the rows below:
+the same links, with the same small requests, as the rows below; and, if you turn them on,
+[backup YouTube links](sources-and-playback.md#backup-youtube-links-if-you-turn-them-on) (one
+YouTube search every half hour):
 
 | Service | When | What's sent |
 | --- | --- | --- |
 | **Spotify** (open.spotify.com, and its image server) | Playing a Spotify track; checking whether Spotify plays a link (when it's added, when it doesn't play, and now and then: see [Links that stop working](sources-and-playback.md#links-that-stop-working)), its length and cover; filling in an album; opening an artist or album on Spotify (the *Spotify* link on their page in Playlister, or in *About this track*); an artist's picture (once per artist) | The Spotify track ID; the artist's Spotify ID |
 | **Spotify's player** (sdk.scdn.co, and Spotify's streaming servers) | With your account connected with permission to play: the page is a Spotify player of its own, from when it opens (full tracks) | What Spotify's own players send: a short-lived access token for your account, the tracks played |
 | **Spotify Web API** (api.spotify.com, accounts.spotify.com) | Only with your API key: searching Spotify, *Auto-link Spotify*, cover search; with your account connected: *Add what you're playing*, reading your playlist named *Playlister* (the inbox), and starting each Spotify track on the page's player | Search words (artist, title, album); the Spotify track ID; your app's key; your account's sign-in |
-| **YouTube** (youtube.com, youtube-nocookie.com) | Playing a YouTube track; searching YouTube (the Find window, quiet linking, *Auto-link YouTube*, a replacement for a video that stopped working); looking up a video's length or a pasted link; checking whether a linked video may play outside YouTube | Search words (artist and title); the video ID |
+| **YouTube** (youtube.com, youtube-nocookie.com) | Playing a YouTube track; searching YouTube (the Find window, quiet linking, *Auto-link YouTube*, a replacement for a video that stopped working, backup links if you turn them on); looking up a video's length or a pasted link; checking whether a linked video may play outside YouTube | Search words (artist and title); the video ID |
 | **`yt-dlp`** (if installed) | When YouTube's search page doesn't answer | The same search words, to YouTube |
 | **Bandcamp** | Playing a Bandcamp track; searching Bandcamp (including for a replacement for a link that stopped working); reading a pasted link or a track's page, and checking it still plays | Search words; the Bandcamp link |
 | **SoundCloud** (soundcloud.com's oEmbed, the page sites use to embed it) | Reading a pasted link; checking whether a linked track may play outside SoundCloud (in the background, and when it doesn't play), and its artwork; following a share link (`on.soundcloud.com`) to its track | The SoundCloud link |

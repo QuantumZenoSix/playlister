@@ -25,6 +25,8 @@
  *   POST   /api/links/check                  { playlistId }: check a playlist's links (those due a check) → { job }
  *   GET    /api/links/check                  → { job }: its progress
  *   POST   /api/links/check/cancel           → { job }
+ *   GET    /api/links/backups                backup YouTube links (opt-in): { on, added, unsure, none, left, perDay }
+ *   POST   /api/links/backups/remove         take off the YouTube links it added → { removed }
  *   GET    /api/inbox                        the inbox (your Spotify playlist named "Playlister", see inbox.js):
  *                                             { summary, tasks: [{ …, suggestion, options }], dismissed, genres }
  *   POST   /api/inbox/check                  read that playlist on Spotify now → summary
@@ -57,7 +59,8 @@
  *   POST   /api/backup                       same, with { prefs?: {…page preferences}, includeSecrets?: bool }
  *   POST   /api/export/tunemymusic           { playlistIds?, folderIds? } | { all: true } → a CSV for TuneMyMusic
  *   POST   /api/backup/restore               upload a zip (replaces the library; a backup is saved first)
- *   PUT    /api/settings                     { musicDir?, spotifyApi?: { clientId, clientSecret } | null, playOrder?: [sources] | null }
+ *   PUT    /api/settings                     { musicDir?, spotifyApi?: { clientId, clientSecret } | null, playOrder?: [sources] | null,
+ *                                             backupLinks?: bool }
  *
  *   POST   /api/tracks                       create { title, artist, album, duration, local, youtube, …, playlistId? }
  *   POST   /api/tracks/batch                 { items: [track | { existingId }], playlistId? }
@@ -184,6 +187,8 @@ export function createApi({ password = '', open = false, ...options }) {
     ['POST', 'links/check', ({ json }) => json().then(async (b) => ({ job: await library.checkLinks(b) }))],
     ['GET', 'links/check', () => library.linkCheck()],
     ['POST', 'links/check/cancel', () => library.cancelLinkCheck()],
+    ['GET', 'links/backups', () => library.backupLinks()],
+    ['POST', 'links/backups/remove', () => library.removeBackupLinks()],
     ['POST', 'tracks/soundcloud-played', ({ json }) => json().then(library.soundcloudPlayed)],
     ['GET', 'local-copies', ({ q }) => library.localCopies({ next: q.get('next') })],
     ['POST', 'plays', ({ json }) => json().then(library.recordPlays)],
