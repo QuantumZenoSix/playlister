@@ -165,7 +165,8 @@
           <ol class="how">
             <li>
               <b>Connect my account</b> takes you to Spotify’s own page, which asks you to allow Playlister to see what you’re playing,
-              what you played recently, and your playlists (it only reads the one named Playlister). It can’t change anything.
+              what you played recently, and your playlists, and to change them: it reads the one named Playlister, and reads and
+              changes only the ones you choose to sync (Spotify Sync, if you turn it on). Nothing else.
             </li>
             <li>Spotify then sends you back here, connected.</li>
           </ol>

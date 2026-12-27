@@ -4,6 +4,7 @@
   import Icon from './Icon.svelte';
   import SpotifySteps from './SpotifySteps.svelte';
   import ShareSettings from './ShareSettings.svelte';
+  import SyncSettings from './SyncSettings.svelte';
   import { sourceMeta, spotifyBlocked } from '../lib/sources.js';
   import { DEFAULT_PLAY_ORDER, chosenPlayOrder, player, playerWindows, spotifyPlayback, setSpotifyPreviews, youtubeTrouble } from '../lib/player.svelte.js';
   import { retrySpotifySdk, spotifySdk, sdkUsable, setSdkOff } from '../lib/spotifysdk.svelte.js';
@@ -73,6 +74,9 @@
       loadBackups();
       active = 'music';
       if (!dialog.open) dialog.showModal();
+      // (Opened for one section: there.)
+      const want = typeof ui.settings === 'object' ? ui.settings.section : null;
+      if (want) requestAnimationFrame(() => requestAnimationFrame(() => go(want)));
     });
   });
 
@@ -84,6 +88,7 @@
   const SECTIONS = [
     { id: 'music', label: 'Music folder', icon: 'folder', group: 'Listening', color: '#f5b544' },
     { id: 'spotify', label: 'Spotify', icon: 'spotify', group: 'Listening', color: '#1ed760' },
+    { id: 'sync', label: 'Spotify Sync', icon: 'sync', group: 'Listening', color: '#1ed760' },
     { id: 'playback', label: 'Playback', icon: 'wave', group: 'Listening', color: '#8b7bff' },
     { id: 'library', label: 'Library', icon: 'library', group: 'Your library', color: '#8b7bff', library: true },
     { id: 'backups', label: 'Backups', icon: 'download', group: 'Your library', color: '#4fc3dc', library: true },
@@ -315,6 +320,13 @@
 
   async function submit(e) {
     e.preventDefault();
+    // (A form inside, Sharing's storage: its own Save, not this one.)
+    if (e.target !== e.currentTarget) return;
+    // (Enter in a password field: that password's button, not Save and close.)
+    if (document.activeElement?.closest?.('#set-password')) {
+      if (pw.next && !pw.busy && (!auth.required || pw.current)) savePassword(pw.next);
+      return;
+    }
     const changes = {};
     if (musicDir.trim() !== (store.info.musicDirChosen ?? store.info.musicDir)) changes.musicDir = musicDir.trim();
     if (sp.clientId.trim() || sp.clientSecret.trim()) {
@@ -496,6 +508,16 @@
                 turn that off, in Backups).
               </p>
             </details>
+          </section>
+
+          <section id="set-sync" class="card">
+            {@render head(
+              'sync',
+              'Spotify Sync',
+              info.spotifySync?.on ? (info.spotifySync.paused ? ['Paused', 'warn'] : ['On', 'ok']) : ['Off', ''],
+              'your playlists the same here and on Spotify, both ways',
+            )}
+            <SyncSettings />
           </section>
 
           <section id="set-playback" class="card">

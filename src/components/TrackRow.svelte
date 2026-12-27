@@ -78,8 +78,15 @@
   function ondblclick(e) {
     if (touchInput() || reorder) return; // (touch: a single tap plays; reordering: a click picks it. See TrackList)
     if (e.target.closest('a, button')) return;
-    if (playable) player.toggle(track);
+    if (playable) playHere();
     else chooseLocalFile(track);
+  }
+
+  /** Plays this row (in a list with the track twice, from this copy on), or pauses it if it's playing. */
+  function playHere() {
+    if (track.id === player.currentId) return player.toggle(track);
+    const i = store.visible.findIndex((r) => r.pos === pos);
+    player.play(track, undefined, { index: i >= 0 ? i : null });
   }
 </script>
 
@@ -101,7 +108,7 @@
       <span class="num">{pos}</span>
     {/if}
     {#if playable}
-      <button class="idx-btn" aria-label={active ? 'Pause' : 'Play'} onclick={() => player.toggle(track)}>
+      <button class="idx-btn" aria-label={active ? 'Pause' : 'Play'} onclick={playHere}>
         <Icon name={active ? 'pause' : 'play'} />
       </button>
     {:else if link}

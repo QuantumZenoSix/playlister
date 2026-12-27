@@ -47,6 +47,7 @@
     linkSearch: [() => ui.linkSearch, () => import('./components/LinkSearch.svelte')],
     versions: [() => ui.versions, () => import('./components/VersionsDialog.svelte')],
     share: [() => ui.share, () => import('./components/ShareDialog.svelte')],
+    syncSetup: [() => ui.syncSetup, () => import('./components/SyncSetupDialog.svelte')],
     review: [() => ui.review, () => import('./components/LinkReviewDialog.svelte')],
     spotifyConnect: [() => ui.spotifyConnect, () => import('./components/SpotifyConnectDialog.svelte')],
     importer: [() => ui.importer, () => import('./components/ImportDialog.svelte')],
@@ -158,6 +159,14 @@
       scrimEl.style.opacity = '';
       ui.sidebarOpen = open;
     },
+  });
+
+  // Picked rows follow their tracks when the list changes under them (Spotify Sync, another device):
+  // Delete then removes what you picked, not what moved into its place.
+  selection.idAt = (pos) => store.baseTracks[pos - 1]?.id ?? null;
+  $effect(() => {
+    const tracks = store.baseTracks;
+    untrack(() => selection.follow(tracks));
   });
 
   let viewEl = $state();
@@ -363,6 +372,7 @@
 {#if loaded.linkSearch}<loaded.linkSearch />{/if}
 {#if loaded.versions}<loaded.versions />{/if}
 {#if loaded.share}<loaded.share />{/if}
+{#if loaded.syncSetup}<loaded.syncSetup />{/if}
 {#if loaded.review}<loaded.review />{/if}
 {#if loaded.spotifyConnect}<loaded.spotifyConnect />{/if}
 <div class="layer" {@attach followWindows}><QueuePanel /></div>

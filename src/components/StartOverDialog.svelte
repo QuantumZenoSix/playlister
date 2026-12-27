@@ -2,6 +2,7 @@
   import { untrack } from 'svelte';
   import Icon from './Icon.svelte';
   import ExportHelp from './ExportHelp.svelte';
+  import SyncPicker from './SyncPicker.svelte';
   import { ui } from '../lib/ui.svelte.js';
   import { store } from '../lib/store.svelte.js';
   import { player } from '../lib/player.svelte.js';
@@ -20,13 +21,17 @@
   // Copies on this computer (linked now, or kept from an earlier Start over).
   const copied = $derived(copies.view ? copies.view.copied + (copies.view.spares ?? 0) : 0);
   const copiedBytes = $derived(copies.view ? copies.view.bytesCopied + (copies.view.sparesBytes ?? 0) : 0);
+  let syncChoice = $state({ spotifyIds: [], all: false, privacy: 'private', whenGone: 'folder' }); // Spotify Sync's (SyncPicker)
+  let syncReady = $state(false);
   let typed = $state('');
   let backedUp = $state(false);
   let busy = $state(false);
   let error = $state('');
 
   const linked = $derived(store.tracks.filter((t) => t.local || t.youtube || t.bandcamp || t.soundcloud).length);
-  const ready = $derived((mode === 'empty' || picked) && typed.trim().toLowerCase() === PHRASE && !busy);
+  const ready = $derived(
+    (mode === 'empty' || (mode === 'spotify' && picked) || (mode === 'sync' && syncReady)) && typed.trim().toLowerCase() === PHRASE && !busy,
+  );
 
   $effect(() => {
     if (!ui.startOver) {
@@ -34,7 +39,7 @@
       return;
     }
     untrack(() => {
-      mode = 'spotify';
+      mode = ui.startOver?.mode === 'sync' ? 'sync' : 'spotify'; // (back from Spotify's sign-in: as you were)
       picked = null;
       keepLinks = false;
       keepCopies = true;
@@ -70,14 +75,18 @@
       const r = await store.setup(
         mode === 'spotify'
           ? { source: 'spotify', file: picked.file, keepLinks, keepCopies: keepCopies && copied > 0, reset: true }
-          : { source: 'empty', keepCopies: keepCopies && copied > 0, reset: true },
+          : mode === 'sync'
+            ? { source: 'sync', ...syncChoice, keepCopies: keepCopies && copied > 0, reset: true }
+            : { source: 'empty', keepCopies: keepCopies && copied > 0, reset: true },
       );
       player.close();
       location.hash = '#/';
       toast(
         mode === 'spotify'
           ? `Imported ${fmtCount(r.playlists)} playlists${r.kept ? `, kept links for ${fmtCount(r.kept)} tracks` : ''}`
-          : 'Started over with an empty library',
+          : mode === 'sync'
+            ? `Syncing ${fmtCount(syncChoice.spotifyIds.length)} playlists from Spotify: they appear as they come in`
+            : 'Started over with an empty library',
       );
       close();
     } catch (err) {
@@ -119,6 +128,15 @@
 
         <h3><span class="num">2</span>Start again with</h3>
         <div class="step choices">
+          <label class={['choice', { on: mode === 'sync' }]}>
+            <input type="radio" name="mode" value="sync" bind:group={mode} />
+            <span class="text"
+              ><b>Spotify Sync</b><small>Your Spotify playlists, kept the same here and on Spotify (needs Spotify Premium)</small></span
+            >
+          </label>
+          {#if mode === 'sync'}
+            <div class="sync-pick"><SyncPicker bind:value={syncChoice} bind:ready={syncReady} resume="start-over-sync" /></div>
+          {/if}
           <label class={['choice', { on: mode === 'spotify' }]}>
             <input type="radio" name="mode" value="spotify" bind:group={mode} />
             <span class="text">
@@ -179,6 +197,14 @@
 </dialog>
 
 <style>
+  .sync-pick {
+    margin: 2px 0 6px 30px;
+  }
+  @media (max-width: 560px) {
+    .sync-pick {
+      margin-left: 0;
+    }
+  }
   .start-over {
     width: min(600px, calc(100vw - 24px));
   }

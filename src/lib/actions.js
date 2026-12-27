@@ -338,6 +338,43 @@ export async function disconnectSpotifyAccount() {
   }
 }
 
+/**
+ * Where to come back to after Spotify's sign-in page, choosing playlists to sync (SyncPicker):
+ * 'welcome-sync', 'start-over-sync' or 'settings-sync'. Good for 15 minutes: a sign-in you gave up
+ * on doesn't reopen Start over the next time you connect.
+ */
+const RESUME = 'playlister:resume';
+export function rememberResume(where) {
+  try {
+    sessionStorage.setItem(RESUME, `${where}|${Date.now()}`);
+  } catch {}
+}
+export function peekResume() {
+  try {
+    const [where, at] = (sessionStorage.getItem(RESUME) ?? '').split('|');
+    if (where && Date.now() - Number(at) < 15 * 60_000) return where;
+    sessionStorage.removeItem(RESUME);
+  } catch {}
+  return null;
+}
+export function forgetResume() {
+  try {
+    sessionStorage.removeItem(RESUME);
+  } catch {}
+}
+
+/**
+ * Where you were before Spotify's sign-in page, if it was choosing playlists to sync: Start over or
+ * Settings open there again (the welcome screen looks for its own). → whether it was
+ */
+function resumeAfterSignIn() {
+  const where = peekResume();
+  if (where && where !== 'welcome-sync') forgetResume();
+  if (where === 'start-over-sync') ui.startOver = { mode: 'sync' };
+  else if (where === 'settings-sync') ui.settings = { section: 'sync' };
+  return Boolean(where);
+}
+
 /** Back from Spotify's sign-in page (?code=…&state=… or ?error=…): finish connecting. */
 export async function finishSpotifySignIn() {
   const q = new URLSearchParams(location.search);
@@ -346,11 +383,13 @@ export async function finishSpotifySignIn() {
     // Finished on 127.0.0.1 and sent back to the address you use (browser storage is per address).
     const name = q.get('spotify-connected');
     clean();
+    if (resumeAfterSignIn()) return toast(`Connected to Spotify${name ? ` as ${name}` : ''}: choose the playlists to sync`);
     return toast(`Connected to Spotify${name ? ` as ${name}` : ''}: Add track now offers what you're playing`);
   }
   if (!q.has('state') || !(q.has('code') || q.has('error'))) return;
   if (q.has('error')) {
     clean();
+    forgetResume();
     return toast(q.get('error') === 'access_denied' ? 'Spotify account not connected (you said no)' : `Spotify sign-in failed: ${q.get('error')}`, 'error');
   }
   try {
@@ -362,6 +401,7 @@ export async function finishSpotifySignIn() {
     }
     clean();
     await store.refresh();
+    if (resumeAfterSignIn()) return toast(`Connected to Spotify${name ? ` as ${name}` : ''}: choose the playlists to sync`);
     toast(message);
   } catch (err) {
     clean();
@@ -491,10 +531,12 @@ export async function moveTo(playlistId, positions, target, { select = true } = 
   order.splice(at, 0, ...moving);
   const rest = order.map((i) => ids[i]);
   if (rest.every((t, i) => t === ids[i])) return null;
-  if (select) selection.set(moving.map((_, k) => at + k + 1));
+  // (Picked by their places in the new order, which the list takes on just below: their tracks are said.)
+  const trackAt = (p) => rest[p - 1] ?? null;
+  if (select) selection.set(moving.map((_, k) => at + k + 1), trackAt);
   else if (playlistId === store.currentList?.id && selection.size) {
     const now = new Map(order.map((old, n) => [old + 1, n + 1])); // 1-based: old → new
-    selection.set([...selection.keys].map((p) => now.get(p)).filter(Boolean));
+    selection.set([...selection.keys].map((p) => now.get(p)).filter(Boolean), trackAt);
   }
   const block = moving.map((i) => ids[i]);
   try {
@@ -554,6 +596,9 @@ export async function confirmDeleteTracks(tracks) {
   try {
     await store.deleteTracks(tracks.map((t) => t.id));
     if (tracks.some((t) => t.id === player.currentId)) player.close();
+    // (Out of the queue too: it counted them, and reordering it went by the wrong places.)
+    const gone = new Set(tracks.map((t) => t.id));
+    if (player.upNext.some((q) => gone.has(q.id))) player.upNext = player.upNext.filter((q) => !gone.has(q.id));
     selection.clear();
     toast(n === 1 ? 'Track deleted' : `${plural(n, 'track')} deleted`);
     return true;
@@ -1058,12 +1103,76 @@ export function playlistMenuItems(id) {
     { label: 'Move to folder', icon: 'folder', items: () => folderTargets([{ kind: 'playlist', id }]) },
     { label: 'Export for TuneMyMusic', icon: 'download', disabled: !tracks.length, run: () => exportTuneMyMusic({ playlistIds: [id] }) },
     { label: 'Share…', icon: 'share', hint: store.info.sharing?.pages?.[id] ? 'shared' : undefined, run: () => openShare(id) },
+    ...syncMenuItems(id),
     '-',
     { label: 'Delete playlist', icon: 'trash', danger: true, run: () => deletePlaylists([id]) },
   ];
 }
 
 export const openPlaylistMenu = (where, id, opts) => show(where, playlistMenuItems(id), opts);
+
+/** Spotify Sync's items for a playlist's menu (when it's on): sync now or stop; or sync it. */
+function syncMenuItems(id) {
+  const sync = store.info.spotifySync;
+  if (!sync?.on) return [];
+  const name = store.listById.get(id)?.name ?? 'this playlist';
+  if (sync.playlists?.[id]) {
+    return [
+      { label: 'Sync with Spotify now', icon: 'sync', run: () => syncPlaylistNow(id) },
+      {
+        label: 'Stop syncing with Spotify…',
+        icon: 'sync',
+        run: async () => {
+          const ok = await ask({
+            title: `Stop syncing “${name}”?`,
+            message: 'It stays here and on Spotify as it is; changes on one side don’t reach the other any more.',
+            confirm: 'Stop syncing',
+          });
+          if (!ok) return;
+          try {
+            await api('/sync/drop', { method: 'POST', body: { playlistId: id } });
+            await store.refresh();
+            toast(`“${name}” isn’t synced any more`);
+          } catch (err) {
+            report(err);
+          }
+        },
+      },
+    ];
+  }
+  return [
+    {
+      label: 'Sync with Spotify…',
+      icon: 'sync',
+      run: async () => {
+        const ok = await ask({
+          title: `Sync “${name}” with Spotify?`,
+          message: `Playlister makes it on Spotify (${sync.privacy === 'public' ? 'public' : 'private'}), with its tracks that Spotify has, and keeps both the same from then on.`,
+          confirm: 'Sync it',
+        });
+        if (!ok) return;
+        try {
+          await api('/sync/push', { method: 'POST', body: { playlistId: id } });
+          await store.refresh();
+          toast(`“${name}” is on Spotify, and synced`);
+        } catch (err) {
+          report(err);
+        }
+      },
+    },
+  ];
+}
+
+/** Syncs a playlist with Spotify now (reading Spotify's side even if its list says nothing changed). */
+export async function syncPlaylistNow(id) {
+  try {
+    const v = await api('/sync/now', { method: 'POST', body: { playlistId: id } });
+    await store.refresh();
+    toast(v.paused ? `Spotify Sync is paused: ${v.paused.message}` : 'Synced with Spotify');
+  } catch (err) {
+    report(err);
+  }
+}
 
 /** Shares a playlist as a web page anyone can open (ShareDialog; server/sharing.js). */
 export function openShare(playlistId) {
@@ -1410,7 +1519,13 @@ export async function importSpotifyExport() {
   try {
     const preview = await api('/import/preview', { method: 'POST', body: { file: picked.file } });
     const nothing = !preview.newPlaylists.length && !preview.updates.length && !preview.removedBefore.length && !preview.deletedPlaylists.length;
-    if (nothing) return toast('Nothing new: everything in this export is already in Playlister');
+    if (nothing) {
+      return toast(
+        preview.synced
+          ? 'Nothing new outside your synced playlists (Spotify Sync keeps those up to date)'
+          : 'Nothing new: everything in this export is already in Playlister',
+      );
+    }
     ui.importer = { file: picked.file, fileName: picked.file.split(/[\\/]/).pop(), preview };
   } catch (err) {
     report(err);

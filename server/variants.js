@@ -81,8 +81,9 @@ export function sameSong(core, title) {
   if (v.core.join(' ') === core.join(' ')) return true;
   const all = words(String(title ?? '').replace(FEAT, ' '));
   if (!startsWith(all, core)) return false;
-  const extra = all.slice(core.length).join(' ');
-  return RULES.some(([, re]) => re.test(extra));
+  // (Straight after the song's words: "One Live" is One live, "One Tree Hill - Live" another song.)
+  const extra = all.slice(core.length).join(' ').replace(/^(?:\d+\s+)+/, '');
+  return RULES.some(([, re]) => extra.search(re) === 0);
 }
 
 /** Whether a result's artists are the track's (the main one, either way round: "Fleetwood Mac" in "Fleetwood Mac - Topic"). */

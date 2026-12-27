@@ -25,6 +25,9 @@
   /** Following a link (an artist, where it's playing from) on a touch screen, where this covers the list: it closes, for the page to show. */
   const leave = () => touchInput() && (ui.queueOpen = false);
 
+  /** A place among the tracks shown, in the queue itself (which may hold tracks deleted since, not shown). */
+  const rawAt = (at) => (at < queued.length ? player.upNext.findIndex((q) => q.key === queued[at].key) : player.upNext.length);
+
   let dragKey = $state(null); // a queued track being reordered
   let dropAt = $state(-1); // where it (or tracks from a list) would land in "Next in queue"
   let over = $state(false); // tracks from a list are over the panel
@@ -63,14 +66,14 @@
   function onDrop(e) {
     e.preventDefault();
     const at = dropAt < 0 ? queued.length : dropAt;
-    if (dragKey != null) player.moveInQueue(dragKey, at);
+    if (dragKey != null) player.moveInQueue(dragKey, rawAt(at));
     else if (drag.item?.kind === 'tracks') {
       const tracks = drag.item.trackIds.map((id) => store.byId.get(id)).filter(Boolean);
       const before = player.upNext.length;
       queueTracks(tracks);
       // Land where it was dropped (queueTracks adds at the end).
       const added = player.upNext.slice(before);
-      for (const [k, q] of added.entries()) player.moveInQueue(q.key, at + k);
+      for (const [k, q] of added.entries()) player.moveInQueue(q.key, rawAt(at + k));
     }
     reset();
   }

@@ -4,20 +4,28 @@
  * named "Playlister" (the inbox, see inbox.js), and play full tracks in the page (Spotify's Web
  * Playback SDK, see src/lib/spotifysdk.svelte.js: the page becomes a Spotify player, and Playlister
  * starts each track on it). It uses your Spotify app (the API key in Settings) and asks to see
- * what's playing, what you played recently and your playlists, to stream, and to start playback;
- * it changes nothing else. Connections made before playlists were asked for still read public
- * playlists; ones made before playing was asked for can't play full tracks (connect again).
+ * what's playing, what you played recently and your playlists, to stream, and to start playback,
+ * and to change your playlists (Spotify Sync, see spotifysync.js: only playlists you sync).
+ * Connections made before playlists were asked for still read public playlists; ones made before
+ * playing was asked for can't play full tracks, and ones made before syncing can't sync (connect
+ * again).
  */
 import { HttpError } from './util.js';
 import { limitError, limitLeft, noteLimit, pace, retryAfter, whenReady } from './limits.js';
 import { SPOTIFY_GAP } from './spotifyapi.js';
+import { decodeEntities } from './spotify.js';
 
 // (The Web Playback SDK checks for streaming, user-read-email and user-read-private; starting a
 // track on it takes user-modify-playback-state.)
 const PLAY_SCOPES = ['streaming', 'user-read-email', 'user-read-private', 'user-modify-playback-state', 'user-read-playback-state'];
-export const SCOPES = ['user-read-currently-playing', 'user-read-recently-played', 'playlist-read-private', ...PLAY_SCOPES].join(' ');
+// (Spotify Sync reads your playlists, collaborative ones too, and changes the ones it syncs.)
+const SYNC_SCOPES = ['playlist-read-private', 'playlist-read-collaborative', 'playlist-modify-private', 'playlist-modify-public'];
+export const SCOPES = [...new Set(['user-read-currently-playing', 'user-read-recently-played', ...SYNC_SCOPES, ...PLAY_SCOPES])].join(' ');
+const has = (scope, wanted) => wanted.every((s) => String(scope ?? '').split(/\s+/).includes(s));
 /** The connection (its scope, as asked for) lets Playlister play full tracks in the page. */
-export const canStream = (scope) => ['streaming', 'user-modify-playback-state'].every((s) => String(scope ?? '').split(/\s+/).includes(s));
+export const canStream = (scope) => has(scope, ['streaming', 'user-modify-playback-state']);
+/** …and sync playlists (Spotify Sync). */
+export const canSync = (scope) => has(scope, SYNC_SCOPES);
 const basic = ({ clientId, clientSecret }) => `Basic ${Buffer.from(`${clientId}:${clientSecret}`).toString('base64')}`;
 
 /** Spotify's sign-in page for your app. */
@@ -70,20 +78,35 @@ async function api(accessToken, path, { method = 'GET', body } = {}) {
       signal: AbortSignal.timeout(15_000),
     });
   } catch {
-    throw new HttpError(502, 'Couldn’t reach Spotify');
+    throw Object.assign(new HttpError(502, 'Couldn’t reach Spotify'), { spotify: { status: 0, method, path } });
   }
   if (res.status === 204 || res.status === 202) return null; // (nothing playing; done)
+  // (What went wrong, as Spotify put it: Spotify Sync tells "Spotify is down" from "its API changed" by it.)
+  const tag = async (err) => {
+    let said = null;
+    try {
+      said = (await res.json())?.error ?? null;
+    } catch {}
+    return Object.assign(err, { spotify: { status: res.status, method, path, reason: said?.reason ?? '', message: said?.message ?? '' } });
+  };
   if (res.status === 429) {
     noteLimit('spotify-api', retryAfter(res, 5000));
-    throw limitError('spotify-api', limitLeft('spotify-api'));
+    throw await tag(limitError('spotify-api', limitLeft('spotify-api')));
   }
-  if (res.status === 401) throw new HttpError(401, 'Spotify signed Playlister out: connect your account again in Settings');
-  if (res.status === 403) throw new HttpError(403, 'Spotify didn’t allow this. In your Spotify app’s settings (User Management), add your account');
-  if (res.status === 404) throw new HttpError(404, 'Spotify says that doesn’t exist');
-  if (!res.ok) throw new HttpError(502, `Spotify returned ${res.status}`);
+  if (res.status === 401) throw await tag(new HttpError(401, 'Spotify signed Playlister out: connect your account again in Settings'));
+  if (res.status === 403) throw await tag(new HttpError(403, 'Spotify didn’t allow this. In your Spotify app’s settings (User Management), add your account'));
+  if (res.status === 404) throw await tag(new HttpError(404, 'Spotify says that doesn’t exist'));
+  if (!res.ok) throw await tag(new HttpError(502, `Spotify returned ${res.status}`));
   const text = await res.text();
-  return text ? JSON.parse(text) : null;
+  try {
+    return text ? JSON.parse(text) : null;
+  } catch {
+    throw Object.assign(new HttpError(502, 'Spotify answered with something that isn’t JSON'), { spotify: { status: res.status, method, path, shape: true } });
+  }
 }
+
+/** Spotify answered, but not as expected (a field gone: its API changed?). */
+export const shapeError = (path, what) => Object.assign(new HttpError(502, `Spotify’s answer to ${path} has no ${what}`), { spotify: { status: 200, path, shape: true } });
 
 /**
  * Starts a track (spotify:track:…) on a Spotify player, `positionMs` in: the page's own, its
@@ -120,13 +143,36 @@ const asTrack = (t) =>
 /** Your playlists (yours and ones you follow; public ones at least): [{ id, name, owner, public, snapshot }] */
 export async function myPlaylists(accessToken) {
   const out = [];
+  // (`complete`: every one Spotify says there is was read. Spotify Sync takes one missing from a
+  // list that isn't for deleted only when it is.)
+  out.complete = false;
+  let read = 0;
   for (let offset = 0; offset < 2000; ) {
     const page = await api(accessToken, `/me/playlists?limit=50&offset=${offset}`);
     const items = page?.items ?? [];
+    read += items.length;
     for (const p of items) {
-      if (p?.id) out.push({ id: p.id, name: String(p.name ?? '').trim(), owner: p.owner?.id ?? '', public: p.public !== false, snapshot: p.snapshot_id ?? '' });
+      if (p?.id) {
+        out.push({
+          id: p.id,
+          name: String(p.name ?? '').trim(),
+          description: decodeEntities(p.description), // (Spotify sends descriptions HTML-escaped: I&#x27;m)
+          owner: p.owner?.id ?? '',
+          ownerName: p.owner?.display_name ?? '',
+          public: p.public !== false,
+          collaborative: p.collaborative === true,
+          snapshot: p.snapshot_id ?? '',
+          // (Spotify's newer apps call a playlist's tracks "items", older ones "tracks".)
+          total: Number(p.items?.total ?? p.tracks?.total ?? 0) || 0,
+          art: p.images?.find((i) => i.width && i.width <= 300)?.url ?? p.images?.[0]?.url ?? '',
+        });
+      }
     }
-    if (!page?.next || !items.length) break;
+    if (!page?.next || !items.length) {
+      const total = Number(page?.total);
+      out.complete = !Number.isFinite(total) || read >= total;
+      break;
+    }
     offset += items.length;
   }
   return out;
@@ -171,4 +217,75 @@ export async function nowPlaying(accessToken) {
   const last = recent?.items?.[0];
   const t = asTrack(last?.track);
   return t ? { track: t, playing: false, playedAt: last.played_at } : null;
+}
+
+// ── Changing your playlists (Spotify Sync: spotifysync.js) ───────────────
+// The endpoints Spotify's personal apps use since February 2026: /me/playlists to make one,
+// /playlists/{id}/items for its tracks (100 at a time), /playlists/{id} for its name.
+
+/**
+ * Every item of a playlist, in order, read in full: [{ sid, uri, local, track }] (`sid`: a
+ * Spotify track's id; a local file or a podcast episode has none, and is left as it is), or an
+ * error: a read that's short of what Spotify said it holds is never taken as the playlist.
+ */
+export async function playlistItems(accessToken, id) {
+  const items = [];
+  let total = null;
+  for (let offset = 0; offset < 20_000; ) {
+    const path = `/playlists/${encodeURIComponent(id)}/items?limit=100&offset=${offset}`;
+    const page = await api(accessToken, path);
+    if (!Array.isArray(page?.items)) throw shapeError('/playlists/{id}/items', 'items');
+    total ??= Number(page.total);
+    for (const it of page.items) {
+      const t = it?.item ?? it?.track;
+      const track = asTrack(t);
+      items.push({ sid: track?.id ?? '', uri: String(t?.uri ?? ''), local: Boolean(it?.is_local), track, addedAt: it?.added_at ?? '' });
+    }
+    if (!page.next || !page.items.length) break;
+    offset += page.items.length;
+  }
+  if (Number.isFinite(total) && items.length !== total) {
+    throw Object.assign(new HttpError(502, `Spotify listed ${items.length} of the ${total} tracks of a playlist`), { spotify: { status: 200, path: '/playlists/{id}/items', shape: true } });
+  }
+  return items;
+}
+
+/** A playlist's name, description, owner and version: { id, name, description, public, owner, snapshot } */
+export async function playlistInfo(accessToken, id) {
+  const p = await api(accessToken, `/playlists/${encodeURIComponent(id)}`);
+  if (!p?.id) throw shapeError('/playlists/{id}', 'id');
+  return { id: p.id, name: String(p.name ?? ''), description: decodeEntities(p.description), public: p.public !== false, owner: p.owner?.id ?? '', snapshot: p.snapshot_id ?? '' };
+}
+
+/** Makes a playlist of yours. → { id, snapshot } */
+export async function createPlaylist(accessToken, { name, description = '', isPublic = false }) {
+  const p = await api(accessToken, '/me/playlists', { method: 'POST', body: { name, description, public: isPublic, collaborative: false } });
+  if (!p?.id) throw shapeError('/me/playlists', 'id');
+  return { id: p.id, snapshot: p.snapshot_id ?? '' };
+}
+
+/** Adds tracks (up to 100) at `position` (the end without one). → the new snapshot */
+export async function addItems(accessToken, id, uris, position = null) {
+  const r = await api(accessToken, `/playlists/${encodeURIComponent(id)}/items`, { method: 'POST', body: { uris, ...(position == null ? {} : { position }) } });
+  return r?.snapshot_id ?? '';
+}
+
+/** Removes tracks (up to 100; every copy of each). → the new snapshot */
+export async function removeItems(accessToken, id, uris, snapshot = '') {
+  const r = await api(accessToken, `/playlists/${encodeURIComponent(id)}/items`, {
+    method: 'DELETE',
+    body: { items: uris.map((uri) => ({ uri })), ...(snapshot ? { snapshot_id: snapshot } : {}) },
+  });
+  return r?.snapshot_id ?? '';
+}
+
+/** Replaces a playlist's tracks with these (up to 100: add the rest after). → the new snapshot */
+export async function replaceItems(accessToken, id, uris) {
+  const r = await api(accessToken, `/playlists/${encodeURIComponent(id)}/items`, { method: 'PUT', body: { uris } });
+  return r?.snapshot_id ?? '';
+}
+
+/** Changes a playlist's name, description or whether it's public (yours only). */
+export async function changePlaylist(accessToken, id, details) {
+  await api(accessToken, `/playlists/${encodeURIComponent(id)}`, { method: 'PUT', body: details });
 }

@@ -33,6 +33,7 @@ adding your Spotify listening history to Stats, which comes from a data download
 | **Full tracks through your Spotify account** (any browser, phones too) | **Yes**, for the account you connect |
 | **The Spotify API key** (search Spotify, *Auto-link Spotify*, more covers) | **Yes**, for the account that makes the app: Spotify's rule for personal apps since February 2026. If Premium lapses, the app stops working until it's back |
 | **Connecting your Spotify account** (*Add what you're playing*, Home's inbox) | **Yes**, for the app's owner: it goes through that same app |
+| **[Spotify Sync](spotify-sync.md)** (your playlists the same here and on Spotify) | **Yes**, for the app's owner: it goes through your account, connected through that app |
 
 So without Premium, Playlister still does everything with your playlists and plays everything
 else in full; Spotify tracks play as previews, and Playlister plays their other versions first
@@ -116,9 +117,11 @@ you save the key, or *Add track → Add what you're playing on Spotify…*, or *
 → Connect your Spotify account**. The key alone isn't enough: it can't see any account.
 
 - Spotify's own page asks you to allow it. Playlister asks to see what you're playing, what you
-  played recently, and your playlists (it reads only the one named *Playlister*, for the
-  [inbox](user-guide.md#home-and-the-inbox)), and to play: to stream, and to start a track on its
-  own player. It changes nothing else in your account. (Connected before it asked to play?
+  played recently, and your playlists (it reads the one named *Playlister*, for the
+  [inbox](user-guide.md#home-and-the-inbox), and those you sync), to change your playlists (only
+  those you sync: [Spotify Sync](spotify-sync.md)), and to play: to stream, and to start a track on
+  its own player. It changes nothing else in your account. (Connected before Spotify Sync? It asks
+  you to connect again when you turn it on.) (Connected before it asked to play?
   Settings says so: *Connect again*, on the computer Playlister runs on. Connected before it asked
   for playlists, it still reads a public *Playlister* playlist; if Spotify refuses, Home asks you to
   connect again.)

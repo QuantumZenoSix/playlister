@@ -1,10 +1,11 @@
 <script>
   import Icon from './Icon.svelte';
   import ExportHelp from './ExportHelp.svelte';
+  import SyncPicker from './SyncPicker.svelte';
   import { store } from '../lib/store.svelte.js';
   import { toast } from '../lib/toast.svelte.js';
   import { fmtCount } from '../lib/util.js';
-  import { chooseSpotifyExport, openSettings, restoreBackup, setUpSpotify } from '../lib/actions.js';
+  import { chooseSpotifyExport, forgetResume, openSettings, peekResume, restoreBackup, setUpSpotify } from '../lib/actions.js';
 
   const keySet = $derived(Boolean(store.info.spotifyApi?.configured));
   const connected = $derived(Boolean(store.info.spotifyUser?.connected));
@@ -32,6 +33,20 @@
     }
   }
 
+  // Spotify Sync: choose your Spotify playlists; they're brought in (and kept in sync), the app opens
+  // meanwhile, and Home shows how it's going. (Back from Spotify's sign-in page: straight back here.)
+  let syncOpen = $state(false);
+  let syncChoice = $state({ spotifyIds: [], all: false, privacy: 'private', whenGone: 'folder' });
+  let syncReady = $state(false);
+  if (peekResume() === 'welcome-sync') {
+    syncOpen = true;
+    forgetResume();
+  }
+  const startSync = () =>
+    setup({ source: 'sync', ...syncChoice }, () =>
+      `Syncing ${fmtCount(syncChoice.spotifyIds.length)} ${syncChoice.spotifyIds.length === 1 ? 'playlist' : 'playlists'} from Spotify: they appear as they come in`,
+    );
+
   const importIt = () =>
     setup({ source: 'spotify', file: picked.file }, (r) => `Imported ${fmtCount(r.playlists)} playlists and ${fmtCount(r.tracks)} tracks`);
   const startEmpty = () => setup({ source: 'empty' }, () => 'Your library is ready. Create a playlist to get going.');
@@ -52,12 +67,41 @@
     </p>
 
     <div class="options">
-      <section class="option">
+      <section class="option sync">
         <div class="ico spotify"><Icon name="spotify" /></div>
-        <h2>Import from Spotify</h2>
+        <div class="sync-text">
+          <h2>Sync with Spotify <span class="tag">needs Spotify Premium</span></h2>
+          <p>
+            Choose your Spotify playlists, or all of them, and they stay the same here and on Spotify: tracks you add or remove on
+            either side follow on the other. Tracks Spotify doesn’t have (your files, YouTube videos) stay here, in the same
+            playlists. It goes through a Spotify app of your own, set up once.
+          </p>
+          {#if syncOpen}
+            <SyncPicker bind:value={syncChoice} bind:ready={syncReady} resume="welcome-sync" />
+            <div class="row">
+              <button class="btn primary" disabled={!syncReady || Boolean(busy)} onclick={startSync}>
+                {busy === 'sync'
+                  ? 'Starting…'
+                  : syncChoice.all
+                    ? 'Sync all my playlists'
+                    : syncChoice.spotifyIds.length
+                      ? `Sync ${fmtCount(syncChoice.spotifyIds.length)} ${syncChoice.spotifyIds.length === 1 ? 'playlist' : 'playlists'}`
+                      : 'Choose playlists to sync'}
+              </button>
+              <button class="btn ghost" disabled={Boolean(busy)} onclick={() => (syncOpen = false)}>Cancel</button>
+            </div>
+          {:else}
+            <button class="btn primary" onclick={() => (syncOpen = true)}><Icon name="spotify" />Choose playlists…</button>
+          {/if}
+        </div>
+      </section>
+
+      <section class="option">
+        <div class="ico spotify"><Icon name="file" /></div>
+        <h2>Import a Spotify export</h2>
         <p>
           Pick your Spotify data download, <code>my_spotify_data.zip</code>, as it is, or <code>Playlist1.json</code> from its “Spotify
-          Account Data” folder if you’ve unzipped it. It’s read once; from then on your playlists live here.
+          Account Data” folder if you’ve unzipped it. It’s read once; from then on your playlists live here (no Spotify Premium or app needed).
         </p>
         <ExportHelp />
         {#if picked}
@@ -142,6 +186,8 @@
   }
   .card {
     width: min(860px, 100%);
+    /* (Never wider than the screen: a long music folder path is cut short, not the page.) */
+    min-width: 0;
   }
   .brand {
     display: flex;
@@ -178,8 +224,38 @@
   }
   .options {
     display: grid;
-    grid-template-columns: 1.15fr 1fr;
+    grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
     gap: 16px;
+  }
+  /* Spotify Sync: across the top, its text (and the picker) beside its icon. */
+  .option.sync {
+    display: grid;
+    grid-column: 1 / -1;
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: 0 18px;
+  }
+  .option.sync .ico {
+    margin: 0;
+  }
+  .sync-text {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 12px;
+    min-width: 0;
+  }
+  .sync-text :global(.picker) {
+    width: 100%;
+  }
+  .sync-text p {
+    margin: 0;
+  }
+  .sync-text h2 {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    margin: 2px 0 0;
   }
   .option {
     display: flex;
@@ -351,11 +427,17 @@
   }
 
   @media (max-width: 720px) {
+    .option.sync {
+      grid-template-columns: 1fr;
+    }
+    .option.sync .ico {
+      margin-bottom: 14px;
+    }
     .extra {
       grid-template-columns: 1fr;
     }
     .options {
-      grid-template-columns: 1fr;
+      grid-template-columns: minmax(0, 1fr);
     }
     h1 {
       margin-top: 28px;

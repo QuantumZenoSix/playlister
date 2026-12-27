@@ -145,6 +145,7 @@ const WALK_PARALLEL = 3;
 function walk(root) {
   const out = [];
   const queue = [root];
+  const seen = new Set(); // real folders a symlink led to (each walked once: a link to a parent ends)
   let active = 0;
   return new Promise((resolve) => {
     const pump = () => {
@@ -154,11 +155,23 @@ function walk(root) {
         fsp
           .readdir(dir, { withFileTypes: true })
           .then(
-            (entries) => {
+            async (entries) => {
               for (const e of entries) {
                 if (e.name.startsWith('.')) continue;
                 const full = path.join(dir, e.name);
-                if (e.isDirectory()) queue.push(full);
+                let folder = e.isDirectory();
+                if (e.isSymbolicLink()) {
+                  // (A symlinked folder or file: followed, as the folder picker does.)
+                  const st = await fsp.stat(full).catch(() => null);
+                  if (!st) continue;
+                  folder = st.isDirectory();
+                  if (folder) {
+                    const real = await fsp.realpath(full).catch(() => null);
+                    if (!real || seen.has(real)) continue;
+                    seen.add(real);
+                  }
+                }
+                if (folder) queue.push(full);
                 else if (mediaType(e.name)) out.push(slashes(path.relative(root, full)));
               }
             },

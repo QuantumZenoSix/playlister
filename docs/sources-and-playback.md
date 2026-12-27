@@ -59,7 +59,9 @@ in `tracks.csv` gets its own icon and field (links only; they open on that platf
   player can't play, a missing file), the next one is tried, with a note saying why. Meanwhile the
   link that failed is checked, and if it's gone for good, a replacement is looked for
   ([Links that stop working](#links-that-stop-working)). A link that's known not to play here (struck through)
-  is skipped altogether, so the next source *is* the track's source until you fix the link.
+  is skipped altogether, so the next source *is* the track's source until you fix the link. A track
+  none of its sources will play is skipped: the list carries on with the next track (after three
+  such in a row, it stops, so a dropped connection doesn't race through a playlist).
 - **Choosing yourself:** click a colored source icon, or right-click a track → *Play from ▸* (on a
   touch screen, press and hold the track; in the full-screen player, its ⋯).
 - **Spotify only gives previews here?** (Spotify's embedded player, with no Premium, or not logged

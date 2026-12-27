@@ -235,15 +235,25 @@ export class SpotifySdkEngine {
     this.near = false;
     this.nudged = false;
     clearTimeout(this.watchdog);
+    const n = (this.loads = (this.loads ?? 0) + 1);
+    const stale = () => n !== this.loads || this.uri !== uri; // (another track asked for since, or stopped)
     let device = await connect();
+    if (stale()) return;
     const go = () => api('/spotify/playback/play', { method: 'POST', body: { deviceId: device, uri, positionMs: Math.round(at * 1000) }, background: true });
     try {
       await go();
     } catch (err) {
       if (err.code !== 'no-device') throw err;
       device = await connect({ fresh: true }); // (it had dropped out of your Spotify devices: once more)
+      if (stale()) return;
       await go();
     }
+    if (this.uri === null) {
+      // (Stopped while Spotify was being asked: it mustn't play on with nothing in Playlister showing it.)
+      Promise.resolve(player?.pause()).catch(() => {});
+      return;
+    }
+    if (stale()) return;
     this.watchdog = setTimeout(() => {
       if (this.uri === uri && !this.started) this.on.error('Spotify’s player didn’t start it');
     }, 15_000);
@@ -270,6 +280,7 @@ export class SpotifySdkEngine {
     // At its end, Spotify stops the track and puts it back to 0:00.
     if (s.paused && this.near && pos < 1) return this.#end();
     this.near = dur > 0 && pos >= dur - 2.5;
+    this.pos = pos;
     this.on.time(pos, dur);
     this.#setPaused(Boolean(s.paused));
   }
@@ -313,7 +324,10 @@ export class SpotifySdkEngine {
   /** The browser wouldn't let it start without a press: paused, waiting for ▶. */
   autoplayFailed() {
     activated = false;
-    this.#setPaused(true);
+    // (Told as paused even if it was already: the player shows ▶, which then plays it.)
+    this.#stopTimer();
+    this.paused = true;
+    this.on.state(true);
     if (!this.nudged) {
       this.nudged = true;
       toast('Your browser wants a tap before Spotify can play: press ▶', 'wait', { duration: 8000 });
@@ -321,7 +335,14 @@ export class SpotifySdkEngine {
   }
   play() {
     activate();
-    Promise.resolve(player?.resume()).catch(() => {});
+    Promise.resolve(player?.getCurrentState())
+      .then((s) => {
+        if (s || !this.uri) return player?.resume();
+        // (This browser isn't Spotify's player any more, say its app took over meanwhile: resume
+        // does nothing then. The track starts again here, where it was.)
+        return this.load(this.uri, { at: this.pos ?? 0 });
+      })
+      .catch(() => {});
   }
   pause() {
     Promise.resolve(player?.pause()).catch(() => {});

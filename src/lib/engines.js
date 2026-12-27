@@ -48,10 +48,12 @@ export class AudioEngine {
       if (a.readyState >= 1) go();
       else a.addEventListener('loadedmetadata', go, { once: true });
     }
-    await a.play().catch(() => {}); // a real failure arrives as an 'error' event
+    // (A real failure arrives as an 'error' event. One the browser won't allow without a tap: paused,
+    // so ▶ shows and plays it.)
+    await a.play().catch((err) => err?.name === 'NotAllowedError' && n === this.loads && this.on.state(true));
   }
   play() {
-    this.a.play().catch(() => {});
+    this.a.play().catch((err) => err?.name === 'NotAllowedError' && this.on.state(true));
   }
   pause() {
     this.a.pause();
@@ -127,10 +129,17 @@ export class YouTubeEngine {
     this.startAt = at;
     this.waited = 0;
     this.held = false;
-    if (!this.p) {
+    this.want = id; // (the video asked for last: an earlier load that's still waiting gives way)
+    this.stopped = false;
+    if (this.creating) {
+      // (Its player is still being made: its methods only exist once it's ready.)
+      await this.creating;
+      if (this.want !== id || this.stopped) return;
+      this.p.loadVideoById({ videoId: id, startSeconds: at });
+    } else if (!this.p) {
       const el = document.createElement('div');
       this.host.replaceChildren(el);
-      await new Promise((resolve, reject) => {
+      this.creating = new Promise((resolve, reject) => {
         const t = setTimeout(() => reject(new Error('the YouTube player didn’t load')), 20_000);
         this.p = new YT.Player(el, {
           videoId: id,
@@ -141,7 +150,7 @@ export class YouTubeEngine {
           events: {
             onReady: () => {
               clearTimeout(t);
-              this.p.playVideo();
+              if (this.want === id && !this.stopped) this.p.playVideo();
               resolve();
             },
             onStateChange: (e) => {
@@ -162,6 +171,18 @@ export class YouTubeEngine {
           },
         });
       });
+      try {
+        await this.creating;
+      } catch (err) {
+        // (Never ready: made again next time, rather than every later video failing on it.)
+        try {
+          this.p?.destroy?.();
+        } catch {}
+        this.p = null;
+        throw err;
+      } finally {
+        this.creating = null;
+      }
     } else {
       this.p.loadVideoById({ videoId: id, startSeconds: at });
     }
@@ -218,6 +239,7 @@ export class YouTubeEngine {
   }
   stop() {
     clearInterval(this.timer);
+    this.stopped = true; // (and if it's still being made, it doesn't start once it's ready)
     this.p?.stopVideo?.();
   }
 }
@@ -488,6 +510,7 @@ export class SpotifyEngine {
     clearTimeout(this.endTimer);
     this.uri = uri;
     this.endedFor = null;
+    this.last = 0; // (the last track's position at its end isn't this one's: it would end at once)
     this.startAt = at >= 1 ? Math.floor(at) : 0;
     this.startChecked = !this.startAt;
     if (!this.c) {

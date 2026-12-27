@@ -36,6 +36,7 @@
     rows = [];
     error = '';
     saving = false;
+    loading = false; // (an earlier opening's reading, given up on, doesn't hold this one)
     bulk = { artist: '', album: '' };
     if (!dialog.open) dialog.showModal();
     const id = ++seq;

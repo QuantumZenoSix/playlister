@@ -105,7 +105,7 @@ async function search(creds, type, query, limit, maxWait) {
   throw limitError('spotify-api', limitLeft('spotify-api') || 30_000);
 }
 
-const VARIANTS = ['live', 'remix', 'rmx', 'acoustic', 'instrumental', 'demo', 'karaoke', 'cover', 'reprise', 'unplugged', 'acapella'];
+const VARIANTS = ['live', 'remix', 'rmx', 'acoustic', 'instrumental', 'demo', 'karaoke', 'cover', 'reprise', 'unplugged', 'acapella', 'extended'];
 const words = (s) => norm(s).split(' ').filter(Boolean);
 const mainArtist = (a) => String(a ?? '').split(/\s*(?:,|;|&|\bfeat\.?\s|\bft\.?\s)\s*/i)[0];
 
@@ -137,7 +137,12 @@ export function rankSpotify(results, track) {
   const ranked = [];
   results.forEach((r, i) => {
     const rWords = new Set(words(r.title));
-    const exact = norm(coreTitle(r.title)) === coreN || norm(r.title) === fullN;
+    const rFull = norm(r.title);
+    const rCore = norm(coreTitle(r.title));
+    const exact = rCore === coreN || rFull === fullN;
+    // Both titles say which version ("- Radio Edit", "- Part 1"), and not the same one: another
+    // version, even with the song's name the same. (One plain title and one "- Remastered" are fine.)
+    const otherVersion = fullN !== coreN && rFull !== rCore && rFull !== fullN;
     if (!exact && !coreWords.every((w) => rWords.has(w))) return;
     const artistHit = r.artists.some((a) => {
       const an = norm(a);
@@ -146,9 +151,10 @@ export function rankSpotify(results, track) {
     });
     const albumHit = Boolean(albumN) && norm(r.album) === albumN;
     const diff = len && r.seconds ? Math.abs(r.seconds - len) : null;
-    const variant = VARIANTS.some((v) => rWords.has(v) !== ownVariants.has(v));
+    const variant = otherVersion || VARIANTS.some((v) => rWords.has(v) !== ownVariants.has(v));
     const score =
       (exact ? 2 : 0) +
+      (rFull === fullN ? 1 : 0) +
       (artistHit ? 4 : -1) +
       (albumHit ? 2 : 0) +
       (diff == null ? 0 : diff <= 3 ? 2 : diff <= 10 ? 1 : diff > 30 ? -2 : 0) -

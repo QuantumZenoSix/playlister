@@ -57,7 +57,7 @@ async function matches(password, { salt, hash }) {
 export function createAuth({ dataDir, readSettings, writeSettings, envPassword = '', open = false }) {
   const keyFile = path.join(dataDir, '.cache', 'session-key');
   let key = null;
-  let fromEnv = null; // { salt, hash } of PLAYLISTER_PASSWORD, made on first use
+  let fromEnv = null; // { salt, hash } of PLAYLISTER_PASSWORD, made on first use (a promise)
   const tries = new Map(); // address → [times of wrong passwords]
 
   async function sessionKey() {
@@ -79,8 +79,10 @@ export function createAuth({ dataDir, readSettings, writeSettings, envPassword =
   /** The password in force: { salt, hash, fromEnv } or null. */
   async function current() {
     if (envPassword) {
-      fromEnv ??= await hashOf(envPassword);
-      return { ...fromEnv, fromEnv: true };
+      // (Its salt comes from this install's session key: the same after a restart, so signing in
+      // lasts as long as it says. A new random one each start signed every device out.)
+      fromEnv ??= sessionKey().then((k) => hashOf(envPassword, crypto.createHmac('sha256', k).update('PLAYLISTER_PASSWORD salt').digest().subarray(0, 16)));
+      return { ...(await fromEnv), fromEnv: true };
     }
     const p = (await readSettings()).password;
     return isObject(p) && p.salt && p.hash ? { salt: p.salt, hash: p.hash, fromEnv: false } : null;
@@ -131,23 +133,38 @@ export function createAuth({ dataDir, readSettings, writeSettings, envPassword =
     }
   }
 
+  // Passwords are checked one at a time: guesses sent all at once each count (and wait their
+  // turn), rather than each starting from the same count, and scrypt doesn't fill the thread pool.
+  let checking = Promise.resolve();
+  const oneAtATime = (fn) => {
+    const run = checking.catch(() => {}).then(fn);
+    checking = run;
+    return run;
+  };
+
   /** Signs in: { password } → status, with the session cookie set. */
   async function login(req, res, input) {
     const pw = await current();
     if (!pw) return status(req);
     const who = String(req.socket?.remoteAddress ?? '');
-    const recent = (tries.get(who) ?? []).filter((t) => Date.now() - t < TRIES_WINDOW);
-    if (recent.length >= TRIES) {
-      const wait = Math.ceil((recent[0] + TRIES_WINDOW - Date.now()) / 60_000);
-      throw new HttpError(429, `Too many wrong passwords: try again in ${wait} minute${wait === 1 ? '' : 's'}`);
-    }
-    if (!(await matches(input?.password, pw))) {
-      recent.push(Date.now());
+    const wrong = await oneAtATime(async () => {
+      const recent = (tries.get(who) ?? []).filter((t) => Date.now() - t < TRIES_WINDOW);
       tries.set(who, recent);
-      await new Promise((r) => setTimeout(r, 400 + recent.length * 150)); // (slows down guessing)
+      if (recent.length >= TRIES) {
+        const wait = Math.ceil((recent[0] + TRIES_WINDOW - Date.now()) / 60_000);
+        throw new HttpError(429, `Too many wrong passwords: try again in ${wait} minute${wait === 1 ? '' : 's'}`);
+      }
+      if (await matches(input?.password, pw)) {
+        tries.delete(who);
+        return 0;
+      }
+      recent.push(Date.now());
+      return recent.length;
+    });
+    if (wrong) {
+      await new Promise((r) => setTimeout(r, 400 + wrong * 150)); // (slows down guessing)
       throw new HttpError(401, 'That’s not the password');
     }
-    tries.delete(who);
     await startSession(req, res, pw);
     return { required: true, signedIn: true, fromEnv: pw.fromEnv, open, local: isLocal(req) };
   }
@@ -186,7 +203,11 @@ function cookies(req) {
   const out = {};
   for (const part of String(req.headers.cookie ?? '').split(';')) {
     const i = part.indexOf('=');
-    if (i > 0) out[part.slice(0, i).trim()] = decodeURIComponent(part.slice(i + 1).trim());
+    if (i <= 0) continue;
+    // (Another app's cookie on the same host may not be encoded the way this expects: skipped.)
+    try {
+      out[part.slice(0, i).trim()] = decodeURIComponent(part.slice(i + 1).trim());
+    } catch {}
   }
   return out;
 }

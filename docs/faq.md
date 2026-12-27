@@ -106,10 +106,11 @@ they open on that service), and you can send your playlists to any of them throu
 
 ### Do changes in Playlister go back to my Spotify playlists?
 
-No. Playlister never changes anything in your Spotify account (when you connect it, it can only see
-what you're playing). To take playlists back to Spotify or elsewhere, use
+Only with [Spotify Sync](spotify-sync.md) on: then the playlists you sync are kept the same here
+and on Spotify, both ways (tracks Spotify doesn't have stay here). Otherwise Playlister never
+changes anything in your Spotify account. To take playlists to another service, use
 [TuneMyMusic](user-guide.md#moving-playlists-to-another-service-tunemymusic). To bring in
-playlists you've added to on Spotify since, [import a newer
+playlists you've added to on Spotify since without syncing, [import a newer
 export](user-guide.md#importing-a-newer-spotify-export): it only adds.
 
 ### Can I share a playlist with someone who doesn't have Playlister?

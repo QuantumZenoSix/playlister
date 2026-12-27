@@ -93,6 +93,9 @@ your subscription's audio quality. Playlister is where the playlists you already
 - **See your stats**: what you listen to most (tracks, artists, albums, playlists) over a week, a
   month, a year or all time, when and from where you listen, and what's in your library and on disk.
   Optionally add your Spotify listening history, back to when you joined.
+- **Sync with Spotify**, both ways: your Spotify playlists (or all of them) stay the same here and
+  on Spotify, tracks you add or remove on either side follow on the other, and tracks Spotify
+  doesn't have stay here in the same playlists. Paused, with the reason, when Spotify misbehaves.
 - **Share a playlist** with people who don't have Playlister, as a web page of its own: the tracks
   play right in it (YouTube, SoundCloud, Spotify) and link to where they're online, tracks that
   aren't online get links looked for, and it follows the playlist as you change it. It goes to a
@@ -127,6 +130,11 @@ playing, from every source at once. Click one to hear it; + adds it to the playl
 replacement, with a way to find one.
 
 ![Home's Broken links: a Bandcamp track no longer streamed with no replacement yet; a removed YouTube video replaced by a search; a renamed file found again in the music folder; a video replaced from another copy of the song](docs/images/broken-links.webp)
+
+**Spotify Sync:** choose your Spotify playlists, or all of them, and they stay the same here and
+on Spotify, both ways.
+
+![Sync with Spotify on the welcome screen: four of six playlists ticked, "All 6 of your playlists" above them for sync all, and "Sync 4 playlists"](docs/images/sync-start.webp)
 
 **A shared playlist:** its own web page, for people who don't have Playlister. The tracks play
 right in it and link to where they're online; one that's only on your computer says so.
@@ -192,6 +200,9 @@ it only answers this computer, until you give it a password and `HOST=0.0.0.0` i
 
 You choose how to begin:
 
+- **Sync with Spotify:** choose your Spotify playlists (or all of them) and they stay the same here
+  and on Spotify, both ways. Needs Spotify Premium and a Spotify app of your own (the steps are
+  shown): see [Spotify Sync](docs/spotify-sync.md).
 - **Import from Spotify:** pick your Spotify data download. Get it at
   [spotify.com → Account → Privacy settings](https://www.spotify.com/account/privacy/) → *Download
   your data* → tick **Account data** → *Request data*. Spotify emails a link (usually within a few
@@ -214,6 +225,7 @@ playlists (it needs a Spotify Premium account: see
 | --- | --- |
 | [User guide](docs/user-guide.md) | Home and the inbox; finding, selecting and organizing tracks (artist and album pages); adding them; covers, lengths, the player, other versions of a song and the queue; using it on a phone (its swipes); stats; importing a newer Spotify export; backups; moving playlists to another service; keyboard shortcuts |
 | [Sources and playback](docs/sources-and-playback.md) | The core idea: one track, many sources. How each service plays (and its limits), how a source is chosen (and the play order you set), copies of a network music folder, every way of linking tracks (local files, in-page search, quiet linking, backup YouTube links, auto-link), and links that stop working (checked, replaced, listed on Home) |
+| [Spotify Sync](docs/spotify-sync.md) | Your playlists the same here and on Spotify, both ways: starting with it, how it syncs, what it does when something's off, turning it on for a library you have, and what it can't do |
 | [Sharing a playlist](docs/sharing.md) | A playlist as a web page anyone can open: what's on it, setting up the storage it goes to (Cloudflare R2, Amazon S3, Backblaze B2, MinIO), downloading it instead, what's online and who can see it |
 | [Spotify](docs/spotify.md) | Full tracks vs previews, the optional Spotify API key and account connection, and Spotify's rate limits |
 | [Running Playlister in Docker](docs/docker.md) | Running it with Docker (the recommended way) on your computer, a server or a NAS, or without Docker as a service: the password, folders, opening it from your phone and other devices, a home lab with Tailscale (`https://` with `tailscale serve`), HTTPS, updating, troubleshooting |

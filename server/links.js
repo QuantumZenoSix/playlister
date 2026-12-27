@@ -10,7 +10,7 @@
  * where each track is { title, artist, album, duration (seconds), <source link> }.
  */
 import { HttpError } from './util.js';
-import { limitError, limitLeft, noteLimit } from './limits.js';
+import { limitError, limitLeft, noteLimit, whenReady } from './limits.js';
 import { videoId, youtubeDetails } from './youtube.js';
 import { soundcloudDetails, soundcloudRef } from './soundcloud.js';
 
@@ -21,6 +21,9 @@ const HEADERS = {
 const tidy = (s) => String(s ?? '').replace(/\s+/g, ' ').trim();
 
 async function getHtml(url, site, headers = HEADERS) {
+  // (A site that asked to wait isn't asked again meanwhile.)
+  const limitKey = { Bandcamp: 'bandcamp', YouTube: 'youtube' }[site];
+  if (limitKey) await whenReady(limitKey);
   let res;
   try {
     res = await fetch(url, { headers, signal: AbortSignal.timeout(15_000), redirect: 'follow' });
@@ -160,6 +163,9 @@ export async function spotifyTrackPage(id) {
     albumUrl: meta('music:album')[0] ?? '',
     artistUrls: meta('music:musician'),
   };
+  // (A page without its link-preview tags, say a consent or region page: not this track's answer,
+  // and not to be remembered as "no album, no artist" for good.)
+  if (!parts[0] && !page.albumUrl && !page.artistUrls.length) throw new HttpError(502, 'Spotify’s page for that track didn’t say');
   trackPages.set(id, page);
   if (trackPages.size > 2000) trackPages.delete(trackPages.keys().next().value);
   return page;
@@ -307,6 +313,7 @@ export async function bandcampStream(value) {
 export async function bandcampCheck(value) {
   const link = bandcampUrl(value);
   if (!link || !/\/track\//.test(new URL(link).pathname)) return null;
+  await whenReady('bandcamp');
   let res;
   try {
     res = await fetch(link, { headers: HEADERS, signal: AbortSignal.timeout(15_000), redirect: 'follow' });

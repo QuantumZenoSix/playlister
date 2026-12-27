@@ -119,7 +119,7 @@
           {#if p.gone}
             <span class="title">{p.name}</span>
           {:else}
-            <a class="title" href={playlistHref(p.name)} onclick={() => (ui.settings = false)}>{store.listById.get(p.id)?.name ?? p.name}</a>
+            <a class="title" href={playlistHref(p.id)} onclick={() => (ui.settings = false)}>{store.listById.get(p.id)?.name ?? p.name}</a>
           {/if}
           <span class="sub">
             {#if p.gone}its playlist was deleted ·{/if}

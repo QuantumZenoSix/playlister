@@ -86,6 +86,7 @@ async function searchApi(query) {
 
 /** A video's length in seconds (0 if YouTube doesn't say), from the small player-data endpoint. */
 export async function youtubeLength(id) {
+  await whenReady('youtube'); // (YouTube asked to wait: not asked again meanwhile)
   const res = await fetch('https://www.youtube.com/youtubei/v1/player?prettyPrint=false', {
     method: 'POST',
     headers: { ...HEADERS, 'Content-Type': 'application/json' },
@@ -185,7 +186,9 @@ async function searchOnce(query) {
   return [];
 }
 
-const SKIP = /\b(live|cover|karaoke|reaction|remix|instrumental|sped up|slowed|nightcore|8d|tutorial|lesson)\b/;
+const SKIP = /\b(live|cover|karaoke|reaction|remix|instrumental|sped up|slowed|nightcore|8d|tutorial|lesson|acoustic|demo|unplugged|extended)\b/g;
+/** The version words in a (normalized) title, as whole words: "Alive" has none, "Alive (Live)" has "live". */
+const versionWords = (s) => new Set([...s.matchAll(SKIP)].map((m) => m[1]));
 const NOISE = new Set(['official', 'video', 'audio', 'music', 'mv', 'hd', 'hq', 'lyrics', 'lyric', '4k', 'remastered', 'remaster', 'feat', 'ft']);
 
 /**
@@ -222,9 +225,9 @@ export function rankVideos(results, track) {
     for (const w of titleWords) if (!wantSet.has(w) && !artistSet.has(w) && !NOISE.has(w) && !/^\d+$/.test(w)) extra++;
     s -= 0.15 * Math.min(extra, 10);
     // A live/remix/cover video for a studio track, or a studio video for a live/remix track.
-    const skip = SKIP.exec(title)?.[1];
-    const ownSkip = SKIP.exec(own)?.[1];
-    const variant = Boolean((skip && !own.includes(skip)) || (ownSkip && !title.includes(ownSkip)));
+    const theirs = versionWords(title);
+    const mine = versionWords(own);
+    const variant = [...theirs].some((w) => !mine.has(w)) || [...mine].some((w) => !theirs.has(w));
     if (variant) s -= 2.5; // outweighs "Artist - Title" naming: the right version comes first
     // The length is a strong hint when we know it (a different length is usually a different version).
     const len = Number(track.duration) || 0;

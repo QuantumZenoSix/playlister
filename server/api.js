@@ -91,6 +91,18 @@
  *   POST   /api/playlists/:id/share/file    the page as a file, covers inside (a download)
  *   GET    /api/share-preview/:id           the page as it would be, to look at
  *   GET    /api/shares                      every shared page, for Settings
+ *   GET    /api/sync                        Spotify Sync: on, paused (why), synced playlists, offers (spotifysync.js)
+ *   PUT    /api/sync                        { on?, mode?: 'all' | 'chosen', privacy?: 'private' | 'public', whenGone?: 'folder' | 'delete' | 'keep' }
+ *   GET    /api/sync/choices                your Spotify playlists, to choose which to sync
+ *   POST   /api/sync/add                    { spotifyIds }: bring these in, synced
+ *   POST   /api/sync/dismiss                { spotifyId }: not offered again; { gone: playlistId | [ids], remove? }: the note read (remove: deleted here too)
+ *   POST   /api/sync/drop                   { playlistId }: stop syncing it (both sides kept)
+ *   POST   /api/sync/push                   { playlistId }: sync it, to a new Spotify playlist
+ *   POST   /api/sync/decide                 { playlistId, action: 'apply' | 'keep' }: held removals
+ *   POST   /api/sync/now                    { playlistId? }: sync now
+ *   GET    /api/sync/matches                this library's playlists, each with Spotify's of the same name
+ *   POST   /api/sync/preview                { pairs: [{ playlistId, spotifyId | 'new' }], truth } | { again: true }
+ *   POST   /api/sync/enable                 the same, with { all?, privacy?, whenGone? }: sync turned on (or back on)
  *   POST   /api/shares/check                checks where shared pages go (Settings → Sharing)
  *   POST   /api/folders                      { name, parentId?, index? }
  *   PATCH  /api/folders/:id                  { name }
@@ -251,6 +263,18 @@ export function createApi({ password = '', open = false, ...options }) {
       res.end(body);
     }],
     ['GET', 'shares', () => library.sharedPages()],
+    ['GET', 'sync', () => library.syncView()],
+    ['PUT', 'sync', ({ json }) => json().then(library.syncConfigure)],
+    ['GET', 'sync/choices', () => library.syncChoices()],
+    ['POST', 'sync/add', ({ json }) => json().then(library.syncAdd)],
+    ['POST', 'sync/dismiss', ({ json }) => json().then(library.syncDismiss)],
+    ['POST', 'sync/drop', ({ json }) => json().then(library.syncDrop)],
+    ['POST', 'sync/push', ({ json }) => json().then(library.syncPush)],
+    ['POST', 'sync/decide', ({ json }) => json().then(library.syncDecide)],
+    ['POST', 'sync/now', ({ json }) => json().then(library.syncNow)],
+    ['GET', 'sync/matches', () => library.syncMatches()],
+    ['POST', 'sync/preview', ({ json }) => json().then(library.syncPreview)],
+    ['POST', 'sync/enable', ({ json }) => json().then(library.syncEnable)],
     ['POST', 'shares/check', () => library.checkShareStorage()],
 
     ['POST', 'folders', ({ json }) => json().then(library.createFolder)],

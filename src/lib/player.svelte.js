@@ -226,7 +226,14 @@ class Player {
    */
   context = $state.raw({ ids: [], index: -1, label: '', playlistId: null, href: '' });
   /** Where to go back to the list playing started from ('' if nowhere: a list that's gone). */
-  contextHref = $derived(this.context.playlistId ? playlistHref(this.context.playlistId) : this.context.href || '');
+  contextHref = $derived(
+    this.context.playlistId ? (store.listById.has(this.context.playlistId) ? playlistHref(this.context.playlistId) : '') : this.context.href || '',
+  );
+  /** The playing playlist's tracks now, if it's a playlist (one taken out of it since isn't played). */
+  #inList = $derived.by(() => {
+    const list = this.context.playlistId ? store.listById.get(this.context.playlistId) : null;
+    return list ? new Set(list.ids) : null;
+  });
   /** Tracks queued by hand, played before the context carries on: [{ key, id }]. */
   upNext = $state.raw([]);
   from = $state('context'); // where the current track came from: 'context' | 'queue'
@@ -247,23 +254,26 @@ class Player {
   #startedAt = 0; // (performance.now() of that start)
   #restored = false; // restore() has run: from then on, what plays is kept (#keep)
   #keptAt = 0;
+  #failsInRow = 0; // tracks skipped in a row because nothing would play them
 
   current = $derived(store.byId.get(this.currentId) ?? this.#snapshot);
   /** The context's next playable tracks (up to 50): [{ index, t }]. */
   upcoming = $derived.by(() => {
     const { ids, index } = this.context;
     const out = [];
+    const inList = this.#inList;
     for (let i = index + 1; i < ids.length && out.length < 50; i++) {
       const t = store.byId.get(ids[i]);
-      if (t && isPlayable(t)) out.push({ index: i, t });
+      if (t && isPlayable(t) && (!inList || inList.has(t.id))) out.push({ index: i, t });
     }
     return out;
   });
   /** How many playable tracks are left in the context after the current one. */
   upcomingCount = $derived.by(() => {
     const { ids, index } = this.context;
+    const inList = this.#inList;
     let n = 0;
-    for (let i = index + 1; i < ids.length; i++) if (isPlayable(store.byId.get(ids[i]))) n++;
+    for (let i = index + 1; i < ids.length; i++) if (isPlayable(store.byId.get(ids[i])) && (!inList || inList.has(ids[i]))) n++;
     return n;
   });
   hasNext = $derived(this.currentId !== null && (this.upNext.length > 0 || this.upcoming.length > 0));
@@ -407,6 +417,7 @@ class Player {
         self.paused = paused;
         if (!paused) {
           self.loading = false;
+          self.#failsInRow = 0;
           self.#linkPlayed();
         }
         if (!paused && kind === 'youtube') self.#youtubeStarted();
@@ -527,9 +538,9 @@ class Player {
    * explicitly different source) starts fresh.
    */
   toggle(track, source = null) {
-    if (track && (track.id !== this.currentId || (source && source !== this.source))) {
-      return this.play(track, undefined, { source });
-    }
+    // (Another source for the track playing: it starts again from there, in the same list.)
+    if (track && track.id === this.currentId && source && source !== this.source) return this.#start(track, source, { explicit: true, tried: [] });
+    if (track && track.id !== this.currentId) return this.play(track, undefined, { source });
     if (this.parked) return this.#unpark();
     if (!this.currentId || !this.#engine) return;
     if (this.paused) this.#engine.play();
@@ -548,7 +559,11 @@ class Player {
       return this.#start(t, playableSources(t)[0], { explicit: false, tried: [] });
     }
     const next = this.upcoming[0];
-    if (!next) return;
+    if (!next) {
+      this.paused = true; // (the queue held only tracks deleted since: nothing more to play)
+      this.loading = false;
+      return;
+    }
     this.playContextAt(next.index);
   }
 
@@ -723,7 +738,12 @@ class Player {
       if (source === 'bandcamp') what = (await api(`/bandcamp/stream?url=${encodeURIComponent(what)}`)).stream;
       if (seq !== this.#seq) return;
       await engine.load(what, { at });
-      if (seq !== this.#seq) return;
+      if (seq !== this.#seq) {
+        // (Another track was started meanwhile, from another player, or Close was pressed: this one
+        // mustn't start now as well.)
+        if (engine !== this.#engine) engine.stop();
+        return;
+      }
       engine.setVolume(this.volume);
       engine.setMuted(this.muted);
     } catch (err) {
@@ -902,9 +922,18 @@ class Player {
           : this.source === 'soundcloud' && soundcloudTrack(track?.soundcloud)
             ? { label: 'Open on SoundCloud', run: () => window.open(soundcloudTrack(track.soundcloud), '_blank', 'noopener') }
             : null;
-      toast(`Couldn’t play “${track?.title ?? 'this track'}” from ${label}: ${message}`, 'error', { action, duration: action ? 10_000 : 0 });
+      // (Listening to a list: on to the next track, a few in a row at most, rather than stop.)
+      const onward = !this.#explicit && this.hasNext && this.#failsInRow < 3;
+      toast(`Couldn’t play “${track?.title ?? 'this track'}” from ${label}: ${message}${onward ? '. Playing the next one' : ''}`, 'error', {
+        action,
+        duration: action ? 10_000 : 0,
+      });
       this.loading = false;
       this.paused = true;
+      if (onward) {
+        this.#failsInRow++;
+        this.next();
+      }
     }
   }
 

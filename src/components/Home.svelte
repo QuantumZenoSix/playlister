@@ -1,5 +1,6 @@
 <script>
   import { untrack } from 'svelte';
+  import SyncNotices from './SyncNotices.svelte';
   import Icon from './Icon.svelte';
   import PlaylistCover from './PlaylistCover.svelte';
   import ArtistArt from './ArtistArt.svelte';
@@ -211,6 +212,8 @@
   {/if}
 
   {#if I && waiting}{@render inboxBlock()}{/if}
+
+  <SyncNotices />
 
   {#if !W && !failed}
     <section class="block" aria-busy="true" aria-label="Loading this week">

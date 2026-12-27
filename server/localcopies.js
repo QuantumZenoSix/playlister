@@ -120,6 +120,9 @@ export function createLocalCopies({ dir, onCopied = () => {}, busy = () => false
     .catch(() => {})
     .then(() => sweep())
     .catch(() => {});
+  // (A restart leaves the copy it was making as a .part file under a minute old, which the sweep
+  // above leaves alone in case another copier is writing it: looked at again once it's older.)
+  setTimeout(() => sweep().catch(() => {}), 120_000).unref?.();
   // The list of copies is saved a second after a change, but at most every 20 s: during a first
   // copy, files land every few seconds, and the list is hundreds of KB. (stop() saves at once; a
   // copy the list missed after a crash is made again.)
@@ -270,14 +273,14 @@ export function createLocalCopies({ dir, onCopied = () => {}, busy = () => false
   /** Takes (or keeps) the copier lock: one copier per data folder. → whether it's ours */
   async function lock() {
     await fsp.mkdir(dir, { recursive: true });
-    const held = await fsp.readFile(lockFile, 'utf8').then(JSON.parse, () => null);
+    const held = await fsp.readFile(lockFile, 'utf8').then((t) => JSON.parse(t)).catch(() => null);
     if (held && held.id !== me && Date.now() - held.at < 30_000) return false;
     await writeAtomic(lockFile, JSON.stringify({ id: me, at: Date.now() }));
-    const now = await fsp.readFile(lockFile, 'utf8').then(JSON.parse, () => null);
+    const now = await fsp.readFile(lockFile, 'utf8').then((t) => JSON.parse(t)).catch(() => null);
     return now?.id === me;
   }
   async function unlock() {
-    const held = await fsp.readFile(lockFile, 'utf8').then(JSON.parse, () => null);
+    const held = await fsp.readFile(lockFile, 'utf8').then((t) => JSON.parse(t)).catch(() => null);
     if (held?.id === me) await fsp.rm(lockFile, { force: true }).catch(() => {});
   }
 
@@ -297,7 +300,9 @@ export function createLocalCopies({ dir, onCopied = () => {}, busy = () => false
           await sleep(1500); // playback from the share, browsing it, or a folder scan comes first
           continue;
         }
-        const { key, priority, why } = state.queue.shift();
+        const next = state.queue.shift(); // (emptied meanwhile, say its file was deleted: nothing to do)
+        if (!next) continue;
+        const { key, priority, why } = next;
         const file = state.wanted.get(key);
         if (!file || has(key)) continue;
         const st = await fsp.stat(file).catch(() => null);
@@ -322,6 +327,10 @@ export function createLocalCopies({ dir, onCopied = () => {}, busy = () => false
           if (state.dropped === key) state.dropped = null;
         }
       }
+    } catch (err) {
+      // (A full or read-only disk, say: noted, never a crash of the whole server. It's tried again
+      // when something's next queued.)
+      state.error = `Copying stopped: ${err.message}`;
     } finally {
       state.working = false;
       await unlock().catch(() => {});
@@ -444,13 +453,26 @@ export function createLocalCopies({ dir, onCopied = () => {}, busy = () => false
     };
     // (Already being saved by another read of it, say a second tab, or the waveform: that one does it.)
     if (!whole || !state.on || state.stopped || has(key) || state.current?.key === key || state.saving.has(key)) return { write() {}, end: finish };
-    state.saving.add(key);
+    // (Kept to the same free-space floor as copying: playing everything once mustn't fill the disk.)
+    try {
+      const fsInfo = fs.statfsSync(dir);
+      const free = fsInfo.bavail * fsInfo.bsize;
+      if (free - st.size <= Math.max(2e9, fsInfo.blocks * fsInfo.bsize * 0.05)) {
+        state.full = true;
+        return { write() {}, end: finish };
+      }
+    } catch {}
     const to = copyPath(key);
     const part = `${to}.${me}.stream.part`;
     let out = null;
     let written = 0;
     let failed = false;
-    fs.mkdirSync(path.dirname(to), { recursive: true });
+    try {
+      fs.mkdirSync(path.dirname(to), { recursive: true });
+    } catch {
+      return { write() {}, end: finish }; // (can't save it here: it still plays)
+    }
+    state.saving.add(key);
     out = fs.createWriteStream(part);
     out.on('error', () => (failed = true));
     return {

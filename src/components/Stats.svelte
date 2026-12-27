@@ -195,8 +195,8 @@
     }),
   );
   const topArtists = $derived(
-    (L?.artists ?? []).map((a) => ({
-      key: a.name,
+    (L?.artists ?? []).map((a, i) => ({
+      key: `${i}:${a.name}`, // (two can show the same name: an artist renamed since)
       name: a.name,
       sample: a.track,
       sub: dur(a.seconds),

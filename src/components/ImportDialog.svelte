@@ -103,7 +103,7 @@
           {#if p.newPlaylists.length}
             <h3>New playlists <span>{fmtCount(p.newPlaylists.length)}</span></h3>
             <ul class="list">
-              {#each p.newPlaylists as n (n.name)}
+              {#each p.newPlaylists as n, i (i)}
                 <li><Icon name="list-plus" /><b>{n.name}</b><small>{plural(n.tracks, 'track')}</small></li>
               {/each}
             </ul>
@@ -136,6 +136,7 @@
           {/if}
           {#if p.unchanged}<p class="note">{plural(p.unchanged, 'playlist')} already up to date.</p>{/if}
           {#if p.newTracks}<p class="note">{plural(p.newTracks, 'track')} new to your library.</p>{/if}
+          {#if p.synced}<p class="note">{plural(p.synced, 'synced playlist')} left out: Spotify Sync keeps {p.synced === 1 ? 'it' : 'them'} up to date.</p>{/if}
         {:else}
           <div class="tools">
             <button class="btn ghost sm" onclick={() => selectAll(true)}>Select all</button>
@@ -157,7 +158,7 @@
           {#if p.deletedPlaylists.length}
             <h3>Playlists you deleted</h3>
             <ul class="list picks">
-              {#each p.deletedPlaylists as d (d.name)}
+              {#each p.deletedPlaylists as d, i (i)}
                 <li>
                   <label>
                     <input type="checkbox" bind:checked={restore[d.name]} />

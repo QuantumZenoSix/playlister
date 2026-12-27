@@ -231,6 +231,7 @@ class Store {
         this.fill = data.info.fill ?? null;
         if (data.info.busy) this.followChanges();
         else if (this.fill?.status === 'waiting') this.followChanges(30_000);
+        else if (data.info.spotifySync?.on) this.followChanges(60_000);
       }
       this.error = '';
     } catch (err) {
@@ -258,6 +259,7 @@ class Store {
       this.fill = r.fill;
       if (r.busy) this.followChanges();
       else if (r.fill?.status === 'waiting') this.followChanges(30_000); // resumes after Spotify's pause
+      else if (this.info.spotifySync?.on) this.followChanges(60_000); // (what Spotify Sync brings in)
     } catch {
       this.followChanges(8000);
     }

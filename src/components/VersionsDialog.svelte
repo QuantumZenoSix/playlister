@@ -60,6 +60,7 @@
       if (!again) kind = 'all'; // (the same track again: as it was left)
       entry = t ? versionsOf(t) : null; // (what's kept, else every source at once; each shows as it comes)
       picked = null;
+      if (!again) added = new Set(); // (what this window added, for this track: not another's)
       autoplay = false;
       stream = '';
       streamError = '';

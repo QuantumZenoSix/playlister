@@ -117,6 +117,7 @@ export function createHealth(deps) {
   /** `${trackId}|${source}` → { k: link key, at: ms, ok } */
   let checks = new Map();
   const unanswered = new Map(); // `${trackId}|${source}` → when its service last didn't answer
+  let replacing = new Set(); // log entries whose replacement is still to be looked for (kept over a restart)
   const ready = load();
 
   async function load() {
@@ -126,6 +127,7 @@ export function createHealth(deps) {
     for (const [key, v] of Object.entries(isObject(saved?.checks) ? saved.checks : {})) {
       if (Array.isArray(v) && v.length >= 3) checks.set(key, { k: String(v[0]), at: Number(v[1]) * 1000, ok: v[2] === 1 });
     }
+    replacing = new Set((Array.isArray(saved?.replacing) ? saved.replacing : []).filter((id) => log.some((e) => e.id === id && !e.how)));
     const b = await fsp.readFile(backupFile, 'utf8').then(JSON.parse, () => null);
     backups = { tried: isObject(b?.tried) ? b.tried : {}, added: isObject(b?.added) ? b.added : {} };
   }
@@ -174,7 +176,7 @@ export function createHealth(deps) {
       if (ids && !ids.has(key.slice(0, key.lastIndexOf('|')))) continue; // (a track that's been deleted)
       out[key] = [c.k, Math.round(c.at / 1000), c.ok ? 1 : 0];
     }
-    await writeAtomic(checksFile, JSON.stringify({ checks: out })).catch(() => {});
+    await writeAtomic(checksFile, JSON.stringify({ checks: out, replacing: [...replacing] })).catch(() => {});
   }
 
   const keyOfEntry = (e) => linkKey(e.source, e.link);
@@ -265,6 +267,8 @@ export function createHealth(deps) {
     Object.assign(entry, { problem: status, checked_at: iso(now) });
     saveLog();
     if (job) job.pending++;
+    replacing.add(entry.id);
+    saveChecksSoon();
     enqueue([{ kind: 'replace', trackId: row.id, source, entryId: entry.id, job }], { first: true });
     return { status, logged: true };
   }
@@ -381,7 +385,13 @@ export function createHealth(deps) {
             queue.unshift(i);
             continue;
           }
-          finish(i, null);
+          if (i.kind === 'check' || i.kind === 'backup') finish(i, null);
+          else if (i.job) {
+            // (A replacement that failed, say a save that didn't go through: no longer pending, or the
+            // job would wait for it for good, and every other check with it.)
+            i.job.pending--;
+            settle(i.job);
+          }
         }
         if (pause) await sleep(pause);
       }
@@ -419,6 +429,7 @@ export function createHealth(deps) {
     const done = () => {
       if (i.job) i.job.pending--;
       settle(i.job);
+      if (replacing.delete(i.entryId)) saveChecksSoon();
     };
     const entry = log.find((e) => e.id === i.entryId);
     const row = await rowOf(i.trackId);
@@ -852,7 +863,14 @@ export function createHealth(deps) {
     /** Working through links right now (the page then follows the changes). */
     busy: () => working,
     /** The background checks start (once the app is served). */
-    start: () => schedule(SWEEP_FIRST),
+    start() {
+      schedule(SWEEP_FIRST);
+      // (Replacements a restart cut short: looked for now, not a week on when the link is due again.)
+      ready.then(() => {
+        const items = [...replacing].map((id) => log.find((e) => e.id === id && !e.how)).filter(Boolean);
+        if (items.length) enqueue(items.map((e) => ({ kind: 'replace', trackId: e.track_id, source: e.source, entryId: e.id })));
+      });
+    },
     /** The next background round, sooner (backup linking was just turned on). */
     soon: (ms = 15_000) => schedule(ms),
     backups: backupView,

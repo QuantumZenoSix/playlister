@@ -32,11 +32,11 @@ export const metaKey = (t) => [t.title, t.artist, t.album].map(norm).join('|');
 const hash = (s) => crypto.createHash('sha1').update(s).digest('hex').slice(0, 16);
 
 const ENTITIES = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ' };
-function decodeEntities(s) {
+export function decodeEntities(s) {
   return String(s ?? '').replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (m, e) => {
     if (e[0] === '#') {
       const code = e[1].toLowerCase() === 'x' ? parseInt(e.slice(2), 16) : parseInt(e.slice(1), 10);
-      return Number.isFinite(code) ? String.fromCodePoint(code) : m;
+      return Number.isFinite(code) && code >= 0 && code <= 0x10ffff ? String.fromCodePoint(code) : m;
     }
     return ENTITIES[e.toLowerCase()] ?? m;
   });
@@ -123,7 +123,7 @@ export async function readSpotifyExport(file) {
   for (const f of files) {
     let data;
     try {
-      data = JSON.parse(await f.read());
+      data = JSON.parse(String(await f.read()).replace(/^\uFEFF/, '')); // (an editor may have added a BOM)
     } catch (err) {
       if (err.code === 'ENOENT') throw new ExportError(`File not found: ${f.name}`);
       throw new ExportError(`${f.name} isn’t valid JSON.`);

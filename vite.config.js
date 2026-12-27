@@ -48,7 +48,10 @@ export default defineConfig(({ mode }) => {
       watch: { ignored: ['**/data/**', '**/*.csv', '**/*.CSV'] },
       // …or serve them (the dev server serves the project folder; settings.json holds your keys).
       fs: { deny: ['.env', '.env.*', '*.{crt,pem}', '**/.git/**', '**/data/**', '*.CSV'] },
+      // No cross-origin requests: Vite's default lets any page on localhost (another app, another
+      // port) through, which without a password could use Playlister's API (and read your keys).
+      cors: false,
     },
-    preview: { host, port: 4173, allowedHosts },
+    preview: { host, port: 4173, allowedHosts, cors: false },
   };
 });

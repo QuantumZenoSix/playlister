@@ -17,6 +17,15 @@ const COVER_NAME = /^(cover|folder|front|album|albumart)\b/i;
 
 export function createArtCache(dir) {
   const known = new Map(); // folder key → { file, type } | null (none)
+  const noneSince = new Map(); // folder key → when "none" was found (it's looked for again a week on)
+  /** What's known for a folder key: an entry, null (none, this week), or undefined (look). */
+  const lookup = (key) => {
+    if (known.get(key) === null && Date.now() - (noneSince.get(key) ?? 0) >= NONE_FOR) {
+      known.delete(key); // (a cover may have been added since: Playlister runs for weeks)
+      noneSince.delete(key);
+    }
+    return known.get(key);
+  };
   const sources = new Map(); // folder key → an audio file in it (to extract from)
   const inFlight = new Map();
   let queue = Promise.resolve(); // one extraction at a time: each holds a file thread for seconds
@@ -29,7 +38,10 @@ export function createArtCache(dir) {
         const [key, ext] = name.split('.');
         if (ext === 'none') {
           const st = await fsp.stat(path.join(dir, name)).catch(() => null);
-          if (st && Date.now() - st.mtimeMs < NONE_FOR) known.set(key, null);
+          if (st && Date.now() - st.mtimeMs < NONE_FOR) {
+            known.set(key, null);
+            noneSince.set(key, st.mtimeMs);
+          }
         } else if (TYPES[ext]) known.set(key, { file: path.join(dir, name), type: TYPES[ext] });
       }),
     );
@@ -55,6 +67,7 @@ export function createArtCache(dir) {
     if (!data || !EXT[type]) {
       await writeAtomic(path.join(dir, `${key}.none`), '').catch(() => {});
       known.set(key, null);
+      noneSince.set(key, Date.now());
       return null;
     }
     const entry = { file: path.join(dir, `${key}.${EXT[type]}`), type: TYPES[EXT[type]] };
@@ -67,7 +80,7 @@ export function createArtCache(dir) {
     ready,
 
     /** What's known about the cover for this audio file's folder: an entry, null (none) or undefined. */
-    known: (audioFile) => known.get(keyOf(path.dirname(audioFile))),
+    known: (audioFile) => lookup(keyOf(path.dirname(audioFile))),
 
     /** The folder's key (the same for every track of an album), remembering the file to extract from. */
     key(audioFile) {
@@ -79,7 +92,7 @@ export function createArtCache(dir) {
     /** The cover for a folder key (from key()), extracting it if needed; null if none or unknown. */
     async byKey(k) {
       await ready;
-      if (known.has(k)) return known.get(k);
+      if (lookup(k) !== undefined) return known.get(k);
       const file = sources.get(k);
       return file ? this.get(file) : null;
     },
@@ -89,7 +102,7 @@ export function createArtCache(dir) {
       await ready;
       const folder = path.dirname(audioFile);
       const key = keyOf(folder);
-      if (known.has(key)) return known.get(key);
+      if (lookup(key) !== undefined) return known.get(key);
       if (!inFlight.has(key)) {
         const job = queue.then(() => extract(folder, audioFile, key)).finally(() => inFlight.delete(key));
         queue = job.catch(() => {});

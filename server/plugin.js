@@ -29,10 +29,13 @@ function cacheHashedAssets(req, res, next) {
   if (/^\/assets\/[^/?#]+-[\w-]{8}\.[a-z0-9]+(?:[?#]|$)/i.test(req.url ?? '')) {
     const writeHead = res.writeHead;
     res.writeHead = function (status, ...rest) {
-      if (status === 200 || status === 304) {
+      const headers = rest.find((r) => r && typeof r === 'object' && !Array.isArray(r));
+      const type = String(this.getHeader('Content-Type') ?? Object.entries(headers ?? {}).find(([k]) => k.toLowerCase() === 'content-type')?.[1] ?? '');
+      // (Not the page itself, which Vite sends for an asset that isn't there, say a tab left open
+      // from an older build: kept for a year, it would stand in for that file for good.)
+      if ((status === 200 || status === 304) && !/text\/html/i.test(type)) {
         const forever = 'public, max-age=31536000, immutable';
         this.setHeader('Cache-Control', forever);
-        const headers = rest.find((r) => r && typeof r === 'object' && !Array.isArray(r));
         if (headers) for (const k of Object.keys(headers)) if (k.toLowerCase() === 'cache-control') headers[k] = forever;
       }
       return writeHead.call(this, status, ...rest);

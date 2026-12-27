@@ -13,6 +13,7 @@
   let dialog = $state();
   let titleInput = $state();
   let form = $state({ title: '', artist: '', album: '', duration: '', local: '', spotify: '' });
+  let initial = {}; // (the form as it opened: what Save compares with)
   let note = $state('');
   let error = $state('');
   let saving = $state(false);
@@ -67,6 +68,7 @@
       };
       for (const s of store.linkSources) next[s] = src[s] ?? '';
       form = next;
+      initial = { ...next };
       note = r.note ?? '';
       error = '';
       saving = false;
@@ -143,8 +145,11 @@
       titleInput?.focus();
       return;
     }
-    const body = { ...form };
+    // (Editing: only what you changed. A link found in the background meanwhile, say by quiet
+    // linking, isn't wiped by the empty field the window opened with.)
+    const body = isNew ? { ...form } : Object.fromEntries(Object.entries(form).filter(([k, v]) => v !== initial[k]));
     if (locked) for (const k of ['title', 'artist', 'album', 'duration']) delete body[k];
+    if (!isNew && !Object.keys(body).length) return close();
     saving = true;
     error = '';
     try {

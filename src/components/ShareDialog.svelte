@@ -101,9 +101,10 @@
     busy = 'share';
     error = '';
     try {
+      const before = share?.url ?? null; // (as it was: load() below brings the new one)
       const rec = await api(`/playlists/${encodeURIComponent(id)}/share`, { method: 'POST', body: share ? {} : { auto } });
       await Promise.all([load(), store.refresh()]);
-      if (!share || rec.url !== share.url) copyText(rec.url).then((ok) => ok && toast('Shared: the link is copied'));
+      if (rec.url !== before) copyText(rec.url).then((ok) => ok && toast('Shared: the link is copied'));
       else toast('The page is up to date');
     } catch (err) {
       error = err.message;

@@ -91,6 +91,11 @@ server/             Node side (runs inside Vite)
   genres.js         artists' genres from Deezer (album genres as shares), learned in the background; genre fit
   deezer.js         Deezer's public API: finding an artist (by a track of theirs), their album genres; paced
   auth.js           the optional password: scrypt hash, signed session cookies, this-computer-only without one
+  spotifysync.js    Spotify Sync: synced playlists both ways (spotify-sync.json), each round (every 5 min, and
+                    after your changes settle), bringing playlists in, DELETED_ renames, held removals, the
+                    pause (classify: down, API changed, signed out, refused, asked to wait), turning it on
+  syncmerge.js      the three-way merge (last synced, Spotify now, Playlister now → both sides) and the
+                    requests that make Spotify's side so (removals, positioned additions, or a rewrite)
   sharing.js        shared playlists: which links a page shows (shareLinks), shares.json, putting pages
                     and local covers up, taking them down, updating them when their playlist changes
   sharepage.js      a shared playlist's page: one HTML file, its style and its player script inside
@@ -143,7 +148,9 @@ src/                the page (Svelte 5)
                     QueuePanel, SelectionBar, JobStatus, Stats, VersionsDialog (other versions of a
                     song: every source at once, grouped by kind, preview, add after the song), ShareDialog
                     (a playlist as a web page; ShareStorageForm: where pages go, also in Settings'
-                    ShareSettings), SettingsDialog (its sections as cards, listed beside them or as chips
+                    ShareSettings), Spotify Sync's SyncPicker (choosing playlists: Welcome, Start over,
+                    Settings), SyncSetupDialog (on for a library you have, back on, more playlists),
+                    SyncSettings and SyncNotices (Home), SettingsDialog (its sections as cards, listed beside them or as chips
                     above them, the one in view lit; on/off settings as rows with a switch), and the
                     dialogs (CopiesDialog:
                     what's being copied; InboxDialog: tracks from Spotify into playlists; …)
@@ -218,6 +225,37 @@ compose.yaml        the same with Docker Compose (PLAYLISTER_PASSWORD, volumes)
   round also queues one track for a backup YouTube link (`library.js`'s `backupCandidates`: one
   playable source or none, ordered by that, then plays, then being in a playlist); what was tried and
   added is in `.cache/backup-links.json`, which `GET /api/links/backups` summarizes for Settings.
+- **Spotify Sync** (`spotifysync.js`, created by `library.js`, which lends it your account's token,
+  Playlister's playlists and their tracks (by Spotify id), and writing them: `applyLocal`,
+  `importPlaylist`, `folder`; `findVersion` is `health.linkTrack(id, ['spotify'])`). Each synced
+  playlist keeps `base`, its Spotify ids as last synced on both sides: `syncmerge.js`'s
+  `mergeSync({ base, remote, local })` keeps each side's changes since (multisets; Playlister-only
+  tracks, sid null, keep their slots; order: Spotify's if only it moved, else Playlister's), and
+  `remoteOps` turns Spotify's side into requests (removals by URI only when no copy stays,
+  positioned additions in runs of 100, else a rewrite; never a rewrite when Spotify's playlist has
+  local files or episodes). A round (every 30 s, when due: Spotify's list every 5 minutes, local
+  changes a minute after the library last changed, or a playlist asked for) reads `/me/playlists`
+  (version ids), renames playlists deleted here, drops ones deleted on Spotify, brings new ones in
+  or offers them, then syncs each playlist whose version moved or that changed here since its
+  last sync (`changedHere`: compared with `base`, so a change made before a restart still goes),
+  always reading Spotify's side in full first (`playlistItems` refuses a short read; the list's
+  version id can lag) and writing Playlister's first (`from`: unchanged since, or it waits).
+  `writing` marks a write to Spotify under way: one cut short is merged with no base next time
+  (nothing removed). With Spotify local files in it, the base is what Spotify has after the write,
+  and what it couldn't take is `unsent` (not sent again until it changes). Start over and a
+  restore run inside `exclusive` (no round or import meanwhile). Removals over `tooMany(n)` set `held` until `decide`. A synced playlist missing from a complete
+  `/me/playlists` (`myPlaylists(…).complete`) on two reads `GONE_AFTER` apart is deleted on Spotify:
+  `goneOnSpotify` does what `whenGone` says (`moveToFolder` into "Deleted in Spotify",
+  `deletePlaylist`, or nothing), `MANY_GONE` at once set to delete are moved instead and `held` on
+  `gone` until `dismiss({ remove })`. `account({ check })` asks Spotify who a new sign-in is (the
+  library's `key`, a hash of the refresh token) and pauses (`account`) if it isn't the `userId`
+  synced with; `enable` adopts the new one. Errors carrying
+  `err.spotify` (spotifyuser.js's `api` tags them) pause the whole sync (`classify`); others are
+  noted on that playlist. The page reloads when the sync changed playlists (`changes` reports a
+  reset when the cursor's third part, `syncRev`, moved), and polls every minute while sync is on.
+  Turning it on for a library you have: `matches`, `preview` and `enable`, where the source of truth
+  for the first sync is just the `base` (Spotify's: Playlister's tracks; Playlister's: Spotify's;
+  both: none).
 - **Sharing playlists** (`sharing.js`, created by `library.js`, which lends it the storage settings,
   a playlist's tracks with their working links and covers (`sharePageData`), local covers, and the
   database's in-memory copy as its change signal): `sharepage.js` renders the page; local covers go

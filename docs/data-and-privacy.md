@@ -25,6 +25,7 @@ what you've made (all of it in a [backup](#backups)); in `backups/`, automatic b
 | `folders.csv` | Sidebar folders | Yes |
 | `removed.csv` | Tracks you took out of playlists and playlists you deleted (a newer Spotify import asks before bringing them back) | Yes |
 | `inbox.csv` | Each track seen in your Spotify playlist named *Playlister* (by Spotify ID, with its title, artist and album) and what became of it: put into a playlist (which), already in one, left out, or still to do. See [the inbox](user-guide.md#home-and-the-inbox) | Yes |
+| `spotify-sync.json` | [Spotify Sync](spotify-sync.md): whether it's on (all playlists or chosen ones, and what happens to ones deleted on Spotify), the Spotify account it syncs with (its id), the playlists it syncs, each with its Spotify playlist and the tracks as last synced (what tells a track removed on one side from one added on the other), new Spotify playlists offered, and a pause and its reason | Yes |
 | `shares.json` | The playlists you [shared](sharing.md) as web pages: where each page is, when it was shared and last updated, whether it follows its playlist, and the covers put next to it | Yes |
 | `link-health.csv` | Links that stopped working (see [Links that stop working](sources-and-playback.md#links-that-stop-working)): the track, the source, the link, what was wrong, when it was found and last checked, and what replaced it (and how), or when you took it off Home's list | Yes |
 | `plays.csv` | What you've listened to in Playlister, for [Stats](user-guide.md#stats): one row per play (when, for how long, from which source, the track's title, artist and album, and the playlist it played from). Also your Spotify listening history, if you [added it](user-guide.md#adding-your-spotify-listening-history): only when, for how long, and the title, artist and album; Spotify's file also has IP addresses, countries and devices, which are never read into it. Kept through *Start over*; delete the file to clear your history | Yes |
@@ -122,6 +123,8 @@ right back where you were, on this computer or on a fresh install (once its serv
   password: who may sign in belongs to the install where it's set);
 - the playlists you [shared](sharing.md) (`shares.json`), so a restored library keeps their pages
   up to date;
+- [Spotify Sync](spotify-sync.md)'s state (`spotify-sync.json`), so a restored library carries on
+  syncing the same playlists (a big difference from what Spotify has now waits for your OK);
 - unreviewed auto-link matches, remembered search results and the music-folder scan;
 - what the browser you download it in keeps for itself (above): its layout, volume, which players
   show and the other preferences, what was playing, and the waveforms it measured.
@@ -159,7 +162,7 @@ YouTube search every half hour):
 | --- | --- | --- |
 | **Spotify** (open.spotify.com, and its image server) | Playing a Spotify track; checking whether Spotify plays a link (when it's added, when it doesn't play, and now and then: see [Links that stop working](sources-and-playback.md#links-that-stop-working)), its length and cover; filling in an album; opening an artist or album on Spotify (the *Spotify* link on their page in Playlister, or in *About this track*); an artist's picture (once per artist) | The Spotify track ID; the artist's Spotify ID |
 | **Spotify's player** (sdk.scdn.co, and Spotify's streaming servers) | With your account connected with permission to play: the page is a Spotify player of its own, from when it opens (full tracks) | What Spotify's own players send: a short-lived access token for your account, the tracks played |
-| **Spotify Web API** (api.spotify.com, accounts.spotify.com) | Only with your API key: searching Spotify, *Auto-link Spotify*, cover search, *Other versions*, a link for a shared playlist's track that isn't online; with your account connected: *Add what you're playing*, reading your playlist named *Playlister* (the inbox), and starting each Spotify track on the page's player | Search words (artist, title, album); the Spotify track ID; your app's key; your account's sign-in |
+| **Spotify Web API** (api.spotify.com, accounts.spotify.com) | Only with your API key: searching Spotify, *Auto-link Spotify*, cover search, *Other versions*, a link for a shared playlist's track that isn't online; with your account connected: *Add what you're playing*, reading your playlist named *Playlister* (the inbox), starting each Spotify track on the page's player, and [Spotify Sync](spotify-sync.md) if it's on (your list of playlists every five minutes, and the synced ones' tracks, names and descriptions, read and changed) | Search words (artist, title, album); the Spotify track ID; your app's key; your account's sign-in; with Spotify Sync, the synced playlists' tracks (Spotify ids), names and descriptions |
 | **YouTube** (youtube.com, youtube-nocookie.com) | Playing a YouTube track; searching YouTube (the Find window, quiet linking, *Auto-link YouTube*, a replacement for a video that stopped working, backup links if you turn them on, *Other versions*: four searches, a link for a shared playlist's track that isn't online); looking up a video's length or a pasted link; checking whether a linked video may play outside YouTube | Search words (artist and title); the video ID |
 | **`yt-dlp`** (if installed) | When YouTube's search page doesn't answer | The same search words, to YouTube |
 | **Bandcamp** | Playing a Bandcamp track; searching Bandcamp (including for a replacement for a link that stopped working, *Other versions*, and a link for a shared playlist's track that isn't online); reading a pasted link or a track's page, and checking it still plays | Search words; the Bandcamp link |
@@ -174,7 +177,8 @@ The page's own files, its font (Inter) included, come from Playlister itself, no
 service or other site.
 
 Your music files, your local file paths, your playlists as a whole (except as the pages of those
-you share, to your own storage) and the CSV files are never sent anywhere. TuneMyMusic only gets a file if you upload one yourself.
+you share, to your own storage, and the Spotify tracks, names and descriptions of those you sync,
+to your own Spotify account) and the CSV files are never sent anywhere. TuneMyMusic only gets a file if you upload one yourself.
 
 The embedded Spotify, YouTube and SoundCloud players are those services' own players, so they follow
 those services' own privacy policies (YouTube's is loaded in its privacy-enhanced "nocookie" mode).
@@ -190,8 +194,10 @@ those services' own privacy policies (YouTube's is loaded in its privacy-enhance
   a network you fully trust, since the folder picker can list any folder the server can read.
 - **The password** is kept in `settings.json` as a scrypt hash, never as itself. Signing in sets a
   session cookie (HttpOnly, 30 days), signed with a key in `.cache/session-key`; changing or
-  removing the password signs every other device out. Wrong passwords are slowed down, and after
-  10 in 15 minutes from one address, refused for a while. Forgot it? Remove `password` from
+  removing the password signs every other device out (a restart doesn't, `PLAYLISTER_PASSWORD`
+  included). Wrong passwords are checked one at a time and slowed down, and after 10 in 15 minutes
+  from one address, refused for a while. The server answers pages from its own address only: no
+  other website, nor another app on this computer, can use its API from a browser. Forgot it? Remove `password` from
   `settings.json` (or change `PLAYLISTER_PASSWORD`) and restart. Backups never hold the password,
   and restoring one never changes it.
 - **On the internet,** put it behind HTTPS (a reverse proxy such as Caddy), or keep it on a private

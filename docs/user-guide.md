@@ -18,6 +18,7 @@ sources and how playback works is in [Sources and playback](sources-and-playback
 - [Importing a newer Spotify export](#importing-a-newer-spotify-export)
 - [Backups and starting over](#backups-and-starting-over)
 - [Moving playlists to another service (TuneMyMusic)](#moving-playlists-to-another-service-tunemymusic)
+- [Spotify Sync](#spotify-sync)
 - [Sharing a playlist](#sharing-a-playlist)
 - [Keyboard shortcuts](#keyboard-shortcuts)
 
@@ -535,6 +536,18 @@ you added in Playlister, aren't stuck here.
   same name get their folder path added so they stay separate. UTF-8, no byte-order mark.
 - TuneMyMusic doesn't document its upload format, so try one small playlist first. Tracks the
   destination doesn't have (often the reason they were in Playlister) won't be found there.
+
+## Spotify Sync
+
+Your playlists the same here and on Spotify, both ways: add or remove a track on either side and the
+other follows (the order too); tracks Spotify doesn't have stay here. Choose it when you first open
+Playlister, or when you start over, or turn it on later in **Settings → Spotify Sync** (pairing your
+playlists with Spotify's, choosing which side wins where they differ, and seeing what that changes
+first). A synced playlist says **Synced with Spotify** in its header; Home shows what needs you
+(a lot removed at once, new playlists on Spotify, ones deleted there, a pause and why). A synced
+playlist you delete on Spotify moves to a **Deleted in Spotify** folder here, is deleted here too, or
+stays, as you choose. It needs Spotify Premium and a
+Spotify app of your own. Everything about it: [Spotify Sync](spotify-sync.md).
 
 ## Sharing a playlist
 

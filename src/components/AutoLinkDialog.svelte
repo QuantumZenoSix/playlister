@@ -110,8 +110,13 @@
     saving = true;
     error = '';
     try {
-      await link(unsureChosen);
-      close();
+      const n = await link(unsureChosen);
+      if (!clearDone && chosen.length) {
+        // (The clear matches aren't linked yet: back to them, rather than drop them.)
+        unsure = unsure.filter((u) => !u.on);
+        tab = 'clear';
+        toast(`Linked ${fmtCount(n)} ${n === 1 ? 'track' : 'tracks'}: the clear matches are next`);
+      } else close();
     } catch (err) {
       error = err.message;
     } finally {

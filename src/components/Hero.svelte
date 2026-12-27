@@ -1,3 +1,8 @@
+<script module>
+  /** When each synced playlist was last checked on opening (Hero comes and goes with the page). */
+  const lastChecked = new Map();
+</script>
+
 <script>
   import { untrack } from 'svelte';
   import Icon from './Icon.svelte';
@@ -10,6 +15,7 @@
   import TrackArt from './TrackArt.svelte';
   import { albumHref, nameKey, spotifySearch } from '../lib/names.js';
   import { store } from '../lib/store.svelte.js';
+  import { api } from '../lib/api.js';
   import { player, isPlayable, spotifyPlayback } from '../lib/player.svelte.js';
   import { sourceMeta } from '../lib/sources.js';
   import { fmtCount, fmtLong, fmtWait } from '../lib/util.js';
@@ -22,6 +28,20 @@
   import { toast } from '../lib/toast.svelte.js';
   import { copies } from '../lib/copies.svelte.js';
   import { spotifyNow } from '../lib/spotifynow.svelte.js';
+
+  /** Spotify Sync (server/spotifysync.js): this playlist's, if it's synced. */
+  const synced = $derived(store.currentList ? (store.info.spotifySync?.playlists?.[store.currentList.id] ?? null) : null);
+  const syncPaused = $derived(Boolean(store.info.spotifySync?.paused));
+  // Opening a synced playlist checks Spotify for it (its list of playlists can lag behind what was
+  // just added there): at most every two minutes each (lastChecked: kept while you go elsewhere).
+  $effect(() => {
+    const id = store.currentList?.id;
+    if (!id || !synced || syncPaused || Date.now() - (lastChecked.get(id) ?? 0) < 120_000) return;
+    lastChecked.set(id, Date.now());
+    api('/sync/now', { method: 'POST', body: { playlistId: id }, background: true })
+      .then(() => store.refresh())
+      .catch(() => {});
+  });
 
   /** The playlist's shared page (server/sharing.js), if it's shared. */
   const sharedAt = $derived(store.currentList ? (store.info.sharing?.pages?.[store.currentList.id] ?? null) : null);
@@ -248,6 +268,17 @@
           <span class="dot">•</span>
           <span class="warn"><Icon name="alert" />{brokenLocal} local {brokenLocal === 1 ? 'file' : 'files'} not found</span>
         {/if}
+        {#if synced}
+          <span class="dot">•</span>
+          <button
+            type="button"
+            class={['more', 'synced', { warn: synced.held || syncPaused }]}
+            title={syncPaused ? 'Spotify Sync is paused (Home says why)' : synced.held ? 'Waiting for your OK: see Home' : 'Kept the same here and on Spotify (Settings → Spotify Sync)'}
+            onclick={() => (ui.settings = { section: 'sync' })}
+          >
+            <Icon name="sync" />{syncPaused ? 'Sync paused' : synced.held ? 'Sync waiting for your OK' : 'Synced with Spotify'}
+          </button>
+        {/if}
       </div>
     </div>
     {/if}
@@ -331,7 +362,7 @@
           Auto-linking tracks {nothing} via YouTube · paused: {note.waiting.service} asked Playlister to slow down, resuming in
           {fmtWait(note.waiting.seconds)}
         {:else if note.status === 'running' && !note.total}
-          Checking whether Spotify plays the {tracksWord(note.checking + note.checked)} that only have a Spotify link, to auto-link any it
+          Checking whether Spotify plays the {tracksWord(note.checking + note.checked)} that only {note.checking + note.checked === 1 ? 'has' : 'have'} a Spotify link, to auto-link any it
           won’t via YouTube · {fmtCount(note.checked)} checked
         {:else if note.status === 'running'}
           Auto-linking {tracksWord(note.total)} {nothing} via YouTube (clear matches only) · {fmtCount(note.done)}/{fmtCount(
@@ -450,6 +481,17 @@
   }
   /* (Sized from nothing, so it shares the row with the source filters, growing into the room
      there is; it only moves to a line of its own when even its smallest doesn't fit.) */
+  .synced {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+  }
+  .synced :global(svg) {
+    color: #1ed760;
+  }
+  .synced.warn :global(svg) {
+    color: var(--warn);
+  }
   .share-btn.shared {
     color: var(--accent-2);
   }
