@@ -501,7 +501,7 @@ A backup is saved before anything changes.
 - **Settings → Download backup** saves a `.zip` of everything you've set up, so a backup restored on
   a fresh install (the welcome screen's *Restore a backup*) puts you exactly where you were: the
   library, your play history, the inbox and the list of broken links, every setting (local music folder, play order, copies,
-  and your credentials unless you untick *Include credentials*), unreviewed auto-link matches and
+  and your credentials unless you turn off *Include credentials*), unreviewed auto-link matches and
   remembered searches, the music-folder scan, and what this browser keeps for itself (layout,
   volume, which players show, what was playing, the waveforms it measured). Details in
   [Your data and privacy](data-and-privacy.md#backups).

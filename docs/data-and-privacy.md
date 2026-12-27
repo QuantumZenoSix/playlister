@@ -117,8 +117,8 @@ right back where you were, on this computer or on a fresh install (once its serv
 - the links that stopped working, `link-health.csv` (Home's *Broken links*);
 - `settings.json`, every setting: the local music folder, the order sources play in, copies on this
   computer, the playlists the inbox skips, where shared playlists go; and, if **Include
-  credentials** is ticked (it is at first), the Spotify API key, your Spotify account's sign-in and
-  the key to where shared playlists go. Untick it before sharing a backup with anyone. (Never the
+  credentials** is on (it is at first), the Spotify API key, your Spotify account's sign-in and
+  the key to where shared playlists go. Turn it off before sharing a backup with anyone. (Never the
   password: who may sign in belongs to the install where it's set);
 - the playlists you [shared](sharing.md) (`shares.json`), so a restored library keeps their pages
   up to date;

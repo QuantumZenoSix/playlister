@@ -89,14 +89,12 @@
 </script>
 
 {#if storage && !editing}
-  <p class="note top">
-    Shared playlists’ pages go to <code>{storage.where || storage.bucket}</code>.
-    <span class="acts">
-      <button type="button" class="act" onclick={() => (editing = true)}>Change</button>
-      <button type="button" class="act" disabled={checking} onclick={check}>{checking ? 'Checking…' : 'Check'}</button>
-      <button type="button" class="act danger" onclick={remove}>Remove</button>
-    </span>
-  </p>
+  <p class="note top">Shared playlists’ pages go to <code>{storage.where || storage.bucket}</code>.</p>
+  <div class="buttons">
+    <button type="button" class="btn ghost sm" onclick={() => (editing = true)}><Icon name="edit" />Change</button>
+    <button type="button" class="btn ghost sm" disabled={checking} onclick={check}><Icon name="pulse" />{checking ? 'Checking…' : 'Check'}</button>
+    <button type="button" class="btn ghost sm danger-text" onclick={remove}>Remove</button>
+  </div>
 {:else if !editing}
   <p class="note top">
     Share a playlist as a web page that anyone can open, no Playlister needed (<b>Share</b>, on a playlist): its tracks, with links
@@ -165,28 +163,11 @@
     position: relative;
     top: 2px;
   }
-  .acts {
-    display: inline-flex;
-    gap: 10px;
-    margin-left: 6px;
-  }
-  .act {
-    padding: 0;
-    border: 0;
-    background: none;
-    color: var(--accent-2);
-    font: inherit;
-    font-size: 12.5px;
-  }
-  .act:hover:not(:disabled) {
-    text-decoration: underline;
-  }
-  .act.danger {
-    color: var(--danger);
-  }
   .buttons {
     display: flex;
+    flex-wrap: wrap;
     gap: 8px;
+    margin-bottom: 10px;
   }
   .pages {
     display: flex;

@@ -106,7 +106,7 @@ asks the first time you use one of these, with these steps:
 The key is only used to search Spotify's catalog (the client-credentials flow, which has no access
 to any account). It's stored in `data/settings.json` on this computer (only there: it's set in
 Settings, not `.env`), never sent to the page, and included in backups with their credentials
-unless you untick *Include credentials*.
+unless you turn off *Include credentials*.
 
 ## Your Spotify account
 
@@ -130,7 +130,7 @@ you save the key, or *Add track → Add what you're playing on Spotify…*, or *
   SSH tunnel to connect, once: `ssh -L 4173:127.0.0.1:4173 <server>`, then `http://127.0.0.1:4173`
   (see [Running Playlister in Docker → Spotify](docker.md#spotify)).
 - The sign-in is kept in `data/settings.json` (left out of backups along with the key when you
-  untick that). *Disconnect account* (Settings → Spotify API) removes it; *Remove key* removes the key and, with it, the account's connection.
+  turn *Include credentials* off). *Disconnect account* (Settings → Spotify API) removes it; *Remove key* removes the key and, with it, the account's connection.
 - Your Spotify app is a *personal* one (Spotify's word since December 2026; *development mode*
   before): only you and up to five accounts listed under its *User Management* can use it, and its
   owner must have Premium (if it lapses, the app stops working until it's back). The other

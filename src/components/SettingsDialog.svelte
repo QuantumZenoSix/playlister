@@ -71,11 +71,53 @@
       orderError = '';
       loadAuth();
       loadBackups();
+      active = 'music';
       if (!dialog.open) dialog.showModal();
     });
   });
 
   const close = () => (ui.settings = false);
+
+  // ── The sections, and the one you're looking at ─────────────────────────
+  // Listed beside them (a wide window) or as chips above them (narrow): a click goes there, and
+  // the one in view is lit as you scroll.
+  const SECTIONS = [
+    { id: 'music', label: 'Music folder', icon: 'folder', group: 'Listening', color: '#f5b544' },
+    { id: 'spotify', label: 'Spotify', icon: 'spotify', group: 'Listening', color: '#1ed760' },
+    { id: 'playback', label: 'Playback', icon: 'wave', group: 'Listening', color: '#8b7bff' },
+    { id: 'library', label: 'Library', icon: 'library', group: 'Your library', color: '#8b7bff', library: true },
+    { id: 'backups', label: 'Backups', icon: 'download', group: 'Your library', color: '#4fc3dc', library: true },
+    { id: 'sharing', label: 'Sharing', icon: 'share', group: 'Your library', color: '#b4a9ff', library: true },
+    { id: 'moving', label: 'Other services', icon: 'upload', group: 'Your library', color: '#4fc3dc', library: true },
+    { id: 'password', label: 'Password', icon: 'lock', group: 'Access', color: '#a1a1ab', library: true },
+    { id: 'start-over', label: 'Start over', icon: 'reset', group: 'Access', color: '#ff5d6c', library: true },
+  ];
+  const shown = $derived(SECTIONS.filter((x) => !x.library || info.initialized));
+  const groups = $derived([...new Set(shown.map((x) => x.group))].map((g) => ({ name: g, items: shown.filter((x) => x.group === g) })));
+  const sectionOf = (id) => SECTIONS.find((x) => x.id === id);
+  let bodyEl = $state();
+  let active = $state('music');
+  let jumpedAt = 0; // (a click scrolls smoothly: the sections it passes aren't lit on the way)
+  function spy() {
+    if (!bodyEl || Date.now() - jumpedAt < 700) return;
+    const top = bodyEl.getBoundingClientRect().top;
+    let current = shown[0]?.id;
+    for (const x of shown) {
+      const el = bodyEl.querySelector(`#set-${x.id}`);
+      if (el && el.getBoundingClientRect().top - top <= 90) current = x.id;
+    }
+    // (Scrolled to the end: the last one, however short.)
+    if (bodyEl.scrollTop + bodyEl.clientHeight >= bodyEl.scrollHeight - 4) current = shown.at(-1)?.id;
+    active = current;
+  }
+  function go(id) {
+    const el = bodyEl?.querySelector(`#set-${id}`);
+    if (!el) return;
+    active = id;
+    jumpedAt = Date.now();
+    bodyEl.scrollTo({ top: Math.max(0, el.offsetTop - 14), behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+    document.querySelector(`dialog.settings .chips [data-id="${id}"]`)?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  }
 
   // ── Playback: backup YouTube links (server/health.js) ───────────────────
   let backups = $state(null); // { on, added, unsure, none, left, perDay }
@@ -302,118 +344,167 @@
         <button type="button" class="icon-btn" aria-label="Close" onclick={close}><Icon name="x" /></button>
       </header>
 
-      <div class="body">
-        <section>
-          <h3><Icon name="folder" />Local music folder</h3>
-          <div class="line">
-            <input class="input mono" bind:value={musicDir} aria-label="Local music folder" spellcheck="false" />
-            <button type="button" class="btn ghost sm side" onclick={browseMusic}><Icon name="folder" />Browse</button>
-          </div>
-          {#if info.musicDirChosen && info.musicDirFound}
-            <p class="note">
-              <Icon name="check" />In Docker, Playlister sees your music at <code>{info.musicDir}</code>, so that’s the one used. This
-              folder isn’t there: it’s kept for running Playlister without Docker (or on the computer it’s from). Links are saved
-              relative to the music folder, so they work in both.
-            </p>
-          {:else if !info.musicDirFound}
-            <p class="note warn"><Icon name="alert" />Folder not found.</p>
-          {:else}
-            <p class="note">
-              The folder holding your <b>Artist / Album</b> folders. File pickers start here, and links are saved relative to it,
-              so you can move it later.
-            </p>
-          {/if}
-          {#if info.container}
-            <!-- (In Docker, only the folder DOCKER_MUSIC_DIR mounts can be seen.) -->
-            <p class="note">
-              {#if info.container.musicHost}
-                Playlister runs in Docker here: it sees <code>{info.container.musicHost}</code> (<code>DOCKER_MUSIC_DIR</code> in
-                <code>.env</code>), so the music folder is that one or a folder in it. Another folder: change
-                <code>DOCKER_MUSIC_DIR</code>, then <code>docker compose up -d</code>.
-              {:else}
-                Playlister runs in Docker here, which mounts your music at <code>{info.container.musicMount}</code>. To see your
-                folders as they are on your computer, pass <code>PLAYLISTER_HOST_MUSIC</code> (the folder <code>DOCKER_MUSIC_DIR</code>
-                names), as the <code>compose.yaml</code> that comes with Playlister does.
-              {/if}
-            </p>
-          {/if}
-          {#if copies.view}{@render copyInfo(copies.view)}{/if}
-        </section>
+      <!-- (A narrow window: the sections as chips, above them.) -->
+      <nav class="chips" aria-label="Settings sections">
+        {#each shown as x (x.id)}
+          <button type="button" data-id={x.id} class={{ on: active === x.id, danger: x.id === 'start-over' }} aria-current={active === x.id ? 'true' : undefined} onclick={() => go(x.id)}
+            >{x.label}</button
+          >
+        {/each}
+      </nav>
 
-        <section>
-          <h3><Icon name="spotify" />Spotify API <small>optional: search Spotify, auto-link, add what you’re playing</small></h3>
-          {#if info.spotifyApi?.configured}
-            <p class="note ok">
-              <Icon name="check" />Connected (Client ID <code>{info.spotifyApi.clientId}</code>).
-              <button type="button" class="linklike" onclick={removeSpotify}>Remove key</button>
-            </p>
-          {/if}
-          <div class="pair">
-            <input
-              class="input mono"
-              bind:value={sp.clientId}
-              placeholder={info.spotifyApi?.configured ? 'New Client ID (optional)' : 'Client ID'}
-              aria-label="Spotify Client ID"
-              autocomplete="off"
-              spellcheck="false"
-            />
-            <input
-              class="input mono"
-              type="password"
-              bind:value={sp.clientSecret}
-              placeholder={info.spotifyApi?.configured ? 'Client secret (saved)' : 'Client secret'}
-              aria-label="Spotify Client secret"
-              autocomplete="new-password"
-              spellcheck="false"
-            />
-          </div>
-          {#if info.spotifyApi?.configured}
-            <div class="account">
-              {#if info.spotifyUser?.connected}
-                <p class="note ok">
-                  <Icon name="check" />Your Spotify account is connected{info.spotifyUser.name ? ` (${info.spotifyUser.name})` : ''}: Add
-                  track offers what you're playing{info.spotifyUser.canStream
-                    ? ', and Spotify tracks play in full through it, in any browser, phones too'
-                    : ''}.
-                  <button type="button" class="linklike" onclick={disconnectSpotifyAccount}>Disconnect account</button>
-                </p>
-                {#if !info.spotifyUser.canStream}
-                  <p class="note warn">
-                    <Icon name="alert" />Connected before Playlister could play full tracks through your account.
-                    <button type="button" class="linklike" onclick={connectSpotifyAccount}>Connect again</button>
-                    (on the computer Playlister runs on) to allow it: Spotify asks for permission to play. Then Spotify tracks play in full in
-                    any browser you open Playlister in, phones too (with Spotify Premium).
-                  </p>
-                {/if}
-              {:else}
-                <button type="button" class="btn ghost sm" onclick={connectSpotifyAccount}><Icon name="spotify" />Connect your Spotify account</button>
-                <p class="note">
-                  Lets <b>Add track</b> offer the song you're playing on Spotify (or played last), Home pick up tracks you add to your
-                  Spotify playlist named <i>Playlister</i>, and Spotify tracks play in full, in any browser, phones too (with Spotify
-                  Premium). Spotify asks you to allow it. Spotify sends you back to <code>http://127.0.0.1:{location.port || '80'}/</code>, which must be a
-                  Redirect URI in your Spotify app (it is if you followed the steps below).
-                </p>
-              {/if}
+      <div class="main">
+        <!-- (A wide window: the sections listed beside them.) -->
+        <nav class="toc" aria-label="Settings sections">
+          {#each groups as g (g.name)}
+            <p class="group">{g.name}</p>
+            {#each g.items as x (x.id)}
+              <button
+                type="button"
+                class={{ on: active === x.id, danger: x.id === 'start-over' }}
+                style:--c={x.color}
+                aria-current={active === x.id ? 'true' : undefined}
+                onclick={() => go(x.id)}
+              >
+                <Icon name={x.icon} /><span>{x.label}</span>
+              </button>
+            {/each}
+          {/each}
+        </nav>
+
+        <div class="body" bind:this={bodyEl} onscroll={spy}>
+          <section id="set-music" class="card">
+            {@render head('music', 'Local music folder', info.musicDirFound ? (info.musicDirChosen ? ['In Docker', ''] : ['Found', 'ok']) : ['Not found', 'warn'])}
+            <div class="line">
+              <input class="input mono" bind:value={musicDir} aria-label="Local music folder" spellcheck="false" />
+              <button type="button" class="btn ghost sm side" onclick={browseMusic}><Icon name="folder" />Browse</button>
             </div>
-          {/if}
-          <details class="howto" open={!info.spotifyApi?.configured}>
-            <summary><Icon name="help" />How do I get these?</summary>
-            <div class="steps"><SpotifySteps action="Save" /></div>
-            <p>
-              Only used by <b>Auto-link Spotify</b> to search Spotify’s catalog: it can’t see or change your account. Saved in
-              <code>{info.dataDir}/settings.json</code> on this computer, never sent to this page, and included in backups (unless you
-              untick that below).
-            </p>
-          </details>
-        </section>
+            {#if info.musicDirChosen && info.musicDirFound}
+              <p class="note">
+                <Icon name="check" />In Docker, Playlister sees your music at <code>{info.musicDir}</code>, so that’s the one used. This
+                folder isn’t there: it’s kept for running Playlister without Docker (or on the computer it’s from). Links are saved
+                relative to the music folder, so they work in both.
+              </p>
+            {:else if !info.musicDirFound}
+              <p class="note warn"><Icon name="alert" />Folder not found.</p>
+            {:else}
+              <p class="note">
+                The folder holding your <b>Artist / Album</b> folders. File pickers start here, and links are saved relative to it,
+                so you can move it later.
+              </p>
+            {/if}
+            {#if info.container}
+              <!-- (In Docker, only the folder DOCKER_MUSIC_DIR mounts can be seen.) -->
+              <p class="note">
+                {#if info.container.musicHost}
+                  Playlister runs in Docker here: it sees <code>{info.container.musicHost}</code> (<code>DOCKER_MUSIC_DIR</code> in
+                  <code>.env</code>), so the music folder is that one or a folder in it. Another folder: change
+                  <code>DOCKER_MUSIC_DIR</code>, then <code>docker compose up -d</code>.
+                {:else}
+                  Playlister runs in Docker here, which mounts your music at <code>{info.container.musicMount}</code>. To see your
+                  folders as they are on your computer, pass <code>PLAYLISTER_HOST_MUSIC</code> (the folder <code>DOCKER_MUSIC_DIR</code>
+                  names), as the <code>compose.yaml</code> that comes with Playlister does.
+                {/if}
+              </p>
+            {/if}
+            {#if copies.view}{@render copyInfo(copies.view)}{/if}
+          </section>
 
-        <section>
-          <h3><Icon name="wave" />Playback</h3>
-          <p class="note top">
-            When a track has more than one source, it plays from the first of these it has (a link that won’t play here is
-            skipped). If that one fails, the next is tried. <b>Play from</b> (right-click a track) picks one for a single play.
-          </p>
-          <ol class="order" aria-label="Sources, in the order they’re tried (drag them, or use the arrows)" bind:this={listEl}>
+          <section id="set-spotify" class="card">
+            {@render head(
+              'spotify',
+              'Spotify API',
+              info.spotifyApi?.configured ? (info.spotifyUser?.connected ? ['Connected', 'ok'] : ['Key saved', 'ok']) : ['Optional', ''],
+              'optional: search Spotify, auto-link, add what you’re playing',
+            )}
+            {#if info.spotifyApi?.configured}
+              <div class="rows">
+                <div class="row">
+                  <span class="row-text">
+                    <span class="row-title">API key</span>
+                    <small class="ok-text"><Icon name="check" />Connected (Client ID <code>{info.spotifyApi.clientId}</code>).</small>
+                  </span>
+                  <button type="button" class="btn ghost xs danger-text" onclick={removeSpotify}>Remove key</button>
+                </div>
+                <div class="row">
+                  <span class="row-text">
+                    <span class="row-title">Your Spotify account</span>
+                    {#if info.spotifyUser?.connected}
+                      <small class="ok-text"
+                        ><Icon name="check" />Your Spotify account is connected{info.spotifyUser.name ? ` (${info.spotifyUser.name})` : ''}: Add
+                        track offers what you're playing{info.spotifyUser.canStream
+                          ? ', and Spotify tracks play in full through it, in any browser, phones too'
+                          : ''}.</small
+                      >
+                    {:else}
+                      <small
+                        >Lets <b>Add track</b> offer the song you're playing on Spotify (or played last), Home pick up tracks you add to your
+                        Spotify playlist named <i>Playlister</i>, and Spotify tracks play in full, in any browser, phones too (with Spotify
+                        Premium). Spotify asks you to allow it. Spotify sends you back to <code>http://127.0.0.1:{location.port || '80'}/</code>,
+                        which must be a Redirect URI in your Spotify app (it is if you followed the steps below).</small
+                      >
+                    {/if}
+                  </span>
+                  {#if info.spotifyUser?.connected}
+                    <button type="button" class="btn ghost xs danger-text" onclick={disconnectSpotifyAccount}>Disconnect account</button>
+                  {:else}
+                    <button type="button" class="btn ghost sm" onclick={connectSpotifyAccount}><Icon name="spotify" />Connect your Spotify account</button>
+                  {/if}
+                </div>
+              </div>
+              {#if info.spotifyUser?.connected && !info.spotifyUser.canStream}
+                <div class="callout warn">
+                  <Icon name="alert" />
+                  <p>
+                    Connected before Playlister could play full tracks through your account. Connect again (on the computer Playlister
+                    runs on) to allow it: Spotify asks for permission to play. Then Spotify tracks play in full in any browser you open
+                    Playlister in, phones too (with Spotify Premium).
+                  </p>
+                  <button type="button" class="btn ghost sm" onclick={connectSpotifyAccount}>Connect again</button>
+                </div>
+              {/if}
+            {/if}
+            {#snippet keyFields()}
+              <div class="pair">
+                <input
+                  class="input mono"
+                  bind:value={sp.clientId}
+                  placeholder={info.spotifyApi?.configured ? 'New Client ID (optional)' : 'Client ID'}
+                  aria-label="Spotify Client ID"
+                  autocomplete="off"
+                  spellcheck="false"
+                />
+                <input
+                  class="input mono"
+                  type="password"
+                  bind:value={sp.clientSecret}
+                  placeholder={info.spotifyApi?.configured ? 'Client secret (saved)' : 'Client secret'}
+                  aria-label="Spotify Client secret"
+                  autocomplete="new-password"
+                  spellcheck="false"
+                />
+              </div>
+            {/snippet}
+            {#if !info.spotifyApi?.configured}{@render keyFields()}{/if}
+            <details class="howto" open={!info.spotifyApi?.configured}>
+              <summary><Icon name={info.spotifyApi?.configured ? 'edit' : 'help'} />{info.spotifyApi?.configured ? 'Replace the key' : 'How do I get these?'}</summary>
+              {#if info.spotifyApi?.configured}{@render keyFields()}{/if}
+              <div class="steps"><SpotifySteps action="Save" /></div>
+              <p>
+                Only used by <b>Auto-link Spotify</b> to search Spotify’s catalog: it can’t see or change your account. Saved in
+                <code>{info.dataDir}/settings.json</code> on this computer, never sent to this page, and included in backups (unless you
+                turn that off, in Backups).
+              </p>
+            </details>
+          </section>
+
+          <section id="set-playback" class="card">
+            {@render head('playback', 'Playback')}
+            <p class="lead">
+              When a track has more than one source, it plays from the first of these it has (a link that won’t play here is
+              skipped). If that one fails, the next is tried. <b>Play from</b> (right-click a track) picks one for a single play.
+            </p>
+            <ol class="order" aria-label="Sources, in the order they’re tried (drag them, or use the arrows)" bind:this={listEl}>
             {#each shownOrder as src, i (src)}
               {const m = $derived(sourceMeta(src))}
               {const why = $derived(lastHere(src))}
@@ -457,9 +548,17 @@
           </p>
           {#if orderError}<p class="note warn"><Icon name="alert" />{orderError}</p>{/if}
 
-          <h4>Spotify in this browser</h4>
-          {#if info.spotifyUser?.canStream}
-            <p class={['note', { ok: !spotifySdk.off && spotifySdk.status === 'ready', warn: !spotifySdk.off && spotifySdk.status === 'failed' }]}>
+            <div class="rows">
+              {#if info.spotifyUser?.canStream}
+                <div class="row-block">
+                  <label class="check row">
+                    <span class="row-text">
+                      <span class="row-title">Spotify through your account</span>
+                      <small>Play Spotify through my account in this browser (full tracks)</small>
+                    </span>
+                    <input type="checkbox" role="switch" class="switch" checked={!spotifySdk.off} onchange={(e) => setSdkOff(!e.currentTarget.checked)} />
+                  </label>
+                  <p class={['note', { ok: !spotifySdk.off && spotifySdk.status === 'ready', warn: !spotifySdk.off && spotifySdk.status === 'failed' }]}>
               {#if spotifySdk.off}
                 Playing through your Spotify account is off in this browser: Spotify’s embedded player plays Spotify tracks here.
               {:else if spotifySdk.status === 'ready'}
@@ -477,13 +576,24 @@
                 Getting Spotify’s player ready…
               {/if}
             </p>
-            <label class="check">
-              <input type="checkbox" checked={!spotifySdk.off} onchange={(e) => setSdkOff(!e.currentTarget.checked)} />
-              Play Spotify through my account in this browser (full tracks)
-            </label>
-          {/if}
-          {#if !sdkUsable()}
-          <p class={['note', { ok: spotifyPlayback.at && !spotifyPlayback.previews }]}>
+                </div>
+              {/if}
+              {#if !sdkUsable()}
+                <div class="row-block">
+                  <label class="check row">
+                    <span class="row-text">
+                      <span class="row-title">Spotify in this browser</span>
+                      <small>Spotify only plays previews here: play other sources first</small>
+                    </span>
+                    <input
+                      type="checkbox"
+                      role="switch"
+                      class="switch"
+                      checked={spotifyPlayback.previews}
+                      onchange={(e) => setSpotifyPreviews(e.currentTarget.checked, { manual: true })}
+                    />
+                  </label>
+                  <p class={['note', { ok: spotifyPlayback.at && !spotifyPlayback.previews }]}>
             {#if !spotifyPlayback.at}
               Not known yet: Spotify's player plays full tracks only if you're logged in to Spotify (with Premium) in this browser,
               short previews (30 seconds or less) otherwise. Playlister notices which when a Spotify track plays.
@@ -497,28 +607,22 @@
               the order above.
             {/if}
           </p>
-          <label class="check">
-            <input
-              type="checkbox"
-              checked={spotifyPlayback.previews}
-              onchange={(e) => setSpotifyPreviews(e.currentTarget.checked, { manual: true })}
-            />
-            Spotify only plays previews here: play other sources first
-          </label>
-          {/if}
-          <h4>Backup YouTube links</h4>
-          <label class="check two">
-            <input type="checkbox" checked={info.backupLinks === true} disabled={backupBusy} onchange={(e) => setBackups(e.currentTarget.checked)} />
-            <span>
-              Find a YouTube backup for tracks that play from one source only
-              <small
-                >A Spotify-only track, or one only a file plays, gets the same song on YouTube too, so it still plays if that source
-                stops. Slowly, in the background (one every half hour), those with nothing to play first, then the ones you play most.
-                Only a clear match that plays here is added; unsure ones wait for ⋯ → Auto-link YouTube…</small
-              >
-            </span>
-          </label>
-          {#if backups && (backups.on || backups.added)}
+                </div>
+              {/if}
+              <div class="row-block">
+                <label class="check row">
+                  <span class="row-text">
+                    <span class="row-title">Backup YouTube links</span>
+                    <small
+                      >Find a YouTube backup for tracks that play from one source only. A Spotify-only track, or one only a file plays,
+                      gets the same song on YouTube too, so it still plays if that source stops. Slowly, in the background (one every
+                      half hour), those with nothing to play first, then the ones you play most. Only a clear match that plays here is
+                      added; unsure ones wait for ⋯ → Auto-link YouTube…</small
+                    >
+                  </span>
+                  <input type="checkbox" role="switch" class="switch" checked={info.backupLinks === true} disabled={backupBusy} onchange={(e) => setBackups(e.currentTarget.checked)} />
+                </label>
+                {#if backups && (backups.on || backups.added)}
             <p class="note backup-note">
               {#if backups.added}<b>{fmtCount(backups.added)}</b> added so far{:else}None added yet{/if}{#if backups.unsure + backups.none}, {fmtCount(
                   backups.unsure + backups.none,
@@ -529,111 +633,125 @@
               {:else if backups.on}
                 Every track that could use one has been looked at.
               {/if}
-              {#if backups.added}<button type="button" class="linklike" onclick={removeBackups}>Remove the ones it added…</button>{/if}
+              {#if backups.added}<button type="button" class="linklike danger" onclick={removeBackups}>Remove the ones it added…</button>{/if}
             </p>
           {/if}
+              </div>
+              <div class="row-block">
+                <label class="check row">
+                  <span class="row-text">
+                    <span class="row-title">Player windows in this browser</span>
+                    <small
+                      >Hide YouTube’s and SoundCloud’s players by default. They still play, and the player button in the player bar shows
+                      one. Off, they show bottom right, as YouTube asks of sites that embed its player.</small
+                    >
+                  </span>
+                  <input type="checkbox" role="switch" class="switch" checked={playerWindows.hideByDefault} onchange={(e) => player.setHidePlayers(e.currentTarget.checked)} />
+                </label>
+              </div>
+            </div>
+          </section>
 
-          <h4>Player windows in this browser</h4>
-          <label class="check two">
-            <input type="checkbox" checked={playerWindows.hideByDefault} onchange={(e) => player.setHidePlayers(e.currentTarget.checked)} />
-            <span>
-              Hide YouTube’s and SoundCloud’s players by default
-              <small
-                >They still play, and the player button in the player bar shows one. Off, they show bottom right, as YouTube asks of
-                sites that embed its player.</small
-              >
-            </span>
-          </label>
-        </section>
+          {#if info.initialized}
+            <section id="set-library" class="card">
+              {@render head('library', 'Library')}
+              <div class="figures">
+                <span><b>{fmtCount(store.lists.length)}</b>playlists</span>
+                <span><b>{fmtCount(store.tracks.length)}</b>tracks</span>
+                <span><b>{fmtCount(counts.local)}</b>with a local file</span>
+                <span><b>{fmtCount(counts.youtube)}</b>with a YouTube link</span>
+                {#if counts.soundcloud}<span><b>{fmtCount(counts.soundcloud)}</b>with a SoundCloud link</span>{/if}
+                {#if counts.blocked}<span><b>{fmtCount(counts.blocked)}</b>Spotify won’t play</span>{/if}
+                <span><b>{fmtCount(counts.lengths)}</b>with a known length</span>
+              </div>
+              <p class="note">
+                {#if lib?.restoredAt}
+                  Restored from a backup on {when(lib.restoredAt)}.
+                {:else if lib?.source === 'spotify'}
+                  Set up from your Spotify export ({lib.files?.join(', ')}) on {when(lib.at)}.
+                {:else if lib?.source === 'empty'}
+                  Started from scratch on {when(lib.at)}.
+                {/if}
+                {#if store.fill?.status === 'running'}
+                  Lengths: filling in the rest in the background ({fmtCount(store.fill.done)} of {fmtCount(store.fill.total)} looked up).
+                {:else if store.fill?.status === 'waiting'}
+                  Lengths: filling in the rest resumes in a few minutes (Spotify asked to slow down).
+                {/if}
+                Saved in <code>{info.dataDir}/</code>.
+              </p>
+              <div class="buttons lib">
+                <button
+                  type="button"
+                  class="btn ghost sm"
+                  onclick={() => {
+                    close();
+                    importSpotifyExport();
+                  }}
+                >
+                  <Icon name="spotify" />Import a newer Spotify export…
+                </button>
+              </div>
+              <p class="note">
+                Adds playlists and tracks that are new in a fresh export; nothing in Playlister is removed. Tracks you removed from a
+                playlist (and playlists you deleted) are only brought back if you say so.
+              </p>
+            </section>
 
-        {#if info.initialized}
-          <section>
-            <h3><Icon name="library" />Library</h3>
-            <p class="note">
-              {#if lib?.restoredAt}
-                Restored from a backup on {when(lib.restoredAt)}.
-              {:else if lib?.source === 'spotify'}
-                Set up from your Spotify export ({lib.files?.join(', ')}) on {when(lib.at)}.
-              {:else if lib?.source === 'empty'}
-                Started from scratch on {when(lib.at)}.
+            <section id="set-backups" class="card">
+              {@render head('backups', 'Backups')}
+              <div class="buttons">
+                <button type="button" class="btn ghost sm" onclick={() => downloadBackup({ includeSecrets: withKey })}>
+                  <Icon name="download" />Download backup
+                </button>
+                <label class="btn ghost sm">
+                  <Icon name="upload" />Restore from backup…
+                  <input type="file" accept=".zip,application/zip" hidden onchange={onRestore} />
+                </label>
+              </div>
+              {#if credentials.length}
+                <div class="rows">
+                  <label class="check row">
+                    <span class="row-text">
+                      <span class="row-title">Include credentials</span>
+                      <small>{credentials.join(', ').replace(/^./, (c) => c.toUpperCase())}, in the backups you download. Turn it off before sharing a backup with someone.</small>
+                    </span>
+                    <input type="checkbox" role="switch" class="switch" bind:checked={withKey} />
+                  </label>
+                </div>
               {/if}
-              <b>{fmtCount(store.lists.length)}</b> playlists, <b>{fmtCount(store.tracks.length)}</b> tracks:
-              <b>{fmtCount(counts.local)}</b> with a local file, <b>{fmtCount(counts.youtube)}</b> with a YouTube link{#if counts.soundcloud},
-                <b>{fmtCount(counts.soundcloud)}</b> with a SoundCloud link{/if}{#if counts.blocked}, <b
-                  >{fmtCount(counts.blocked)}</b
-                > Spotify won’t play{/if}; <b>{fmtCount(counts.lengths)}</b> with a known length{#if store.fill?.status === 'running'}
-                (filling in the rest in the background: {fmtCount(store.fill.done)} of {fmtCount(store.fill.total)} looked up){:else if store.fill?.status === 'waiting'}
-                (filling in the rest resumes in a few minutes: Spotify asked to slow down){/if}. Saved in
-              <code>{info.dataDir}/</code>.
-            </p>
-            <div class="buttons lib">
-              <button
-                type="button"
-                class="btn ghost sm"
-                onclick={() => {
-                  close();
-                  importSpotifyExport();
-                }}
-              >
-                <Icon name="spotify" />Import a newer Spotify export…
-              </button>
-            </div>
-            <p class="note">
-              Adds playlists and tracks that are new in a fresh export; nothing in Playlister is removed. Tracks you removed from a
-              playlist (and playlists you deleted) are only brought back if you say so.
-            </p>
-          </section>
+              <p class="note">
+                A backup is a .zip of everything you’ve set up: playlists, folders, tracks and their links, your play history (Stats), the
+                inbox, every setting (music folder, play order, copies, and your credentials if that’s on), unreviewed auto-link matches,
+                the music-folder scan, and this browser’s layout and preferences. Restoring it, even on a fresh install, puts all of that
+                back as it was (what’s here now is saved to <code>{info.dataDir}/backups/</code> first). Not in it: your music files and
+                their copies (made again), and the server’s own setup (<code>.env</code>).
+              </p>
+            </section>
 
-          <section>
-            <h3><Icon name="download" />Backups</h3>
-            <div class="buttons">
-              <button type="button" class="btn ghost sm" onclick={() => downloadBackup({ includeSecrets: withKey })}>
-                <Icon name="download" />Download backup
-              </button>
-              <label class="btn ghost sm">
-                <Icon name="upload" />Restore from backup…
-                <input type="file" accept=".zip,application/zip" hidden onchange={onRestore} />
-              </label>
-            </div>
-            {#if credentials.length}
-              <label class="check">
-                <input type="checkbox" bind:checked={withKey} />
-                Include credentials: {credentials.join(', ')} <small>(untick before sharing a backup with someone)</small>
-              </label>
-            {/if}
-            <p class="note">
-              A backup is a .zip of everything you’ve set up: playlists, folders, tracks and their links, your play history (Stats), the
-              inbox, every setting (music folder, play order, copies, and your credentials if ticked), unreviewed auto-link matches,
-              the music-folder scan, and this browser’s layout and preferences. Restoring it, even on a fresh install, puts all of that
-              back as it was (what’s here now is saved to <code>{info.dataDir}/backups/</code> first). Not in it: your music files and
-              their copies (made again), and the server’s own setup (<code>.env</code>).
-            </p>
-          </section>
+            <section id="set-sharing" class="card">
+              {@render head('sharing', 'Sharing playlists', info.sharing?.storage ? ['Set up', 'ok'] : ['Optional', ''])}
+              <ShareSettings />
+            </section>
 
-          <section>
-            <h3><Icon name="upload" />Move playlists to another service</h3>
-            <div class="buttons">
-              <button type="button" class="btn ghost sm" onclick={() => exportTuneMyMusic({ all: true })}>
-                <Icon name="download" />Export for TuneMyMusic
-              </button>
-            </div>
-            <p class="note">
-              Saves all your playlists in one CSV that
-              <a href="https://www.tunemymusic.com/" target="_blank" rel="noopener noreferrer">TuneMyMusic</a> can read: there, choose
-              <b>Upload file</b> as the source, pick the file, select the playlists, and send them to Spotify, Apple Music, YouTube Music,
-              Tidal, Deezer and more. Songs are matched by title, artist and album. One playlist or folder: its ⋯ menu →
-              <b>Export for TuneMyMusic</b>.
-            </p>
-          </section>
+            <section id="set-moving" class="card">
+              {@render head('moving', 'Move playlists to another service')}
+              <div class="buttons">
+                <button type="button" class="btn ghost sm" onclick={() => exportTuneMyMusic({ all: true })}>
+                  <Icon name="download" />Export for TuneMyMusic
+                </button>
+              </div>
+              <p class="note">
+                Saves all your playlists in one CSV that
+                <a href="https://www.tunemymusic.com/" target="_blank" rel="noopener noreferrer">TuneMyMusic</a> can read: there, choose
+                <b>Upload file</b> as the source, pick the file, select the playlists, and send them to Spotify, Apple Music, YouTube Music,
+                Tidal, Deezer and more. Songs are matched by title, artist and album. One playlist or folder: its ⋯ menu →
+                <b>Export for TuneMyMusic</b>.
+              </p>
+            </section>
 
-          <section>
-            <h3><Icon name="share" />Sharing playlists <small>{info.sharing?.storage ? 'set up' : 'optional'}</small></h3>
-            <ShareSettings />
-          </section>
-
-          <section>
-            <h3><Icon name="lock" />Password <small>{auth.required ? 'on' : 'off'}</small></h3>
-            {#if auth.fromEnv}
+            <section id="set-password" class="card">
+              {@render head('password', 'Password', auth.required ? ['On', 'ok'] : ['Off', ''])}
+              {#if auth.fromEnv}
               <p class="note top">Set by <code>PLAYLISTER_PASSWORD</code> where Playlister runs: change it there. Everyone signs in with it.</p>
               <div class="buttons"><button type="button" class="btn ghost sm" onclick={signOut}>Sign out</button></div>
             {:else if auth.required}
@@ -659,18 +777,19 @@
               </div>
             {/if}
             {#if pw.error}<p class="error" role="alert"><Icon name="alert" />{pw.error}</p>{/if}
-          </section>
+            </section>
 
-          <section>
-            <h3><Icon name="reset" />Start over</h3>
-            <div class="buttons">
-              <button type="button" class="btn ghost sm danger-text" onclick={startOver}>Start over…</button>
-            </div>
-            <p class="note">Erase this library and set it up again from a new Spotify export, or from nothing.</p>
-          </section>
-        {/if}
+            <section id="set-start-over" class="card danger-zone">
+              {@render head('start-over', 'Start over')}
+              <div class="split">
+                <p class="note">Erase this library and set it up again from a new Spotify export, or from nothing.</p>
+                <button type="button" class="btn ghost sm danger-text" onclick={startOver}>Start over…</button>
+              </div>
+            </section>
+          {/if}
 
-        {#if error}<p class="error" role="alert"><Icon name="alert" />{error}</p>{/if}
+          {#if error}<p class="error" role="alert"><Icon name="alert" />{error}</p>{/if}
+        </div>
       </div>
 
       <footer>
@@ -682,6 +801,15 @@
     </form>
   {/if}
 </dialog>
+
+<!-- A section's heading: its icon, its name, and how it stands (a badge: [text, 'ok' | 'warn' | '']). -->
+{#snippet head(id, title, badge = null, sub = '')}
+  <div class="head">
+    <span class="tile" style:--c={sectionOf(id)?.color}><Icon name={sectionOf(id)?.icon ?? 'settings'} /></span>
+    <h3>{title}{#if sub}<small>{sub}</small>{/if}</h3>
+    {#if badge}<span class={['badge', badge[1]]}>{badge[0]}</span>{/if}
+  </div>
+{/snippet}
 
 {#snippet copyInfo(v)}
   <div class="copies">
@@ -718,7 +846,7 @@
     <p class="note">
       {fmtCount(v.spares)} {v.spares === 1 ? 'copy' : 'copies'} ({gb(v.sparesBytes)}) kept from before you started over, not linked to a track
       yet: auto-linking local files uses them first.
-      <button type="button" class="linklike" onclick={() => copies.set({ removeSpares: true })}>Remove them</button>
+      <button type="button" class="linklike danger" onclick={() => copies.set({ removeSpares: true })}>Remove them</button>
     </p>
   {/if}
   <div class="copy-tools">
@@ -751,8 +879,9 @@
 {/snippet}
 
 <style>
+  /* ── The window: the sections listed on the left (wide), or as chips above them (narrow) ── */
   .settings {
-    width: min(580px, calc(100vw - 24px));
+    width: min(900px, calc(100vw - 24px));
   }
   form {
     display: flex;
@@ -763,7 +892,8 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
-    padding: 20px 16px 4px 24px;
+    padding: 16px 16px 14px 24px;
+    border-bottom: 1px solid var(--border);
   }
   h2 {
     margin: 0;
@@ -771,28 +901,311 @@
     font-weight: 700;
     letter-spacing: -0.02em;
   }
-  .body {
+  .main {
+    display: flex;
+    flex: 1;
+    min-height: 0;
+  }
+  .toc {
+    flex: none;
+    width: 200px;
+    padding: 8px 10px 16px 14px;
     overflow-y: auto;
-    padding: 0 24px 12px;
+    border-right: 1px solid var(--border);
   }
-  section {
-    padding: 18px 0;
+  .toc .group {
+    margin: 16px 10px 6px;
+    color: var(--text-3);
+    font-size: 11px;
+    font-weight: 650;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
   }
-  section + section {
-    border-top: 1px solid var(--border);
+  .toc .group:first-child {
+    margin-top: 8px;
+  }
+  .toc button {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    width: 100%;
+    padding: 7px 10px;
+    border-radius: 8px;
+    color: var(--text-2);
+    font-size: 13px;
+    font-weight: 500;
+    text-align: left;
+    transition:
+      background 0.12s,
+      color 0.12s;
+  }
+  .toc button :global(svg) {
+    flex: none;
+    color: var(--text-3);
+    font-size: 15px;
+    transition: color 0.12s;
+  }
+  .toc button:hover {
+    background: var(--hover);
+    color: var(--text);
+  }
+  .toc button.on {
+    background: var(--active);
+    color: var(--text);
+  }
+  .toc button.on :global(svg) {
+    color: var(--c);
+  }
+  .toc button.danger {
+    color: color-mix(in srgb, var(--danger) 75%, var(--text-2));
+  }
+  .chips {
+    display: none;
+  }
+  .body {
+    position: relative; /* (sections' offsetTop: from here) */
+    flex: 1;
+    min-width: 0;
+    overflow-y: auto;
+    padding: 16px 24px 20px;
+    scroll-padding-top: 14px;
+  }
+
+  /* ── A section: a card, its heading (icon, name, a badge for how it stands) ── */
+  .card {
+    padding: 18px 20px 20px;
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    background: rgb(255 255 255 / 0.012);
+  }
+  .card + .card {
+    margin-top: 14px;
+  }
+  .head {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin-bottom: 14px;
+  }
+  .tile {
+    flex: none;
+    display: grid;
+    place-items: center;
+    width: 32px;
+    height: 32px;
+    border-radius: 9px;
+    background: color-mix(in srgb, var(--c) 15%, transparent);
+    color: var(--c);
+    font-size: 16px;
   }
   h3 {
     display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-width: 0;
+    margin: 0;
+    font-size: 15px;
+    font-weight: 650;
+    letter-spacing: -0.01em;
+  }
+  h3 small {
+    margin-top: 1px;
+    color: var(--text-3);
+    font-size: 12px;
+    font-weight: 500;
+    letter-spacing: 0;
+  }
+  .badge {
+    flex: none;
+    padding: 3px 10px;
+    border-radius: 99px;
+    background: var(--hover-strong);
+    color: var(--text-2);
+    font-size: 11.5px;
+    font-weight: 600;
+    white-space: nowrap;
+  }
+  .badge.ok {
+    background: rgb(74 222 128 / 0.12);
+    color: #7fe0a6;
+  }
+  .badge.warn {
+    background: color-mix(in srgb, var(--warn) 16%, transparent);
+    color: var(--warn);
+  }
+  .lead {
+    margin: 0 0 12px;
+    color: var(--text-2);
+    font-size: 13px;
+    line-height: 1.55;
+  }
+  .lead b {
+    color: var(--text);
+    font-weight: 600;
+  }
+  .danger-zone {
+    border-color: color-mix(in srgb, var(--danger) 30%, transparent);
+    background: color-mix(in srgb, var(--danger) 4%, transparent);
+  }
+  .split {
+    display: flex;
     align-items: center;
-    gap: 8px;
-    margin: 0 0 10px;
+    gap: 16px;
+  }
+  .split .note {
+    flex: 1;
+    margin: 0;
+  }
+
+  /* ── Settings as rows: what it is, what it does, its switch or button ── */
+  .rows {
+    margin-top: 14px;
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    overflow: hidden;
+  }
+  .rows > :global(* + *) {
+    border-top: 1px solid var(--border);
+  }
+  .row {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    padding: 12px 14px;
+  }
+  .check.row {
+    align-items: flex-start;
+    margin: 0;
+    color: inherit;
+    font-size: inherit;
+  }
+  .check.row:hover {
+    background: var(--hover);
+  }
+  .row-text {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+  }
+  .row-title {
+    color: var(--text);
     font-size: 13.5px;
     font-weight: 600;
   }
-  h3 :global(svg) {
-    color: var(--text-2);
-    font-size: 15px;
+  .row-text small {
+    color: var(--text-3);
+    font-size: 12.5px;
+    line-height: 1.5;
   }
+  .row-text small b {
+    color: var(--text-2);
+    font-weight: 600;
+  }
+  .row-text small :global(svg) {
+    display: inline-block;
+    margin: 0 5px -2px 0;
+  }
+  .ok-text {
+    color: #7fe0a6 !important;
+  }
+  .row-block > .note {
+    margin: -4px 0 0;
+    padding: 0 14px 12px;
+  }
+  .switch {
+    position: relative;
+    flex: none;
+    width: 36px;
+    height: 20px;
+    margin: 1px 0 0;
+    border-radius: 99px;
+    background: var(--hover-strong);
+    box-shadow: inset 0 0 0 1px var(--border-2);
+    cursor: pointer;
+    appearance: none;
+    transition: background 0.15s;
+  }
+  .switch::after {
+    position: absolute;
+    top: 3px;
+    left: 3px;
+    width: 14px;
+    height: 14px;
+    border-radius: 50%;
+    background: var(--text-2);
+    content: '';
+    transition:
+      transform 0.15s,
+      background 0.15s;
+  }
+  .switch:checked {
+    background: var(--accent);
+    box-shadow: none;
+  }
+  .switch:checked::after {
+    background: #fff;
+    transform: translateX(16px);
+  }
+  .switch:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+  .switch:disabled {
+    opacity: 0.5;
+    cursor: default;
+  }
+  .callout {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    gap: 10px 12px;
+    margin-top: 12px;
+    padding: 12px 14px;
+    border: 1px solid color-mix(in srgb, var(--warn) 28%, transparent);
+    border-radius: 12px;
+    background: color-mix(in srgb, var(--warn) 8%, transparent);
+    color: var(--warn);
+  }
+  .callout > :global(svg) {
+    flex: none;
+    margin-top: 2px;
+  }
+  .callout p {
+    flex: 1;
+    min-width: 220px;
+    margin: 0;
+    color: color-mix(in srgb, var(--warn) 70%, var(--text));
+    font-size: 12.5px;
+    line-height: 1.55;
+  }
+  .figures {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(96px, 1fr));
+    gap: 8px;
+    margin-bottom: 4px;
+  }
+  .figures span {
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+    padding: 10px 12px;
+    border-radius: 10px;
+    background: var(--panel-2);
+    color: var(--text-3);
+    font-size: 12px;
+    line-height: 1.35;
+  }
+  .figures b {
+    color: var(--text);
+    font-size: 18px;
+    font-weight: 650;
+    font-variant-numeric: tabular-nums;
+    letter-spacing: -0.01em;
+  }
+
+  /* ── Fields, buttons, notes ── */
   .line,
   .buttons {
     display: flex;
@@ -813,6 +1226,12 @@
   }
   label.btn {
     cursor: pointer;
+  }
+  .btn.xs {
+    flex: none;
+    height: 28px;
+    padding: 0 10px;
+    font-size: 12px;
   }
   .mono {
     font-family: ui-monospace, 'JetBrains Mono', 'SF Mono', Menlo, monospace;
@@ -843,10 +1262,13 @@
   .note.warn {
     color: var(--warn);
   }
+  .note.ok {
+    color: #7fe0a6;
+  }
   .copies {
     display: grid;
     gap: 8px;
-    margin-top: 10px;
+    margin-top: 12px;
   }
   .copies .note {
     margin: 0;
@@ -883,18 +1305,6 @@
     padding: 0 8px;
     font-size: 12.5px;
   }
-  .note.ok {
-    color: #7fe0a6;
-  }
-  h3 {
-    flex-wrap: wrap;
-    row-gap: 2px;
-  }
-  h3 small {
-    color: var(--text-3);
-    font-size: 12px;
-    font-weight: 500;
-  }
   .pair {
     display: grid;
     grid-template-columns: 1fr 1fr;
@@ -903,54 +1313,24 @@
   }
   .linklike {
     margin-left: 6px;
-    color: var(--danger);
+    color: var(--accent-2);
     font-size: 12.5px;
+  }
+  .linklike.danger {
+    color: var(--danger);
   }
   .linklike:hover {
     text-decoration: underline;
-  }
-  .account {
-    margin-top: 12px;
-  }
-  .account .note {
-    margin-top: 8px;
+    text-underline-offset: 2px;
   }
   .buttons.lib {
     margin-top: 12px;
-  }
-  .check {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    margin-top: 12px;
-    color: var(--text-2);
-    font-size: 13px;
-    cursor: pointer;
-  }
-  .check input {
-    accent-color: var(--accent);
-  }
-  .check small {
-    color: var(--text-3);
-    font-size: 12px;
-  }
-  /* (A setting with a line under it explaining it.) */
-  .check.two {
-    align-items: flex-start;
-  }
-  .check.two input {
-    margin-top: 3px;
-  }
-  .check.two small {
-    display: block;
-    margin-top: 2px;
-    line-height: 1.45;
   }
   .steps {
     margin: 10px 0 0;
   }
   .howto {
-    margin-top: 10px;
+    margin-top: 12px;
     color: var(--text-2);
     font-size: 12.5px;
     line-height: 1.6;
@@ -975,31 +1355,11 @@
     margin: 8px 0 0;
     color: var(--text-3);
   }
-  @media (max-width: 560px) {
-    .pair {
-      grid-template-columns: 1fr;
-    }
-    /* (Its label above it: a narrow window has no room beside it.) */
-    .mode {
-      flex-direction: column;
-      align-items: stretch;
-      gap: 6px;
-      width: 100%;
-    }
-    .mode select {
-      width: 100%;
-      height: 36px;
-    }
-    h3 small {
-      flex-basis: 100%;
-      padding-left: 23px;
-    }
-  }
   .error {
     display: flex;
     align-items: center;
     gap: 8px;
-    margin: 4px 0 0;
+    margin: 14px 0 0;
     padding: 10px 12px;
     border-radius: 10px;
     background: rgb(255 93 108 / 0.1);
@@ -1011,13 +1371,14 @@
     align-items: center;
     justify-content: flex-end;
     gap: 8px;
-    padding: 16px 24px 20px;
+    padding: 14px 24px 18px;
     border-top: 1px solid var(--border);
   }
   .grow {
     flex: 1;
   }
-  /* Playback: the order sources are tried in */
+
+  /* ── Playback: the order sources are tried in ── */
   .order {
     display: grid;
     gap: 6px;
@@ -1128,12 +1489,6 @@
     align-items: baseline;
     gap: 4px 12px;
   }
-  h4 {
-    margin: 18px 0 0;
-    color: var(--text-2);
-    font-size: 12.5px;
-    font-weight: 600;
-  }
   .keys {
     display: inline-flex;
     align-items: center;
@@ -1154,13 +1509,94 @@
     font-size: 11.5px;
   }
 
+  /* ── Narrower: the sections as chips above them ── */
+  @media (max-width: 860px) {
+    .settings {
+      width: min(640px, calc(100vw - 24px));
+    }
+    .toc {
+      display: none;
+    }
+    .chips {
+      display: flex;
+      flex: none;
+      gap: 6px;
+      padding: 10px 20px;
+      overflow-x: auto;
+      border-bottom: 1px solid var(--border);
+      scrollbar-width: none;
+    }
+    .chips::-webkit-scrollbar {
+      display: none;
+    }
+    .chips button {
+      flex: none;
+      padding: 6px 12px;
+      border: 1px solid var(--border-2);
+      border-radius: 99px;
+      color: var(--text-2);
+      font-size: 12.5px;
+      font-weight: 500;
+      white-space: nowrap;
+    }
+    .chips button.on {
+      border-color: var(--accent);
+      background: color-mix(in srgb, var(--accent) 14%, transparent);
+      color: var(--text);
+    }
+    .chips button.danger {
+      color: color-mix(in srgb, var(--danger) 75%, var(--text-2));
+    }
+  }
   @media (max-width: 560px) {
+    header {
+      padding: 14px 12px 12px 16px;
+    }
+    .chips {
+      padding: 10px 16px;
+    }
     .body {
-      padding: 0 16px 12px;
+      padding: 12px 12px 16px;
+    }
+    .card {
+      padding: 16px 14px;
+    }
+    .row {
+      gap: 12px;
+      padding: 12px;
+    }
+    .row-block > .note {
+      padding: 0 12px 12px;
+    }
+    .pair {
+      grid-template-columns: 1fr;
     }
     .side {
       width: auto;
       padding: 0 10px;
+    }
+    /* (Its label above it: a narrow window has no room beside it.) */
+    .mode {
+      flex-direction: column;
+      align-items: stretch;
+      gap: 6px;
+      width: 100%;
+    }
+    .mode select {
+      width: 100%;
+      height: 36px;
+    }
+    /* A row with a button: the button under what it says. */
+    .row:not(.check) {
+      flex-wrap: wrap;
+    }
+    .row:not(.check) .row-text {
+      flex-basis: 100%;
+    }
+    .split {
+      flex-direction: column;
+      align-items: flex-start;
+      gap: 12px;
     }
     /* Phones: the whole screen above the player, not a card floating in it. */
     .settings {

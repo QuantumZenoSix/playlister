@@ -153,7 +153,7 @@ folder's, works either way.
 Either:
 
 - **A backup** (simplest): on the old Playlister, *Settings → Download backup* (with *Include
-  credentials* ticked, to bring your Spotify key and sign-in along); on the new one, *Restore a
+  credentials* on, to bring your Spotify key and sign-in along); on the new one, *Restore a
   backup* on the first screen (or *Settings → Restore from backup…*). Everything comes back as it
   was: the library, play history, every setting and that browser's preferences. When the old music
   folder's path isn't there in the container, your music (`DOCKER_MUSIC_DIR`) plays instead, by itself.

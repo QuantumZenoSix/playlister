@@ -143,7 +143,9 @@ src/                the page (Svelte 5)
                     QueuePanel, SelectionBar, JobStatus, Stats, VersionsDialog (other versions of a
                     song: every source at once, grouped by kind, preview, add after the song), ShareDialog
                     (a playlist as a web page; ShareStorageForm: where pages go, also in Settings'
-                    ShareSettings), and the dialogs (CopiesDialog:
+                    ShareSettings), SettingsDialog (its sections as cards, listed beside them or as chips
+                    above them, the one in view lit; on/off settings as rows with a switch), and the
+                    dialogs (CopiesDialog:
                     what's being copied; InboxDialog: tracks from Spotify into playlists; …)
     charts/         Stats' charts: Columns, Heatmap, Segmented (one whole in parts), Ranked, Card, Scope (what a tile counts)
 Dockerfile          the server in a container (vite preview on 4173; /data and /music mounted)
