@@ -544,8 +544,9 @@ SoundCloud or Spotify), and each links to where it's online; a track that's only
 computer is listed as **Not online**. The page goes to a storage bucket of yours (Amazon S3,
 Cloudflare R2, Backblaze B2, MinIO…, set up once in the Share window or **Settings → Sharing
 playlists**), keeps its address, and follows the playlist as you change it (unless you turn that
-off). Once it's shared, tracks with no working link online get one looked for (another copy's, or a
-clear match on YouTube, Spotify or Bandcamp), linked in your library and on the page. **Stop sharing** deletes it. Or **Download** the page as one file, to send or put anywhere.
+off: its links are kept working either way). Once it's shared, its links are checked, and tracks
+with no working link online get one looked for (another copy's, or a clear match on YouTube,
+Spotify or Bandcamp), linked in your library and on the page. **Stop sharing** deletes it. Or **Download** the page as one file, to send or put anywhere.
 Everything about it, the storage setup included: [Sharing a playlist](sharing.md).
 
 ## Keyboard shortcuts

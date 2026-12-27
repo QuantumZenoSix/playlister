@@ -329,8 +329,11 @@ added; a file is looked for in your music folder):
 - **When a track plays:** its *other* links, so they're known to work before they're needed.
 - **When you ask:** a playlist's ⋯ → **Check links** checks every link of its tracks, one at a time.
   The playlist's header shows how it's going, and how it went.
-- **In the background:** four tracks every half hour, the ones checked longest ago first. That's
+- **In the background:** four tracks every half hour, those of [shared
+  playlists](sharing.md#keeping-the-links-working) first, then the ones checked longest ago. That's
   about 200 tracks a day, so a big library is gone through roughly once a month.
+- **When a playlist is shared:** its links are checked, as *Check links* does. A fix to a shared
+  playlist's track reaches its page (even one whose updates are off).
 
 Each link is checked **at most once a day**: playing a track again, or checking a playlist again,
 doesn't ask again sooner. A link that stopped working and has no replacement yet, or that was

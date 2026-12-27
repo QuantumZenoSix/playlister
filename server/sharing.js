@@ -2,8 +2,11 @@
  * Sharing playlists as web pages (sharepage.js) put in a bucket (s3.js), for people who don't have
  * Playlister. Each shared playlist gets one page there, at an address that stays the same; local
  * files' covers go up beside them once (covers/, named by their content, used by any page). A page
- * is put up again when its playlist changes (looked at every minute, unless you turned that off),
- * and taken down when you stop sharing it.
+ * is put up again when what it shows changed, once the library has been still for a minute (and
+ * links aren't being checked or looked for: at most ten minutes late), so a run of changes is one
+ * upload. With its updates off, a page keeps the playlist as it last showed it (its name, its
+ * tracks and their order: `frozen`), but its tracks' links are kept working (link health's fixes
+ * go up). It's taken down when you stop sharing it.
  *
  * What's shared where: data/shares.json ({ shares: { [playlistId]: { file, url, name, place,
  * sharedAt, updatedAt, hash, covers, auto, error, errorAt } } }), in backups too. `place` is the
@@ -24,7 +27,9 @@ import { spotifyTrackId, spotifyUrl, bandcampUrl } from './links.js';
 import { soundcloudRef } from './soundcloud.js';
 import { videoId, watchUrl } from './youtube.js';
 
-const EVERY = 60_000; // (shared pages looked at, for changes)
+const EVERY = 15_000; // (the library looked at, for changes)
+const QUIET = 60_000; // (pages go up once it's been still this long…)
+const AT_MOST = 10 * 60_000; // (…or this long after the first change, whatever else is going on)
 const RETRY_AFTER = 10 * 60_000; // (a page that failed to go up is tried again)
 const EXT = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'image/gif': 'gif' };
 
@@ -84,16 +89,18 @@ export function pageFile(name) {
  * @param {object} o
  * @param {string} o.dataDir
  * @param {() => Promise<object | null>} o.readStorage the storage settings (settings.json's shareStorage)
- * @param {(playlistId: string) => Promise<{ name, description, tracks: object[] } | null>} o.pageData a
- *   playlist's tracks in order: { title, artist, album, duration, cover: { url } | { local: key } | null,
- *   links, play, note } (shareLinks), or null when there's no such playlist
+ * @param {(playlistId: string, frozen?: { name, description, ids } | null) => Promise<{ name, description, ids, tracks: object[] } | null>} o.pageData
+ *   a playlist's tracks in order: { title, artist, album, duration, cover: { url } | { local: key } | null,
+ *   links, play, note } (shareLinks), or null when there's no such playlist; with `frozen`, those
+ *   tracks (as they are now) under that name
  * @param {(key: string) => Promise<{ file: string, type: string } | null>} o.localCover
  * @param {(playlistId: string, o: { report: (state: object) => void, stop: () => boolean }) => Promise<object>} o.findLinks
  *   looks for links for the playlist's tracks with nothing working online (library.js linkOffline)
  * @param {() => Promise<unknown>} o.version something that's another one when the library changed
  *   (anything in it: a playlist renamed or reordered as much as a track's links)
+ * @param {() => boolean} [o.settling] links are being checked (or fixed) right now: pages wait
  */
-export function createSharing({ dataDir, readStorage, pageData, localCover, version, findLinks = null }) {
+export function createSharing({ dataDir, readStorage, pageData, localCover, version, findLinks = null, settling = () => false }) {
   const recordsFile = path.join(dataDir, 'shares.json');
   let records = {};
   const loaded = (async () => {
@@ -139,11 +146,12 @@ export function createSharing({ dataDir, readStorage, pageData, localCover, vers
 
   /**
    * A playlist's page, for `mode`: 'bucket' (local covers beside it, in covers/), 'file' (local
-   * covers inside it: to download) or 'preview' (from Playlister). → { page(updatedAt), hash,
-   * covers: [{ name, file, type }], data } or null (no such playlist)
+   * covers inside it: to download) or 'preview' (from Playlister); `frozen`: as it last showed the
+   * playlist (see pageData). → { page(updatedAt), hash, covers: [{ name, file, type }], data } or
+   * null (no such playlist)
    */
-  async function build(playlistId, mode, st = null) {
-    const data = await pageData(playlistId);
+  async function build(playlistId, mode, st = null, frozen = null) {
+    const data = await pageData(playlistId, frozen);
     if (!data) return null;
     const covers = new Map(); // name → { name, file, type }
     const local = new Map(); // key → the page's address for it ('' when it has none)
@@ -210,14 +218,22 @@ export function createSharing({ dataDir, readStorage, pageData, localCover, vers
 
   const inWords = (err) => (err instanceof StorageError ? new HttpError(502, `Couldn’t put the page up: ${err.message}`) : err);
 
-  /** Puts (or puts again) a playlist's page up. → its record */
-  async function publish(playlistId, { auto } = {}) {
+  /** The playlist as a page whose updates are off shows it (null: as it is now). */
+  const frozenOf = (rec) => (rec?.auto === false && rec.frozen?.ids ? rec.frozen : null);
+
+  /**
+   * Puts (or puts again) a playlist's page up. `background` (an update nobody asked for just
+   * now): a page whose updates are off keeps the playlist as it showed it (with its tracks' links
+   * as they are now). → its record
+   */
+  async function publish(playlistId, { auto, background = false } = {}) {
     await loaded;
     const st = await storage();
     if (!st) throw new HttpError(409, 'Set up where shared pages go first (Settings → Sharing)');
     let rec = records[playlistId];
     const fresh = !rec || rec.place !== st.place;
-    const built = await build(playlistId, 'bucket', st);
+    const frozen = background && !fresh ? frozenOf(rec) : null;
+    const built = await build(playlistId, 'bucket', st, frozen);
     if (!built) throw new HttpError(404, 'There’s no such playlist');
     const file = fresh ? pageFile(built.data.name) : rec.file;
     const have = new Set(Object.values(records).filter((r) => r.place === st.place).flatMap((r) => r.covers ?? []));
@@ -247,6 +263,8 @@ export function createSharing({ dataDir, readStorage, pageData, localCover, vers
       hash: built.hash,
       covers: built.covers.map((c) => c.name),
       auto: auto ?? (fresh ? true : rec.auto !== false),
+      // What it shows of the playlist (kept, for when its updates are off).
+      frozen: frozen ?? { name: built.data.name, description: built.data.description, ids: built.data.ids },
       error: null,
       errorAt: null,
     };
@@ -309,7 +327,7 @@ export function createSharing({ dataDir, readStorage, pageData, localCover, vers
     })
       .then(async (state) => {
         // (Done once the page has what was found: the Share window then says it's up to date.)
-        if (state.found.length && !cancelled.has(playlistId)) await one(() => catchUp(playlistId, { followsOnly: true })).catch(() => {});
+        if (!cancelled.has(playlistId)) await one(() => catchUp(playlistId)).catch(() => {});
         linking.set(playlistId, { status: 'done', ...state });
       })
       .catch((err) => linking.set(playlistId, { ...linking.get(playlistId), status: 'done', stopped: err?.message ?? 'It stopped' }));
@@ -318,36 +336,45 @@ export function createSharing({ dataDir, readStorage, pageData, localCover, vers
 
   // ── Keeping shared pages up to date ──────────────────────────────────
   /**
-   * Puts a page up again if its playlist changed since it was (updates turned back on, links
-   * found). `followsOnly`: not a page whose updates are off.
+   * Puts a page up again if what it shows changed since it was put up (updates turned back on,
+   * links found, the library changed): as its playlist is now, or, its updates off, as it showed
+   * it (with its tracks' links as they are now). Nothing to do: nothing sent.
    */
-  async function catchUp(playlistId, { followsOnly = false } = {}) {
+  async function catchUp(playlistId) {
     const rec = records[playlistId];
     const st = await storage();
-    if (!rec || !st || rec.place !== st.place || (followsOnly && rec.auto === false)) return;
-    const built = await build(playlistId, 'bucket', st).catch(() => null);
-    if (built && (built.hash !== rec.hash || rec.error)) await publish(playlistId).catch(() => {});
+    if (!rec || !st || rec.place !== st.place) return;
+    const frozen = frozenOf(rec);
+    if (rec.auto === false && !frozen) return; // (shared before pages kept what they showed: as it was)
+    const built = await build(playlistId, 'bucket', st, frozen).catch(() => null);
+    if (built && (built.hash !== rec.hash || rec.error)) await publish(playlistId, { background: true }).catch(() => {}); // (the record says what went wrong)
   }
 
+  // A run of changes (a playlist's links being checked and fixed, its tracks moved about) is one
+  // upload: pages go up once the library has been still for a minute and nothing's being checked
+  // or looked for, or ten minutes after the first change at the latest.
   let seen = null;
+  let changedAt = 0;
+  let pendingSince = 0;
   let timer = null;
+  const linkingNow = () => [...linking.values()].some((l) => l.status === 'running');
   async function tick() {
     await loaded;
     const ids = Object.keys(records);
     if (!ids.length) return;
     const now = await version();
-    const changed = now !== seen;
-    seen = now;
-    const st = await storage();
-    if (!st) return;
+    if (now !== seen) {
+      seen = now;
+      changedAt = Date.now();
+      pendingSince ||= changedAt;
+    }
+    const settled = pendingSince && Date.now() - changedAt >= QUIET && !settling() && !linkingNow();
+    const due = settled || (pendingSince && Date.now() - pendingSince >= AT_MOST);
+    if (due) pendingSince = 0;
     for (const id of ids) {
       const rec = records[id];
-      if (!rec || rec.auto === false || rec.place !== st.place) continue;
-      const retry = rec.error && Date.now() - Date.parse(rec.errorAt) > RETRY_AFTER;
-      if (!changed && !retry) continue;
-      const built = await build(id, 'bucket', st).catch(() => null);
-      if (!built || (built.hash === rec.hash && !rec.error)) continue; // (gone, or nothing new)
-      await publish(id).catch(() => {}); // (the record says what went wrong)
+      const retry = rec?.error && Date.now() - Date.parse(rec.errorAt) > RETRY_AFTER;
+      if (rec && (due || retry)) await catchUp(id);
     }
   }
 
@@ -374,6 +401,7 @@ export function createSharing({ dataDir, readStorage, pageData, localCover, vers
       const tracks = built.data.tracks;
       return {
         storage: Boolean(st),
+        // (current: the page shows the playlist as it is now.)
         share: rec ? { ...recordView(rec, st), current: rec.hash === built.hash } : null,
         // Links looked for, for the tracks not online (once it's shared): how it's going, what's found.
         linking: linking.get(playlistId) ?? null,

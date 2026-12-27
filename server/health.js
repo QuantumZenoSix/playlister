@@ -101,6 +101,7 @@ async function ask(source, row, localCheck) {
  *   replaceLink(id, source, before, after, status) → saved?, localCheck(value), findLocal(row, avoid),
  *   twins(row) → other copies of the song (a promise), isUnlinked(row, source, value),
  *   withoutUnlinked(verdict, row, source), searchers, spotifyCreds(), remember(source, track, verdict),
+ *   priority() → the ids of tracks checked first in the background (a promise: shared playlists'),
  *   userJob() → the auto-link job ({ source, status }) or null,
  *   backupOn() → backup YouTube links wanted, backupCandidates() → tracks that could use one (best
  *   first), needsBackup(row) → whether a track still could
@@ -681,8 +682,12 @@ export function createHealth(deps) {
     sweepTimer = setTimeout(sweep, ms);
     sweepTimer.unref?.();
   }
-  /** Picks a few tracks with links due a check, those checked longest ago first (never: a random few). */
-  function pickForSweep(rows, n = SWEEP_TRACKS, now = Date.now()) {
+  /**
+   * Picks a few tracks with links due a check: those in `first` before the rest (the tracks of
+   * shared playlists: strangers play them, and you might not), then those checked longest ago
+   * (never: a random few).
+   */
+  function pickForSweep(rows, n = SWEEP_TRACKS, now = Date.now(), first = new Set()) {
     const scored = [];
     for (const r of rows) {
       let oldest = Infinity;
@@ -691,10 +696,10 @@ export function createHealth(deps) {
         const c = checks.get(`${r.id}|${s}`);
         oldest = Math.min(oldest, c && c.k === linkKey(s, r[s]) ? c.at : -Math.random());
       }
-      if (oldest < Infinity) scored.push([oldest, r]);
+      if (oldest < Infinity) scored.push([oldest, r, first.has(r.id) ? 0 : 1]);
     }
     return scored
-      .sort((a, b) => a[0] - b[0])
+      .sort((a, b) => a[2] - b[2] || a[0] - b[0])
       .slice(0, n)
       .map(([, r]) => r);
   }
@@ -704,7 +709,7 @@ export function createHealth(deps) {
       // (Not while there's work to do: only items waiting for a service, which don't stop the rest.)
       if (!working && nextIndex() < 0 && !(job?.status === 'running')) {
         const rows = (await db.load())?.tracks.rows ?? [];
-        const pick = pickForSweep(rows);
+        const pick = pickForSweep(rows, SWEEP_TRACKS, Date.now(), (await deps.priority?.().catch(() => null)) ?? new Set());
         enqueue(pick.flatMap((r) => HEALTH_SOURCES.filter((s) => due(r, s)).map((s) => ({ kind: 'check', trackId: r.id, source: s, why: 'sweep' }))));
         // One backup YouTube link looked for, when that's wanted.
         const next = (await deps.backupOn()) ? await nextBackup() : null;

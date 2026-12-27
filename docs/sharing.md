@@ -14,6 +14,7 @@ needed.
 
 - [Sharing one](#sharing-one)
 - [Links for tracks that aren't online](#links-for-tracks-that-arent-online)
+- [Keeping the links working](#keeping-the-links-working)
 - [What's on the page](#whats-on-the-page)
 - [Setting up where pages go](#setting-up-where-pages-go)
 - [Downloading the page instead](#downloading-the-page-instead)
@@ -29,18 +30,22 @@ On a playlist, the **Share** button (beside ⋯; on a phone, ⋯ → *Share…*)
   videos their owner keeps on YouTube), and how many are only on your computer or only have links
   that stopped working.
 - The first time, it asks where pages go ([below](#setting-up-where-pages-go)). After that,
-  **Share** puts the page up and copies its link, then looks for links for the tracks that have
-  none working online ([below](#links-for-tracks-that-arent-online)).
+  **Share** puts the page up and copies its link, then checks the playlist's links and looks for
+  links for the tracks that have none working online ([below](#links-for-tracks-that-arent-online)).
 - Once shared, the window shows the link (**Copy**, **Open**), whether the page is up to date, and
-  **Update the page when the playlist changes** (on at first): Playlister looks every minute, and
-  puts the page up again when the playlist changed (renamed, tracks added, removed or moved, links
-  fixed). Turned off, the window says when the playlist has changed since, with **Update now**.
+  **Update the page when the playlist changes** (on at first): the page is put up again when what
+  it shows changed (the playlist renamed, tracks added, removed or moved, links fixed), once your
+  library has been still for a minute. A run of changes (a playlist's links being checked and
+  fixed, tracks dragged about) is one upload, and it's never more than ten minutes late.
+- Turned off, the page keeps the playlist as it showed it (its name, description and tracks), and
+  the window says when the playlist has changed since, with **Update now**. Its links are still
+  [kept working](#keeping-the-links-working) either way.
 - The address stays the same for as long as the playlist is shared, whatever changes.
 - **Stop sharing** deletes the page: its link stops working for everyone. Sharing it again later
   gives it a new address.
 - **Preview** opens the page as it would be, from Playlister, without sharing anything.
 
-![The Share window for "Sunday Morning" just after sharing it: 11 of its 16 tracks play in the page and 5 more link out; a link was found for the one track that wasn't online ("Under the Elder Tree", on YouTube), linked in the library and on the page; the page's link with Copy and Open, up to date, and updated when the playlist changes](images/share-dialog.webp)
+![The Share window for "Sunday Morning" just after sharing it: 11 of its 16 tracks play in the page and 5 more link out; its 37 links were checked and all work, and a link was found for the one track that wasn't online ("Under the Elder Tree", on YouTube), linked in the library and on the page; the page's link with Copy and Open, up to date, and updated when the playlist changes (links that stop working are fixed on it either way)](images/share-dialog.webp)
 
 The Share button is tinted while a playlist is shared. Every shared page is also listed in
 **Settings → Sharing playlists**, to open, copy or stop sharing, including those whose playlist
@@ -48,10 +53,11 @@ you've since deleted (they stay online until you stop sharing them).
 
 ## Links for tracks that aren't online
 
-Right after a playlist is shared, Playlister goes through its tracks that have no working link
-online (only a local file, no link at all, or links that [stopped
-working](sources-and-playback.md#links-that-stop-working)) and looks for one, a track at a time,
-in the background:
+Right after a playlist is shared, Playlister first checks its links (as ⋯ → [Check
+links](sources-and-playback.md#links-that-stop-working) does, after any other check under way),
+so what stopped working is replaced before anyone opens the page. Then it goes through its tracks
+that still have no working link online (only a local file, no link at all, or links that stopped
+working with no replacement) and looks for one, a track at a time, in the background:
 
 1. **Another copy of the song** in your library with a link that works: that link.
 2. Else a search of **YouTube**, then **Spotify** (with the [API key](spotify.md)), then
@@ -62,11 +68,32 @@ in the background:
 
 What's found is linked to the track in your library (it plays from there in Playlister too, and
 an entry about its broken link on Home's *Broken links* shows what replaced it), and the page is
-put up again with it (if it follows its playlist; else **Update now** does). The Share window says
-how it's going and what it found, by title and source; tracks with no clear match stay marked
-**Not online** on the page. **Look again** (in the Share window, while some are left) looks once
-more, for instance after you added tracks, or when a service asked Playlister to wait (it stops
-there, and says so).
+put up again with it, even with its updates off. The Share window says how it's going (*Checking
+its links…*, then *Looking for links…*) and what came of it: how many links it checked and how
+many had stopped working, and the links found, by title and source; tracks with no clear match
+stay marked **Not online** on the page. **Look again** (in the Share window, while some are left)
+checks and looks once more, for instance after you added tracks, or when a service asked
+Playlister to wait (it stops there, and says so).
+
+## Keeping the links working
+
+Links stop working: videos are taken down, albums leave Spotify, Bandcamp pages go.
+[Link health](sources-and-playback.md#links-that-stop-working) checks your links and replaces
+those that stopped, and shared pages follow what it does:
+
+- **Shared playlists' tracks are checked first** in its background checks (visitors may play
+  tracks you never do), and a playlist's links are all checked when it's first shared.
+- **A fix reaches every page with that track**, since a page is made from your library: the new
+  link goes up, and a link that stopped working with no replacement comes off (the track then
+  links to its other sources, or shows **No working link**). Pages that don't have the track are
+  left alone.
+- **Pages with updates off get these fixes too**, and only these: they keep the playlist's name,
+  description and tracks as they showed them.
+- Fixes go up with the rest of the page's changes, once your library has been still for a minute,
+  so a playlist's links being checked and fixed one after another is one upload.
+
+A visitor's page can't tell Playlister that something didn't play for them (it's a file in a
+bucket, with nothing to send to): what keeps it working is these checks.
 
 ## What's on the page
 
@@ -211,7 +238,8 @@ either way.
   browser (full tracks when they are). The page says so when it plays one.
 - **Bandcamp** tracks are links: Bandcamp's own player needs a track number the page doesn't have.
 - **A video whose owner keeps it on YouTube** is a link, not played in the page.
-- Updates follow within a minute while Playlister is running. Pages already shared stay online if
+- Updates follow once your library has been still for a minute (ten minutes at most), while
+  Playlister is running. Pages already shared stay online if
   you remove the storage settings (Playlister can't update or delete them until it's set up
   again), or if Playlister stops.
 - Changing the storage (another bucket or folder) doesn't move pages already shared: their Share

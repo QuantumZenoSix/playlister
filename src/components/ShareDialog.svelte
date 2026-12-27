@@ -61,6 +61,16 @@
   }
   const LABEL = { youtube: 'YouTube', spotify: 'Spotify', bandcamp: 'Bandcamp' };
   const listed = (found) => found.map((f) => `“${f.title}” (${LABEL[f.source] ?? f.source})`).join(', ');
+  /** What the link check found: "Checked its 45 links: 2 had stopped working, 1 replaced." */
+  function checkedText(c) {
+    if (!c.links) return '';
+    const broken = c.broken
+      ? `${c.broken === 1 ? 'one had' : `${c.broken} had`} stopped working${c.replaced ? `, ${c.replaced} replaced` : ''}`
+      : c.links === 1
+        ? 'it works'
+        : 'they all work';
+    return `Checked its ${plural(c.links, 'link')}: ${broken}.`;
+  }
   /** "the track", "the 3 tracks", "1 of the 3 tracks" */
   const foundOf = (l) =>
     l.found.length === l.total ? (l.total === 1 ? 'the track' : `the ${l.total} tracks`) : `${l.found.length} of the ${l.total} tracks`;
@@ -213,17 +223,27 @@
           <p class="loading">Looking at the playlist…</p>
         {/if}
 
-        {#if share && linking?.status === 'running'}
+        {#if share && linking?.status === 'running' && linking.phase === 'checking'}
+          <p class="note" aria-live="polite">
+            <Icon name="pulse" />Checking its links, so what’s stopped working is fixed before anyone opens it…
+            {#if linking.of}{linking.checked} of {linking.of}{/if}
+          </p>
+        {:else if share && linking?.status === 'running'}
           <p class="note" aria-live="polite">
             <Icon name="sparkles" />Looking for links for the {linking.total ? plural(linking.total, 'track') : 'tracks'} not online
             (another copy in your library, else a clear match on YouTube, Spotify or Bandcamp)…
             {#if linking.total}{linking.done} of {linking.total}{/if}{#if linking.found.length}: found {linking.found.length} so far{/if}
           </p>
-        {:else if share && linking?.status === 'done' && linking.total}
-          <p class={['note', { ok: linking.found.length }]} aria-live="polite">
-            <Icon name={linking.found.length ? 'check' : 'sparkles'} />
+        {:else if share && linking?.status === 'done' && (linking.total || linking.checked)}
+          <p class={['note', { ok: linking.found.length || (linking.checked && !linking.total) }]} aria-live="polite">
+            <Icon name={linking.found.length || !linking.total ? 'check' : 'sparkles'} />
             <span>
-              {#if linking.found.length}
+              {#if linking.checked}
+                {checkedText(linking.checked)}
+              {/if}
+              {#if !linking.total}
+                <!-- (every track has a working link: nothing to look for) -->
+              {:else if linking.found.length}
                 Found {linking.found.length === 1 ? 'a link' : 'links'} for {foundOf(linking)} not online: {listed(linking.found)}.
                 {linking.found.length === 1 ? 'It’s' : 'They’re'} linked in your library too{share.auto ? ', and on the page' : ' (Update now puts them on the page)'}.
                 {#if linking.total > linking.found.length}The other {linking.total - linking.found.length === 1 ? 'one stays' : `${linking.total - linking.found.length} stay`} marked
@@ -264,13 +284,15 @@
             <p class="note ok"><Icon name="check" />Up to date (updated {fmtAgo(share.updatedAt)})</p>
           {:else}
             <p class="note">
-              <Icon name="clock" />The playlist changed since {fmtAgo(share.updatedAt)}{share.auto ? ': the page follows within a minute' : ''}.
+              <Icon name="clock" />The playlist changed since {fmtAgo(share.updatedAt)}{share.auto
+                ? ': the page follows once it’s been still for a minute'
+                : ': Update now puts that on the page'}.
             </p>
           {/if}
           {#if share.here}
             <label class="check">
               <input type="checkbox" checked={share.auto} disabled={busy === 'auto'} onchange={(e) => setAuto(e.currentTarget.checked)} />
-              <span>Update the page when the playlist changes</span>
+              <span>Update the page when the playlist changes <small>(links that stop working are fixed on it either way)</small></span>
             </label>
           {/if}
         {:else if storage && !setup}
@@ -280,7 +302,7 @@
           </p>
           <label class="check">
             <input type="checkbox" bind:checked={auto} />
-            <span>Update the page when the playlist changes</span>
+            <span>Update the page when the playlist changes <small>(links that stop working are fixed on it either way)</small></span>
           </label>
         {/if}
 
@@ -469,6 +491,10 @@
   }
   .check input {
     accent-color: var(--accent);
+  }
+  .check small {
+    color: var(--text-3);
+    font-size: 12px;
   }
   .setup {
     display: flex;

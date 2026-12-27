@@ -1425,6 +1425,8 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, musicM
     backupOn,
     backupCandidates,
     needsBackup: async (r) => (await backupNeed(r)) != null,
+    // (Shared playlists' tracks first in the background checks: see sharing below.)
+    priority: () => sharedTrackIds(),
   });
   /** Links you set (or removed) on tracks: an entry for one that had stopped working is put right. */
   const linkedByYou = (changes) => {
@@ -1432,14 +1434,19 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, musicM
   };
 
   // ── Sharing playlists as web pages (sharing.js) ────────────────────────
-  /** A playlist's tracks for its shared page: names, covers, and the links that work (or null). */
-  async function sharePageData(playlistId) {
+  /**
+   * A playlist's tracks for its shared page: names, covers, and the links that work (or null).
+   * `frozen` ({ name, description, ids }): the playlist as its page last showed it (one whose
+   * updates are off), with its tracks as they are now (their links fixed, say).
+   */
+  async function sharePageData(playlistId, frozen = null) {
     const data = await db.load();
-    const list = data?.playlists.rows.find((p) => p.id === playlistId);
-    if (!list) return null;
+    const list = frozen ?? data?.playlists.rows.find((p) => p.id === playlistId);
+    if (!data || !list) return null;
     const { musicDir } = await config();
     const byId = new Map(data.tracks.rows.map((t) => [t.id, t]));
-    const rows = data.entries.rows.filter((e) => e.playlist_id === playlistId).map((e) => byId.get(e.track_id)).filter(Boolean);
+    const ids = frozen ? frozen.ids : data.entries.rows.filter((e) => e.playlist_id === playlistId).map((e) => e.track_id);
+    const rows = ids.map((id) => byId.get(id)).filter(Boolean);
     // (Whether local files are there, from the saved folder scan: see snapshot.)
     if (rows.some((r) => r.local) && (await musicDirFound(musicDir))) await files.loadIndex(musicDir);
     await covers.ready;
@@ -1457,7 +1464,49 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, musicM
         };
       }),
     );
-    return { name: list.name, description: list.description ?? '', tracks };
+    return { name: list.name, description: list.description ?? '', ids: rows.map((r) => r.id), tracks };
+  }
+  /** The tracks of shared playlists (checked first in the background: health.js). */
+  async function sharedTrackIds() {
+    const shared = new Set(Object.keys(sharing.urls()));
+    if (!shared.size) return new Set();
+    return new Set(((await db.load())?.entries.rows ?? []).filter((e) => shared.has(e.playlist_id)).map((e) => e.track_id));
+  }
+  /**
+   * After a playlist is first shared: its links checked (link health's playlist check, after any
+   * other under way: what's broken is replaced where it can be), then links looked for, for its
+   * tracks that have none working online (linkOffline). `report` follows along: phase 'checking'
+   * (checked, of) then 'finding' (linkOffline's state); the result has `checked` ({ links, broken,
+   * replaced }) when the check ran.
+   */
+  async function afterShare(playlistId, { report = () => {}, stop = () => false } = {}) {
+    let checked = null;
+    let job = null;
+    // (Link health checks one playlist at a time: another's check under way (another playlist
+    // shared a moment ago, or one you started) is waited for, then this one's.)
+    for (let tries = 0; !job && tries < 2 && !stop(); tries++) {
+      try {
+        job = await health.checkPlaylist({ playlistId });
+      } catch (err) {
+        if (err?.status !== 409) break;
+        report({ phase: 'checking', checked: 0, of: 0, total: 0, done: 0, found: [], stopped: '' });
+        while (health.job()?.status === 'running' && !stop()) await sleep(1000);
+      }
+    }
+    if (job) {
+      report({ phase: 'checking', checked: job.done, of: job.total, total: 0, done: 0, found: [], stopped: '' });
+      for (;;) {
+        const v = health.job();
+        if (!v || v.id !== job.id || v.status !== 'running' || stop()) {
+          if (v?.id === job.id) checked = { links: v.links, broken: v.broken, replaced: v.replaced };
+          break;
+        }
+        report({ phase: 'checking', checked: v.done, of: v.total, total: 0, done: 0, found: [], stopped: '' });
+        await sleep(1000);
+      }
+    }
+    const state = await linkOffline(playlistId, { report: (st) => report({ phase: 'finding', checked, ...st }), stop });
+    return { phase: 'finding', checked, ...state };
   }
   /**
    * A playlist's tracks with nothing working online: a link looked for each (health.js linkTrack:
@@ -1495,7 +1544,9 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, musicM
     readStorage: async () => shareStorageOf(await readSettings()),
     pageData: sharePageData,
     localCover: (key) => covers.byKey(key),
-    findLinks: linkOffline,
+    findLinks: afterShare,
+    // (Links being checked or fixed in a playlist: its page waits until that's done.)
+    settling: () => health.job()?.status === 'running',
     // (The library in memory is another object after every change, of any table.)
     version: () => db.load(),
   });

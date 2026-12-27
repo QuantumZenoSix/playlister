@@ -221,11 +221,18 @@ compose.yaml        the same with Docker Compose (PLAYLISTER_PASSWORD, volumes)
   database's in-memory copy as its change signal): `sharepage.js` renders the page; local covers go
   up once, beside the pages, named by their content (`covers/<sha1>.jpg`), and are deleted when no
   page uses them. A page is rendered with a fixed date for its hash, and put up again only when
-  that changes: every minute when the library changed (any table), for pages with `auto` on, and
-  ten minutes after a failure. After a first share, its tracks with no working link online get one
-  looked for (`library.js` `linkOffline` → `health.linkTrack`: `findReplacement`'s twins, then a
-  clear match that plays on YouTube, Spotify, Bandcamp); its progress is the Share window's
-  `linking`, and it's done once the page has what was found. Records (`shares.json`) carry the storage's `place` (endpoint,
+  that changes (`catchUp`): the library is looked at every 15 s, and pages go up once it's been
+  still for a minute with no link check or link search running (`settling`), or ten minutes after
+  the first change; a failed upload is tried again ten minutes later. Each record keeps `frozen`
+  (the name, description and track ids the page last showed from the live playlist): a page with
+  `auto` off is rebuilt from it in the background, its tracks' links as they are now, so link
+  health's fixes reach it but renames and reorders don't (`pageData(id, frozen)`). After a first
+  share, `library.js` `afterShare` runs link health's playlist check (after any other under way),
+  then looks for links for the tracks with none working online (`linkOffline` →
+  `health.linkTrack`: `findReplacement`'s twins, then a clear match that plays on YouTube, Spotify,
+  Bandcamp); its progress is the Share window's `linking` (`phase` checking, then finding), and
+  it's done once the page has what came of it. Link health's sweep picks shared playlists' tracks
+  first (`deps.priority`: `sharedTrackIds`). Records (`shares.json`) carry the storage's `place` (endpoint,
   bucket, folder): a page shared elsewhere isn't updated or deleted from here. `s3.js` signs with
   Signature Version 4 (checked against AWS's published examples) and speaks path-style to any
   endpoint, virtual-hosted to Amazon. The preview (`GET /api/share-preview/:id`) is served without
