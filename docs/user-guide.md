@@ -506,8 +506,12 @@ A backup is saved before anything changes.
   remembered searches, the music-folder scan, and what this browser keeps for itself (layout,
   volume, which players show, what was playing, the waveforms it measured). Details in
   [Your data and privacy](data-and-privacy.md#backups).
-- **Restore from backup…** loads one: the library, every setting and this browser's preferences go
-  back to the backup's (what's there now is saved to `data/backups/` first). If the backup's local
+- **Restore from backup…** loads one: everything (the library, every setting and this browser's
+  preferences go back to the backup's), or **only the settings and what Playlister had fetched**
+  (covers, artists' pictures, genres, lookups: no tracks or playlists), say to set up afresh from a
+  Spotify export without fetching it all again. On the computer the backup was made on, tick that
+  it is: the waits services asked for come back too. (What's there now is saved to `data/backups/`
+  first.) If the backup's local
   music folder isn't on this computer: in Docker, your music (`DOCKER_MUSIC_DIR`) plays instead;
   otherwise you're told, and can choose it in Settings.
 - **Settings → Start over…** erases the library and sets it up again from a new Spotify export or

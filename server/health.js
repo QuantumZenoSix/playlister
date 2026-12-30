@@ -898,12 +898,48 @@ export function createHealth(deps) {
       await saving;
       return log.length ? Buffer.from(logText()) : null;
     },
-    /** From a backup: its log (or none). Check times stay: they're per link. */
-    async restore(text) {
+    /**
+     * For backups: backup YouTube links' record (null when there's none). Not a cache: it knows
+     * the links it added (for "Remove the ones it added") and the tracks you took them off (not
+     * added again).
+     */
+    rawBackups: async () => {
+      await ready;
+      return Object.keys(backups.tried).length || Object.keys(backups.added).length ? JSON.stringify(backups) + '\n' : null;
+    },
+    /** From a backup, settings and caches only: when each link was last checked. */
+    async restoreChecks(savedChecks) {
+      await ready;
+      if (!isObject(savedChecks?.checks)) return;
+      checks = new Map();
+      for (const [key, v] of Object.entries(savedChecks.checks)) {
+        if (Array.isArray(v) && v.length >= 3) checks.set(key, { k: String(v[0]), at: Number(v[1]) * 1000, ok: v[2] === 1 });
+      }
+      saveChecksSoon();
+    },
+    /**
+     * From a backup: its log (or none), its backup links' record (or none), and when each link was
+     * last checked (or, without, the times here stay: they're per link). Replacements for links
+     * found broken in the last week are looked for again (a restore loses those waiting to be).
+     */
+    async restore(text, backupLinks = null, savedChecks = null) {
       await ready;
       cancelJob();
+      // (When each link was last checked, as the backup had it: not all checked again at once.)
+      if (isObject(savedChecks?.checks)) {
+        checks = new Map();
+        for (const [key, v] of Object.entries(savedChecks.checks)) {
+          if (Array.isArray(v) && v.length >= 3) checks.set(key, { k: String(v[0]), at: Number(v[1]) * 1000, ok: v[2] === 1 });
+        }
+      }
       log = text ? parseLog(text) : [];
       await saveLog();
+      backups = { tried: isObject(backupLinks?.tried) ? backupLinks.tried : {}, added: isObject(backupLinks?.added) ? backupLinks.added : {} };
+      await saveBackups();
+      const recent = log.filter((e) => !e.how && e.problem && Date.now() - when(e.found_at) < WEEK);
+      replacing = new Set(recent.map((e) => e.id));
+      saveChecksSoon();
+      if (recent.length && !stopped) enqueue(recent.map((e) => ({ kind: 'replace', trackId: e.track_id, source: e.source, entryId: e.id })));
     },
     // (For tests.)
     _: { due, pickForSweep, checks: () => checks, log: () => log, holds, backups: () => backups, sweep, work },

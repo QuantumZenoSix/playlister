@@ -337,7 +337,8 @@ class Store {
 
   setup = (body) => this.#write('/setup', 'POST', body);
   importApply = (body) => this.#write('/import/apply', 'POST', body);
-  restore = (file) => this.#write('/backup/restore', 'POST', file, { raw: true });
+  restore = (file, { mode = 'all', sameMachine = false } = {}) =>
+    this.#write(`/backup/restore?mode=${mode === 'settings' ? 'settings' : 'all'}${sameMachine ? '&sameMachine=1' : ''}`, 'POST', file, { raw: true });
   saveSettings = (body) => this.#write('/settings', 'PUT', body);
 
   createTrack = (fields) => this.#write('/tracks', 'POST', fields);

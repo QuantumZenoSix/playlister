@@ -52,6 +52,7 @@ export const ui = $state({
   versions: null, // other versions of a track (VersionsDialog): { trackId, playlistId }
   share: null, // sharing a playlist as a web page (ShareDialog): { playlistId }
   syncSetup: null, // Spotify Sync from Settings (SyncSetupDialog): { mode: 'enable' | 'again' | 'add' }
+  restore: null, // restoring a backup (RestoreDialog): { file, resolve } → { mode, sameMachine } or null
   review: false, // auto-link (YouTube / Spotify) review
   spotifyConnect: null, // { then } — asks for a Spotify API key, then runs then()
   prompt: null, // { title, message, link: { href, label }, value, placeholder, confirm, danger, resolve }
@@ -175,4 +176,4 @@ export function closeMenu() {
 }
 
 export const anyDialogOpen = () =>
-  Boolean(ui.track || ui.settings || ui.startOver || ui.autoLink || ui.batch || ui.picker || ui.prompt || ui.linkSearch || ui.versions || ui.share || ui.syncSetup || ui.review || ui.spotifyConnect || ui.importer || ui.history || ui.inbox || ui.shortcuts || ui.copies || ui.coverPicker || ui.coverView);
+  Boolean(ui.track || ui.settings || ui.startOver || ui.autoLink || ui.batch || ui.picker || ui.prompt || ui.linkSearch || ui.versions || ui.share || ui.syncSetup || ui.restore || ui.review || ui.spotifyConnect || ui.importer || ui.history || ui.inbox || ui.shortcuts || ui.copies || ui.coverPicker || ui.coverView);

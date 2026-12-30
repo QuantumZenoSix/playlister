@@ -44,7 +44,7 @@ import { judgeBandcamp, pickBandcamp, rankBandcamp, searchBandcamp } from './ban
 import { soundcloudCheck, soundcloudLink, soundcloudUrl } from './soundcloud.js';
 import { createArtCache } from './art.js';
 import * as spotifyUser from './spotifyuser.js';
-import { LONG_WAIT, currentLimits, fmtWait, keepLimitsIn, labelOf } from './limits.js';
+import { LONG_WAIT, adoptLimits, currentLimits, fmtWait, keepLimitsIn, labelOf, liveLimits } from './limits.js';
 import { HttpError, expandHome, isInside, isObject, sleep, tildify, unzipLimited, writeAtomic } from './util.js';
 
 /** The sources a track can play from, in the usual order (also the Sources column's). */
@@ -262,6 +262,11 @@ function rewritePlaylist(entries, playlistId, fn) {
   others.splice(first < 0 ? others.length : first, 0, ...fn(own));
   entries.rows = others;
 }
+
+// Caches a backup keeps (see backupZip), in .cache: their files, and the pictures' names.
+const CACHE_FILES = ['artist-genres.json', 'spotify-pages.json', 'link-checks.json', 'fill-tried.json'];
+const PICTURE_FILE = { art: /^[0-9a-f]{20}\.(jpg|png|webp|gif|none)$/, 'artist-art': /^(?:[0-9a-f]{16}\.(jpg|png|webp|gif)|index\.json)$/ };
+const PICTURES_MAX = 100_000_000;
 
 // ── The sidebar tree: folders and playlists ordered together under a parent ──
 
@@ -662,10 +667,43 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, musicM
     if (inboxCsv) entries['inbox.csv'] = new Uint8Array(inboxCsv);
     const healthCsv = await health.raw();
     if (healthCsv) entries['link-health.csv'] = new Uint8Array(healthCsv);
+    const backupLinks = await health.rawBackups();
+    if (backupLinks) entries['backup-links.json'] = strToU8(backupLinks);
     const shared = await sharing.raw();
     if (shared) entries['shares.json'] = strToU8(shared);
     const synced = await sync.raw();
     if (synced) entries['spotify-sync.json'] = strToU8(synced);
+    // What took fetching, one thing at a time and some slowly: artists' genres, Spotify's pages
+    // behind the clickable names, when each link was last checked, lookups that found nothing, and
+    // (up to 100 MB) local files' covers and artists' pictures. A restore puts them back, so they
+    // aren't fetched all over again. (Pictures go in as they are: they don't compress.)
+    for (const name of CACHE_FILES) {
+      const buf = await fsp.readFile(path.join(dataDir, '.cache', name)).catch(() => null);
+      if (buf) entries[`cache/${name}`] = new Uint8Array(buf);
+    }
+    const pictures = [];
+    let pictureBytes = 0;
+    for (const sub of ['art', 'artist-art']) {
+      for (const name of await fsp.readdir(path.join(dataDir, '.cache', sub)).catch(() => [])) {
+        const file = path.join(dataDir, '.cache', sub, name);
+        const st = await fsp.stat(file).catch(() => null);
+        if (st?.isFile() && PICTURE_FILE[sub].test(name)) {
+          pictures.push([`cache/${sub}/${name}`, file]);
+          pictureBytes += st.size;
+        }
+      }
+    }
+    // The waits services asked for (Spotify, YouTube, Bandcamp…): a restore on this same computer
+    // can take them back, so it doesn't ask again too soon (and get made to wait longer).
+    const waits = liveLimits();
+    if (waits) entries['limits.json'] = json(waits);
+    const picturesIncluded = pictureBytes <= PICTURES_MAX;
+    if (picturesIncluded) {
+      for (const [key, file] of pictures) {
+        const buf = await fsp.readFile(file).catch(() => null);
+        if (buf) entries[key] = [new Uint8Array(buf), { level: 0 }];
+      }
+    }
     if (isObject(prefs)) entries['ui-prefs.json'] = json(prefs);
     entries['manifest.json'] = json({
       app: 'playlister',
@@ -676,6 +714,8 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, musicM
       folders: data?.folders.rows.length ?? 0,
       spotifyApiIncluded: Boolean(includeSecrets && spotifyApi),
       shareStorageIncluded: Boolean(includeSecrets && shareStorage),
+      // (Over 100 MB of covers and artists' pictures: left out, fetched again after a restore.)
+      picturesIncluded,
       files: Object.keys(entries).sort(),
     });
     return zipSync(entries, { level: 6, mtime: new Date() });
@@ -2936,12 +2976,15 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, musicM
         await db.replace(next);
         await sync.reset();
       });
-      // Matches and search results belonged to the old library.
+      // Matches and search results belonged to the old library. (No old library, a fresh install:
+      // what's there was fetched for this one, or came from a backup's caches: it stays.)
       job = null;
       quiet = null;
-      memory = {};
-      tried = new Set();
-      await Promise.all([saveReview(), saveMemory({ replace: true }), health.reset()]);
+      if (current) {
+        memory = {};
+        tried = new Set();
+        await Promise.all([saveReview(), saveMemory({ replace: true }), health.reset()]);
+      } else await saveReview();
       kickFill();
       await writeSettings({ library: info });
       // (Spotify Sync: its first sync starts now; the page follows its progress.)
@@ -3003,11 +3046,18 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, musicM
       return { name, csv: lines.join('\r\n') + '\r\n', playlists: lists.length, tracks };
     },
 
-    async restore(buffer) {
+    /**
+     * Restores a backup (a zip). `mode`: 'all' (the library, and everything with it), or
+     * 'settings' (settings, this browser's preferences and what was fetched, the caches: no tracks
+     * or playlists, nor what goes with them). `sameMachine`: made on this same computer, so the
+     * waits services asked for still apply here (they're taken back).
+     */
+    async restore(buffer, { mode = 'all', sameMachine = false } = {}) {
+      const everything = mode !== 'settings';
       let zip;
       try {
         // (Only the files a backup has, and not one that unpacks to more than 500 MB: a zip bomb.)
-        zip = unzipLimited(new Uint8Array(buffer), (n) => !n.startsWith('__MACOSX') && /\.(csv|json)$/i.test(n));
+        zip = unzipLimited(new Uint8Array(buffer), (n) => !n.startsWith('__MACOSX') && (/\.(csv|json)$/i.test(n) || /(?:^|\/)cache\/(art|artist-art)\/[^/]+$/.test(n)));
       } catch {
         throw new HttpError(400, 'That isn’t a valid zip file');
       }
@@ -3018,26 +3068,33 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, musicM
       };
       const t = find('tracks.csv');
       const p = find('playlists.csv');
-      if (!t || !p) throw new HttpError(400, 'That zip isn’t a Playlister backup (no tracks.csv / playlists.csv inside)');
-      const table = (name, file) => {
-        const buf = find(file);
-        return buf ? parseTable(name, strFromU8(buf)) : emptyDb()[name];
-      };
-      const next = {
-        tracks: parseTable('tracks', strFromU8(t)),
-        playlists: parseTable('playlists', strFromU8(p)),
-        entries: table('entries', 'playlist_tracks.csv'),
-        folders: table('folders', 'folders.csv'),
-        removed: table('removed', 'removed.csv'),
-      };
-      if (next.tracks.rows.some((r) => !r.id) || next.playlists.rows.some((r) => !r.id)) {
-        throw new HttpError(400, 'That backup looks damaged (rows without ids)');
+      let next = null;
+      if (everything) {
+        if (!t || !p) throw new HttpError(400, 'That zip isn’t a Playlister backup (no tracks.csv / playlists.csv inside)');
+        const table = (name, file) => {
+          const buf = find(file);
+          return buf ? parseTable(name, strFromU8(buf)) : emptyDb()[name];
+        };
+        next = {
+          tracks: parseTable('tracks', strFromU8(t)),
+          playlists: parseTable('playlists', strFromU8(p)),
+          entries: table('entries', 'playlist_tracks.csv'),
+          folders: table('folders', 'folders.csv'),
+          removed: table('removed', 'removed.csv'),
+        };
+        if (next.tracks.rows.some((r) => !r.id) || next.playlists.rows.some((r) => !r.id)) {
+          throw new HttpError(400, 'That backup looks damaged (rows without ids)');
+        }
+      } else if (!find('settings.json') && !find('manifest.json')) {
+        throw new HttpError(400, 'That zip isn’t a Playlister backup (no settings.json inside)');
       }
 
-      if (job?.status === 'running') job.cancel = true;
-      if (quiet) quiet.cancel = true;
+      if (everything) {
+        if (job?.status === 'running') job.cancel = true;
+        if (quiet) quiet.cancel = true;
+        quiet = null;
+      }
       if (fill) fill.cancel = true;
-      quiet = null;
       const backup = (await db.load()) || Object.keys(await db.rawFiles()).length ? await saveBackup('before-restore') : null;
       const parse = (name) => {
         try {
@@ -3047,11 +3104,13 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, musicM
         }
       };
       // (With no sync round running: one would merge the old library's changes into this one.)
-      await sync.exclusive(async () => {
-        await db.replace(next);
-        // Spotify Sync: the backup's (which playlists, as last synced); none in it: sync off.
-        await sync.restore(parse('spotify-sync.json'));
-      });
+      if (everything) {
+        await sync.exclusive(async () => {
+          await db.replace(next);
+          // Spotify Sync: the backup's (which playlists, as last synced); none in it: sync off.
+          await sync.restore(parse('spotify-sync.json'));
+        });
+      }
 
       // Settings become the backup's, all of them (music folder, play order, copies, the playlists
       // the inbox skips…): one you changed since, or that the backup leaves at its default, goes
@@ -3075,40 +3134,69 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, musicM
         // (Where shared pages go, too: kept when the backup was made without credentials.)
         if (!isObject(saved.shareStorage)) patch.shareStorage = current.shareStorage;
         patch.password = current.password;
-        patch.library = { ...(isObject(saved.library) ? saved.library : {}), restoredAt };
+        // (Settings only: how this library came to be stays this one's: none, on a fresh install.)
+        patch.library = everything ? { ...(isObject(saved.library) ? saved.library : {}), restoredAt } : current.library;
         await writeSettings(patch);
         account = patch.spotifyUser;
-      } else {
+      } else if (everything) {
         await writeSettings({ library: { ...(isObject(current.library) ? current.library : {}), restoredAt } });
       }
       // Another Spotify account: nothing kept for the one before (its token, where its inbox is).
       if ((account?.refreshToken ?? '') !== (current.spotifyUser?.refreshToken ?? '')) await forgetAccount();
 
-      // Shared playlists' pages: the backup's, and those shared here since (still online: kept, so
-      // they can be taken down).
-      await sharing.restore(parse('shares.json'), { merge: true });
+      // What goes with the library (settings only: none of it, the library here stays as it is).
+      if (everything) {
+        // Shared playlists' pages: the backup's, and those shared here since (still online: kept, so
+        // they can be taken down).
+        await sharing.restore(parse('shares.json'), { merge: true });
 
-      // Unreviewed auto-link matches.
-      const review = parse('autolink-review.json');
-      job = review?.proposals ? { ...review, cancel: false } : null;
-      await saveReview();
+        // Unreviewed auto-link matches.
+        const review = parse('autolink-review.json');
+        job = review?.proposals ? { ...review, cancel: false } : null;
+        await saveReview();
+      }
 
       // Remembered search results.
       const remembered = parse('autolink-memory.json');
       memory = isObject(remembered) ? remembered : {};
       await saveMemory({ replace: true });
 
-      // Listening history: added to what's here (nothing you've played since is lost).
-      const history = find('plays.csv');
-      if (history) await plays.merge(strFromU8(history));
+      if (everything) {
+        // Listening history: added to what's here (nothing you've played since is lost).
+        const history = find('plays.csv');
+        if (history) await plays.merge(strFromU8(history));
 
-      // The inbox's record (which Spotify tracks were handled, and how) goes with the library.
-      const inboxCsv = find('inbox.csv');
-      if (inboxCsv) await writeAtomic(inbox.file, inboxCsv);
+        // The inbox's record (which Spotify tracks were handled, and how) goes with the library.
+        const inboxCsv = find('inbox.csv');
+        if (inboxCsv) await writeAtomic(inbox.file, inboxCsv);
 
-      // Links that stopped working (and what replaced them) go with the library.
-      const healthCsv = find('link-health.csv');
-      await health.restore(healthCsv ? strFromU8(healthCsv) : '');
+        // Links that stopped working (and what replaced them) go with the library.
+        const healthCsv = find('link-health.csv');
+        await health.restore(healthCsv ? strFromU8(healthCsv) : '', parse('backup-links.json'), parse('cache/link-checks.json'));
+      } else {
+        await health.restoreChecks(parse('cache/link-checks.json'));
+      }
+
+      // The caches it holds (see backupZip): back, and read again by what keeps them in memory. (One
+      // the backup doesn't have stays as it is here: it's only what was fetched.)
+      for (const name of CACHE_FILES.filter((n) => n !== 'link-checks.json')) {
+        const buf = find(`cache/${name}`);
+        if (buf) await writeAtomic(path.join(dataDir, '.cache', name), buf);
+      }
+      for (const key of Object.keys(zip)) {
+        const m = /(?:^|\/)cache\/(art|artist-art)\/([^/]+)$/.exec(key);
+        if (m && !key.startsWith('__MACOSX') && PICTURE_FILE[m[1]].test(m[2])) await writeAtomic(path.join(dataDir, '.cache', m[1], m[2]), zip[key]);
+      }
+      genres.forget();
+      artists.forget();
+      await covers.reload();
+      clearTimeout(pagesTimer);
+      pages = null;
+      tried = null;
+
+      // The waits services asked for: only on the computer the backup was made on (elsewhere, its
+      // connection hasn't been told to wait).
+      const waitsTaken = sameMachine ? adoptLimits(parse('limits.json')) : 0;
 
       // The music-folder scan (saves rescanning a big or network folder).
       const scan = find('music-index.json');
@@ -3124,9 +3212,11 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, musicM
       kickCopies();
 
       return {
-        tracks: next.tracks.rows.length,
-        playlists: next.playlists.rows.length,
-        folders: next.folders.rows.length,
+        mode: everything ? 'all' : 'settings',
+        tracks: next?.tracks.rows.length ?? 0,
+        playlists: next?.playlists.rows.length ?? 0,
+        folders: next?.folders.rows.length ?? 0,
+        waits: waitsTaken,
         backup: backup && portable(backup),
         prefs: parse('ui-prefs.json'),
         musicDir: shown(musicDir),

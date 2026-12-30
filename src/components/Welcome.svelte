@@ -187,7 +187,7 @@
         <Icon name="folder" /><span>Local music folder</span><code>{store.info.musicDir}</code>
         {#if !store.info.musicDirFound}<span class="warn">not found</span>{/if}
       </button>
-      <label class="link">
+      <label class="link" title="Everything in it, or only its settings and what Playlister had fetched (covers, artists’ pictures, genres, lookups): then set up here">
         <Icon name="upload" />Restore a backup…
         <input type="file" accept=".zip,application/zip" hidden onchange={onRestore} />
       </label>

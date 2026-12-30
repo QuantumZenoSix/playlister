@@ -196,5 +196,12 @@ export function createArtistArt({ dir, tracks, musicDir, trackPage }) {
     return e?.file ? { file: path.join(dir, e.file), type: TYPES[e.file.split('.').pop()] } : null;
   }
 
-  return { pictures, file };
+  /** What's in memory dropped (a restore put the pictures back): read again when next needed. */
+  function forget() {
+    clearTimeout(saveTimer);
+    index = null;
+    failed.clear();
+  }
+
+  return { pictures, file, forget };
 }

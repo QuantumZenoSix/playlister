@@ -23,6 +23,30 @@ export function keepLimitsIn(path) {
   } catch {}
 }
 
+/** For a backup: the waits services asked for that haven't run out ({ key: until }), or null. */
+export function liveLimits() {
+  const now = Date.now();
+  const live = [...waits].filter(([, until]) => until > now);
+  return live.length ? Object.fromEntries(live) : null;
+}
+
+/**
+ * From a backup made on this same computer: its waits that haven't run out (each kept if longer
+ * than the one here). Elsewhere (another connection) they wouldn't apply: the restore asks.
+ */
+export function adoptLimits(saved) {
+  if (!saved || typeof saved !== 'object') return 0;
+  let n = 0;
+  for (const [key, until] of Object.entries(saved)) {
+    if (typeof until === 'number' && until > Date.now() && (waits.get(key) ?? 0) < until) {
+      waits.set(key, until);
+      n++;
+    }
+  }
+  if (n && file) writeAtomic(file, JSON.stringify(liveLimits() ?? {})).catch(() => {});
+  return n;
+}
+
 /** Note that `key` asked us to wait `ms`. */
 export function noteLimit(key, ms) {
   const until = Date.now() + Math.max(1000, ms);

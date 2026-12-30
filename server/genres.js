@@ -79,7 +79,13 @@ export function createGenres(dataDir) {
   /** Stops learning (the dev server made a new library). */
   const stop = () => queue.clear();
 
-  return { all, learn, progress, stop };
+  /** What's in memory dropped (a restore put the file back): read again when next needed. */
+  function forget() {
+    clearTimeout(saveTimer);
+    known = null;
+  }
+
+  return { all, learn, progress, stop, forget };
 }
 
 /** Adds `share` × genres into `into` (a running total). */

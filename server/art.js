@@ -31,7 +31,7 @@ export function createArtCache(dir) {
   let queue = Promise.resolve(); // one extraction at a time: each holds a file thread for seconds
   const keyOf = (folder) => crypto.createHash('sha1').update(folder).digest('hex').slice(0, 20);
 
-  const ready = (async () => {
+  const loadAll = async () => {
     const names = await fsp.readdir(dir).catch(() => []);
     await Promise.all(
       names.map(async (name) => {
@@ -45,7 +45,8 @@ export function createArtCache(dir) {
         } else if (TYPES[ext]) known.set(key, { file: path.join(dir, name), type: TYPES[ext] });
       }),
     );
-  })();
+  };
+  let ready = loadAll();
 
   async function extract(folder, audioFile, key) {
     let data = null;
@@ -78,6 +79,13 @@ export function createArtCache(dir) {
 
   return {
     ready,
+    /** Read the folder again (a restore put covers back). */
+    reload() {
+      known.clear();
+      noneSince.clear();
+      ready = loadAll();
+      return ready;
+    },
 
     /** What's known about the cover for this audio file's folder: an entry, null (none) or undefined. */
     known: (audioFile) => lookup(keyOf(path.dirname(audioFile))),

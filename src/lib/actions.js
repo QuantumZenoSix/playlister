@@ -1609,18 +1609,15 @@ export async function downloadBackup({ includeSecrets = true } = {}) {
 }
 
 /** Restores a backup zip chosen by the user (asks first if a library exists), then reloads. */
+/**
+ * Restores a backup, as chosen in RestoreDialog: everything, or settings and what was fetched
+ * only; and whether it was made on this computer (then the waits services asked for apply here).
+ */
 export async function restoreBackup(file) {
-  if (store.info.initialized) {
-    const ok = await ask({
-      title: 'Restore this backup?',
-      message: `Your current library, settings and this browser’s preferences are replaced by the ones in ${file.name}. The library and settings are backed up to ${store.info.dataDir}/backups/ first.`,
-      confirm: 'Restore',
-      danger: true,
-    });
-    if (!ok) return false;
-  }
+  const choice = await new Promise((resolve) => (ui.restore = { file, resolve }));
+  if (!choice) return false;
   try {
-    const r = await store.restore(file);
+    const r = await store.restore(file, choice);
     // This browser's preferences become the backup's (one set since, that the backup doesn't have,
     // goes back to its default); plays still to be sent stay (see isPagePref).
     if (r.prefs && typeof r.prefs === 'object') {
@@ -1630,7 +1627,13 @@ export async function restoreBackup(file) {
         for (const [k, v] of Object.entries(r.prefs)) if (isPagePref(k) && typeof v === 'string') localStorage.setItem(k, v);
       } catch {}
     }
-    let message = `Restored ${plural(r.playlists, 'playlist')}${r.folders ? ` (in ${plural(r.folders, 'folder')})` : ''} and ${plural(r.tracks, 'track')}`;
+    let message =
+      r.mode === 'settings'
+        ? store.info.initialized
+          ? 'Restored the settings and what Playlister had fetched: your library here is as it was'
+          : 'Restored the settings and what Playlister had fetched: now set up your library'
+        : `Restored ${plural(r.playlists, 'playlist')}${r.folders ? ` (in ${plural(r.folders, 'folder')})` : ''} and ${plural(r.tracks, 'track')}`;
+    if (r.waits) message += ` (and ${plural(r.waits, 'wait')} a service asked for)`;
     if (r.musicDirChosen && r.musicDirFound) message += `. Its music folder (${r.musicDirChosen}) isn’t in this container: your music here (${r.musicDir}) is used`;
     else if (!r.musicDirFound) message += `. Your local music folder (${r.musicDir}) isn’t on this computer: choose it in Settings`;
     toastAfterReload(message, r.musicDirFound ? 'info' : 'error');

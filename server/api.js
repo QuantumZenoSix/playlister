@@ -64,7 +64,9 @@
  *   GET    /api/backup                       download a zip of everything (library, settings incl. the Spotify API key, review, scan)
  *   POST   /api/backup                       same, with { prefs?: {…page preferences}, includeSecrets?: bool }
  *   POST   /api/export/tunemymusic           { playlistIds?, folderIds? } | { all: true } → a CSV for TuneMyMusic
- *   POST   /api/backup/restore               upload a zip (replaces the library; a backup is saved first)
+ *   POST   /api/backup/restore               upload a zip (replaces the library; a backup is saved first).
+ *                                             ?mode=settings: settings and caches only (the library stays);
+ *                                             ?sameMachine=1: made on this computer, so its service waits apply
  *   PUT    /api/settings                     { musicDir?, spotifyApi?: { clientId, clientSecret } | null, playOrder?: [sources] | null,
  *                                             backupLinks?: bool }
  *
@@ -196,7 +198,9 @@ export function createApi({ password = '', open = false, ...options }) {
       });
       res.end(body);
     }],
-    ['POST', 'backup/restore', ({ req }) => readBody(req, 200_000_000).then(library.restore)],
+    ['POST', 'backup/restore', ({ req, q }) =>
+      readBody(req, 200_000_000).then((b) => library.restore(b, { mode: q.get('mode') === 'settings' ? 'settings' : 'all', sameMachine: q.get('sameMachine') === '1' })),
+    ],
     ['PUT', 'settings', ({ json }) => json().then(library.saveSettings)],
 
     ['POST', 'tracks', ({ json }) => json().then(library.createTrack)],

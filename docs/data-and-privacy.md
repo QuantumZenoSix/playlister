@@ -35,16 +35,16 @@ what you've made (all of it in a [backup](#backups)); in `backups/`, automatic b
 | `.cache/autolink-review.json` | Auto-link matches waiting for review | Yes |
 | `.cache/autolink-memory.json` | Remembered search results (30 days) | Yes |
 | `.cache/music-index.json` | The list of audio files in your local music folder, for the last few folders used (so switching between running in Docker, with the music at `/music`, and without, doesn't rescan); rebuilt in the background | Yes (saves rescanning a big or network folder, at the same path) |
-| `.cache/fill-tried.json` | Length and cover lookups that found nothing (not retried) | No: made again |
-| `.cache/link-checks.json` | When each link was last checked, and whether it played (so it isn't checked again too soon) | No: checked again |
-| `.cache/backup-links.json` | Backup YouTube links: which tracks were looked at (and what came of it), and the links it added (so *Remove the ones it added* knows them) | No: looked at again |
-| `.cache/limits.json` | Waits a service asked for that outlast a restart | No |
-| `.cache/art/` | Local files' covers, one per album folder | No: read again from your files |
+| `.cache/fill-tried.json` | Length and cover lookups that found nothing (not retried) | Yes |
+| `.cache/link-checks.json` | When each link was last checked, and whether it played (so it isn't checked again too soon), and replacements still to be looked for | Yes |
+| `.cache/backup-links.json` | Backup YouTube links: which tracks were looked at (and what came of it), the links it added (so *Remove the ones it added* knows them), and the ones you took off (not added again) | Yes |
+| `.cache/limits.json` | Waits a service asked for that outlast a restart | Yes, taken back only when you restore on the computer the backup was made on |
+| `.cache/art/` | Local files' covers, one per album folder | Yes, with artists' pictures, up to 100 MB together (more: read again from your files) |
 | `.cache/spotify-inbox.json` | Where the inbox playlist is on Spotify and when it was last read | No: found again |
-| `.cache/artist-genres.json` | Artists' genres from Deezer, for the inbox's suggestions (asked again after four months) | No: asked again |
-| `.cache/artist-art/` | Artists' pictures (`artist.jpg`, or downloaded from Spotify or Deezer), and which artists have none (asked again after 30 days) | No: fetched again |
-| `.cache/spotify-pages.json` | Spotify artist/album pages looked up for the clickable names | No: looked up again |
-| `.cache/session-key` | Signs sign-in sessions (a new one signs everyone out) | No |
+| `.cache/artist-genres.json` | Artists' genres from Deezer, for the inbox's suggestions (asked again after four months) | Yes |
+| `.cache/artist-art/` | Artists' pictures (`artist.jpg`, or downloaded from Spotify or Deezer), and which artists have none (asked again after 30 days) | Yes, with local covers, up to 100 MB together (more: fetched again) |
+| `.cache/spotify-pages.json` | Spotify artist/album pages looked up for the clickable names | Yes |
+| `.cache/session-key` | The secret this install signs sign-in cookies with (made when it first runs; a new one signs everyone out) | No: each install has its own |
 
 Two things aren't in `data/` at all: **your music files** (your music folder; `data/` keeps paths
 relative to it), and **the server's own setup**, `.env` next to `compose.yaml`: its password
@@ -115,7 +115,11 @@ right back where you were, on this computer or on a fresh install (once its serv
 - the library: `tracks.csv`, `playlists.csv`, `playlist_tracks.csv`, `folders.csv`, `removed.csv`;
 - your play history, `plays.csv` (restoring a backup adds its plays to yours: none are lost);
 - the inbox's record, `inbox.csv` (which tracks from your Spotify *Playlister* playlist were handled, and how);
-- the links that stopped working, `link-health.csv` (Home's *Broken links*);
+- the links that stopped working, `link-health.csv` (Home's *Broken links*), and what's being done
+  about them (a replacement still to be looked for is looked for again after a restore);
+- the backup YouTube links' record, `backup-links.json`: the links Playlister added (so *Remove the
+  ones it added* still knows them after a restore) and the tracks you took them off (not added
+  again);
 - `settings.json`, every setting: the local music folder, the order sources play in, copies on this
   computer, the playlists the inbox skips, where shared playlists go; and, if **Include
   credentials** is on (it is at first), the Spotify API key, your Spotify account's sign-in and
@@ -126,11 +130,30 @@ right back where you were, on this computer or on a fresh install (once its serv
 - [Spotify Sync](spotify-sync.md)'s state (`spotify-sync.json`), so a restored library carries on
   syncing the same playlists (a big difference from what Spotify has now waits for your OK);
 - unreviewed auto-link matches, remembered search results and the music-folder scan;
+- what took fetching, so a restored library needn't fetch it all again: artists' genres, Spotify's
+  pages behind the clickable names, when each link was last checked, lookups that found nothing,
+  and local files' covers with artists' pictures (left out past 100 MB together, then fetched
+  again);
+- the waits services had asked for (`limits.json`): when Spotify, YouTube or Bandcamp tell Playlister
+  to slow down, it holds off a while, and asking again too soon earns a longer wait. They belong to
+  the computer's internet connection, so a restore takes them back only when you say it's the
+  computer the backup was made on;
 - what the browser you download it in keeps for itself (above): its layout, volume, which players
   show and the other preferences, what was playing, and the waveforms it measured.
 
 **Restoring** (the welcome screen's *Restore a backup*, or **Settings → Restore from backup…**)
-saves what's there now to `backups/` first, then:
+asks what to restore:
+
+- **Everything** (below);
+- **Only settings and what Playlister had fetched**: no tracks or playlists (the library here stays
+  as it is, or, on a fresh install, still to be set up). Your settings and this browser's
+  preferences, as below, with the covers, artists' pictures, genres, lookups, remembered searches
+  and the music-folder scan: then setting up from a Spotify export or Spotify Sync asks the
+  services far less. Not the plays, the inbox, broken links, shared pages, Spotify Sync or
+  auto-link matches: they go with a library;
+
+and whether it's **the computer the backup was made on** (then the waits services asked for come
+back too). It saves what's there now to `backups/` first; then, restoring everything:
 
 - the library, the inbox, the auto-link matches and the scan become the backup's;
 - every setting becomes the backup's, including ones you changed since (a zip without
