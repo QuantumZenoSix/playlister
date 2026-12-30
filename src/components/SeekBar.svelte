@@ -547,8 +547,14 @@
   .lg.dragging .thumb {
     transform: translate(-50%, -50%) scale(1.45);
   }
+  /* (In the player bar, the buttons sit just above the waveform: the time shows on it instead.) */
   .seek.waving.md .tip {
-    bottom: calc(100% + 10px);
+    top: 50%;
+    bottom: auto;
+    transform: translate(-50%, -50%);
+  }
+  .seek.waving.md .tip::after {
+    display: none;
   }
   .lg .glow {
     width: 34px;

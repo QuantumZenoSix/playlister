@@ -121,7 +121,7 @@
   <div class="c-title">
     <TrackArt {track} size={40} />
     <div class="names">
-      <span class="title"
+      <span class="title" title={track.title || undefined}
         >{#if current}<span class="eq mini-eq" aria-hidden="true"><i></i><i></i><i></i></span>{/if}{#if track.title}{@render marked(
             track.title,
             hits?.title,

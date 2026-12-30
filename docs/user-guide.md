@@ -547,7 +547,9 @@ first). A synced playlist says **Synced with Spotify** in its header; Home shows
 (a lot removed at once, new playlists on Spotify, ones deleted there, a pause and why). A synced
 playlist you delete on Spotify moves to a **Deleted in Spotify** folder here, is deleted here too, or
 stays, as you choose. It needs Spotify Premium and a
-Spotify app of your own. Everything about it: [Spotify Sync](spotify-sync.md).
+Spotify app of your own. Tracks Spotify greys out (removed from Spotify) can't come in by syncing:
+import a Spotify export with **Then sync these playlists with Spotify** ticked to have them too.
+Everything about it: [Spotify Sync](spotify-sync.md).
 
 ## Sharing a playlist
 

@@ -21,6 +21,8 @@
   let suggestions = $state.raw([]);
   let found = $state.raw([]);
   let result = null;
+  let uploadInput = $state();
+  let uploading = $state(false);
   let navSeq = 0;
   let searchSeq = 0;
   let searchTimer;
@@ -156,6 +158,26 @@
   function choose(p) {
     result = p;
     dialog.close();
+  }
+
+  /**
+   * (`req.upload`: { to, accept }) A file from this device instead, a phone say, where the file
+   * isn't on the computer Playlister runs on: sent there, and chosen as if picked here.
+   */
+  async function upload(e) {
+    const file = e.currentTarget.files?.[0];
+    e.currentTarget.value = '';
+    if (!file) return;
+    uploading = true;
+    error = '';
+    try {
+      const r = await api(`${req.upload.to}?name=${encodeURIComponent(file.name)}`, { method: 'POST', body: file, raw: true });
+      choose(r.path);
+    } catch (err) {
+      error = err.message;
+    } finally {
+      uploading = false;
+    }
   }
 
   function onclose() {
@@ -318,6 +340,12 @@
             <bdi>{fileMode ? (selected ?? 'No file selected') : (listing?.display ?? '')}</bdi>
           {/if}
         </span>
+        {#if req.upload}
+          <input type="file" accept={req.upload.accept} hidden bind:this={uploadInput} onchange={upload} />
+          <button class="btn ghost" disabled={uploading} onclick={() => uploadInput.click()} title="A file on this phone or computer, rather than on the one Playlister runs on">
+            <Icon name="upload" />{uploading ? 'Uploading…' : 'Upload from this device'}
+          </button>
+        {/if}
         <button class="btn ghost" onclick={() => dialog.close()}>Cancel</button>
         {#if multi}
           <button class="btn primary" disabled={!many.size} onclick={() => choose([...many])}>

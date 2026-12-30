@@ -120,6 +120,17 @@ export function createDb(dataDir) {
     return cache.db;
   }
 
+  /** Whether a table (a copy, maybe changed) is still cell for cell as `was`. */
+  function sameTable(t, was) {
+    if (!t || !was || t.rows.length !== was.rows.length || t.columns.join('\n') !== was.columns.join('\n')) return false;
+    for (let i = 0; i < t.rows.length; i++) {
+      const a = t.rows[i];
+      const b = was.rows[i];
+      for (const c of t.columns) if (a[c] !== b[c]) return false;
+    }
+    return true;
+  }
+
   /** A copy `fn` can change freely: readers of the current one keep theirs as it was. */
   const copyOf = (db) => Object.fromEntries(Object.entries(db).map(([n, t]) => [n, { columns: [...t.columns], rows: t.rows.map((r) => ({ ...r })) }]));
 
@@ -137,12 +148,20 @@ export function createDb(dataDir) {
         db = emptyDb();
       }
       const result = await fn(db);
+      let changed = !current;
       for (const n of names) {
+        // (A table whose rows are cell for cell as they were isn't written out again: most saves
+        // change one table of the few they name, and a track edit, one row.)
+        if (current && sameTable(db[n], current[n])) continue;
         const text = tableText(db[n]);
         if (saved[n] === text) continue;
         await writeAtomic(fileOf(n), text);
         saved[n] = text;
+        changed = true;
       }
+      // Nothing changed: the library in memory stays the same object, so what watches it for
+      // changes (Spotify Sync, shared pages) isn't told it changed.
+      if (!changed) return result;
       // In memory now: the tables just saved, and the rest as they are on disk (unchanged).
       const next = Object.fromEntries(NAMES.map((n) => [n, names.includes(n) || !current ? db[n] : current[n]]));
       const sig = (await Promise.all(NAMES.map((n) => fileSig(fileOf(n))))).join('|');

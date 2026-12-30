@@ -43,7 +43,8 @@ export const titleCase = (key) =>
 
 export const playlistHref = (name) => `#/p/${encodeURIComponent(name)}`;
 
-export const fmtCount = (n) => n.toLocaleString();
+const counts = new Intl.NumberFormat();
+export const fmtCount = (n) => counts.format(n);
 
 /** Time left, short: "40 s", "12 min", "1 h 20 min". */
 export function fmtLeft(s) {

@@ -31,7 +31,7 @@ import fsp from 'node:fs/promises';
 import path from 'node:path';
 import { strFromU8, unzipSync } from 'fflate';
 import { norm } from './spotify.js';
-import { HttpError } from './util.js';
+import { HttpError, unzipLimited } from './util.js';
 
 export const IMPORTED = /^sp[ax]-/;
 const MIN_MS = 30_000;
@@ -74,7 +74,7 @@ export async function readSpotifyHistory(paths) {
         unzipSync(buf, { filter: (f) => (HISTORY_NAME.test(nameOf(f.name)) && !NOT_MUSIC_NAME.test(nameOf(f.name)) && names.push(f.name), false) });
         if (!names.length) throw new HttpError(400, noHistoryIn(nameOf(p)));
         for (const n of names.sort(byNumber)) {
-          add(`${p}\n${n}`, `${nameOf(p)} › ${nameOf(n)}`, () => strFromU8(unzipSync(buf, { filter: (f) => f.name === n })[n]));
+          add(`${p}\n${n}`, `${nameOf(p)} › ${nameOf(n)}`, () => strFromU8(unzipLimited(buf, (x) => x === n)[n]));
         }
       } catch (err) {
         if (err instanceof HttpError) throw err;

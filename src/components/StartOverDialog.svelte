@@ -17,6 +17,7 @@
   let mode = $state('spotify');
   let picked = $state.raw(null); // { file, summary }
   let keepLinks = $state(false);
+  let thenSync = $state(false); // (an export: then Spotify Sync, its playlists paired with Spotify's)
   let keepCopies = $state(true); // the local files already copied to this computer (a network music folder)
   // Copies on this computer (linked now, or kept from an earlier Start over).
   const copied = $derived(copies.view ? copies.view.copied + (copies.view.spares ?? 0) : 0);
@@ -42,6 +43,7 @@
       mode = ui.startOver?.mode === 'sync' ? 'sync' : 'spotify'; // (back from Spotify's sign-in: as you were)
       picked = null;
       keepLinks = false;
+      thenSync = false;
       keepCopies = true;
       copies.refresh();
       typed = '';
@@ -88,7 +90,9 @@
             ? `Syncing ${fmtCount(syncChoice.spotifyIds.length)} playlists from Spotify: they appear as they come in`
             : 'Started over with an empty library',
       );
+      const syncAfter = mode === 'spotify' && thenSync ? { mode: 'enable', fromExport: { newest: picked.summary.newest } } : null;
       close();
+      if (syncAfter) ui.syncSetup = syncAfter;
     } catch (err) {
       error = err.message;
     } finally {
@@ -157,6 +161,15 @@
             <label class="keep">
               <input type="checkbox" bind:checked={keepLinks} />
               Keep local files and YouTube/Bandcamp/SoundCloud links for tracks that are in the new export
+            </label>
+            <label class="keep">
+              <input type="checkbox" bind:checked={thenSync} />
+              <span>
+                Then sync these playlists with Spotify (needs Spotify Premium): kept the same here and on Spotify from now on. The export
+                brings the tracks Spotify greys out, which syncing alone can’t; they stay here. Best with a recent export{picked?.summary.newest
+                  ? ` (its newest change: ${new Date(picked.summary.newest).toLocaleDateString()})`
+                  : ''}.
+              </span>
             </label>
           {/if}
           <label class={['choice', { on: mode === 'empty' }]}>

@@ -1,6 +1,7 @@
 <script>
   import Icon from './Icon.svelte';
   import { store } from '../lib/store.svelte.js';
+  import { fmtCount } from '../lib/util.js';
 
   /**
    * Finding tracks in the list (fuzzy, see fuzzy.js), with how many match of those here.
@@ -20,8 +21,8 @@
     spellcheck="false"
   />
   {#if store.query}
-    <span class="found" title="{store.visible.length} of the {store.baseTracks.length} tracks here match"
-      >{store.visible.length}/{store.baseTracks.length}</span
+    <span class="found" title="{fmtCount(store.visible.length)} of the {fmtCount(store.baseTracks.length)} tracks here match"
+      >{fmtCount(store.visible.length)}/{fmtCount(store.baseTracks.length)}</span
     >
     <button class="clear" aria-label="Clear search" onclick={() => (store.query = '')}><Icon name="x" /></button>
   {:else}
@@ -104,6 +105,21 @@
   .clear:hover {
     background: var(--hover-strong);
     color: var(--text);
+  }
+  /* (A finger needs more than its 26 px: the same reach as the app's small icon buttons.) */
+  @media (pointer: coarse) {
+    .clear {
+      position: relative;
+    }
+    .clear::after {
+      position: absolute;
+      inset: -9px;
+      content: '';
+    }
+  }
+  /* (Something typed: room for it, beside the count and ×.) */
+  .search:has(input:not(:placeholder-shown)) {
+    flex-basis: 300px;
   }
   @media (max-width: 760px) {
     /* (Between + and ⋯ in the header's row: Hero.) */

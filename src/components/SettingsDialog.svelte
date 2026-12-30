@@ -1255,6 +1255,11 @@
     padding: 0 10px;
     font-size: 12px;
   }
+  @media (max-width: 560px) {
+    .btn.xs {
+      height: 36px; /* (Remove key, Disconnect: tapped on a phone) */
+    }
+  }
   .mono {
     font-family: ui-monospace, 'JetBrains Mono', 'SF Mono', Menlo, monospace;
     font-size: 12.5px;
@@ -1365,6 +1370,10 @@
     font-weight: 600;
     cursor: pointer;
     list-style: none;
+  }
+  .howto summary:hover {
+    text-decoration: underline;
+    text-underline-offset: 3px;
   }
   .howto summary::-webkit-details-marker {
     display: none;
@@ -1553,7 +1562,7 @@
     }
     .chips button {
       flex: none;
-      padding: 6px 12px;
+      padding: 9px 14px; /* (40 px tall: a finger's reach) */
       border: 1px solid var(--border-2);
       border-radius: 99px;
       color: var(--text-2);

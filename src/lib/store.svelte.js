@@ -33,13 +33,17 @@ const enc = encodeURIComponent;
 
 function sortRows(rows, { key, dir }) {
   const sign = dir === 'asc' ? 1 : -1;
-  const get = (r) => String(r.t[key] ?? '').trim();
-  return [...rows].sort((a, b) => {
-    const va = get(a);
-    const vb = get(b);
-    if (!va !== !vb) return va ? -1 : 1; // blanks always sink to the bottom
-    return collator.compare(va, vb) * sign || a.pos - b.pos;
+  const numeric = key === 'duration';
+  const ks = rows.map((r) => {
+    const s = String(r.t[key] ?? '').trim();
+    return { r, s, n: numeric ? Number(s) : 0 };
   });
+  ks.sort((a, b) => {
+    if (!a.s !== !b.s) return a.s ? -1 : 1; // blanks always sink to the bottom
+    const c = numeric && !Number.isNaN(a.n) && !Number.isNaN(b.n) ? a.n - b.n : collator.compare(a.s, b.s);
+    return c * sign || a.r.pos - b.r.pos;
+  });
+  return ks.map((k) => k.r);
 }
 
 const EMPTY_INFO = { initialized: true, musicDir: '', musicDirFound: true, dataDir: '', library: null };

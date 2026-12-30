@@ -978,6 +978,10 @@
   }
   /* Phones: playlists as compact tiles, two across (a tap opens one), like Spotify's home. */
   @media (max-width: 520px) {
+    /* (Two across: a last tile left alone in its row takes the whole row.) */
+    .tiles > :global(.tile:last-child:nth-child(odd of .tile:not(.hero))) {
+      grid-column: 1 / -1;
+    }
     .lists {
       grid-template-columns: 1fr 1fr;
       gap: 8px;

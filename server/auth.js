@@ -136,10 +136,13 @@ export function createAuth({ dataDir, readSettings, writeSettings, envPassword =
   // Passwords are checked one at a time: guesses sent all at once each count (and wait their
   // turn), rather than each starting from the same count, and scrypt doesn't fill the thread pool.
   let checking = Promise.resolve();
+  let waiting = 0; // (sign-ins in line: a flood of them is turned away rather than queued for ever)
   const oneAtATime = (fn) => {
+    if (waiting >= 20) return Promise.reject(new HttpError(429, 'Too many sign-ins at once: try again in a moment'));
+    waiting++;
     const run = checking.catch(() => {}).then(fn);
     checking = run;
-    return run;
+    return run.finally(() => waiting--);
   };
 
   /** Signs in: { password } → status, with the session cookie set. */

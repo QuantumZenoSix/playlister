@@ -3,7 +3,7 @@
   import Icon from './Icon.svelte';
   import { ui } from '../lib/ui.svelte.js';
   import { api } from '../lib/api.js';
-  import { sourceMeta } from '../lib/sources.js';
+  import { sourceHref, sourceMeta } from '../lib/sources.js';
   import { fmtTime } from '../lib/util.js';
 
   /**
@@ -215,7 +215,7 @@
             <p class="ptitle">{picked.title}</p>
             <p class="pmeta">
               {[picked.artist, picked.album].filter(Boolean).join(' · ')}
-              · <a href={picked.url} target="_blank" rel="noopener noreferrer">Open on Bandcamp <Icon name="external" /></a>
+              · <a href={sourceHref('bandcamp', picked.url)} target="_blank" rel="noopener noreferrer">Open on Bandcamp <Icon name="external" /></a>
             </p>
           {:else if picked}
             {#key `${picked.id}:${autoplay}`}
@@ -296,6 +296,7 @@
   .box {
     display: flex;
     flex: 1;
+    min-width: 0; /* (on a phone: narrower than its text, so the Search button stays on screen) */
     align-items: center;
     gap: 10px;
     height: 40px;
@@ -569,6 +570,9 @@
     }
     .hint {
       display: none;
+    }
+    footer {
+      justify-content: flex-end; /* (with the hint gone: the buttons on the right, as in every dialog) */
     }
   }
 </style>

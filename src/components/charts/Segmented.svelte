@@ -31,7 +31,7 @@
   </table>
 {:else}
   <div class="wrap" role="group" aria-label={name} onpointerleave={() => (at = -1)}>
-    <div class="bar" bind:clientWidth={width}>
+    <div class="bar" {@attach (el) => { const ro = new ResizeObserver(() => (width = el.clientWidth)); ro.observe(el); return () => ro.disconnect(); }}>
       {#each shown as p, i (p.key)}
         <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
         <div

@@ -39,7 +39,7 @@
     </table>
   </div>
 {:else}
-  <div class="chart" role="group" aria-label={name} style:--plot-h="{height}px" bind:clientWidth={width} onpointerleave={() => (at = -1)}>
+  <div class="chart" role="group" aria-label={name} style:--plot-h="{height}px" {@attach (el) => { const ro = new ResizeObserver(() => (width = el.clientWidth)); ro.observe(el); return () => ro.disconnect(); }} onpointerleave={() => (at = -1)}>
     <div class="plot">
       {#each ticks as t (t)}
         <div class="tick" style:bottom="{(t / top) * 100}%"><span>{format(t)}</span></div>

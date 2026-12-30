@@ -303,12 +303,23 @@
     },
   ]}
 >
+  <!-- (With the keyboard: past the sidebar's playlists, straight to the page. Its link is the route,
+       so it moves the focus itself rather than follow an #anchor.) -->
+  <a
+    class="skip"
+    href={location.hash || '#/'}
+    onclick={(e) => {
+      e.preventDefault();
+      main?.focus();
+    }}>Skip to content</a
+  >
   <Sidebar />
   <button class="scrim" aria-label="Close sidebar" tabindex="-1" onclick={() => (ui.sidebarOpen = false)}></button>
 
   <!-- svelte-ignore a11y_no_noninteractive_element_interactions, a11y_click_events_have_key_events -->
   <main
     bind:this={main}
+    tabindex="-1"
     {onscroll}
     class={{ scrolled }}
     ondragover={onMainDragOver}
@@ -520,5 +531,25 @@
     .side-btn {
       display: none;
     }
+  }
+  /* Shown only when the keyboard reaches it (the first thing a Tab gets to). */
+  .skip {
+    position: fixed;
+    top: -60px;
+    left: 12px;
+    z-index: 100;
+    padding: 10px 14px;
+    border-radius: 10px;
+    background: var(--panel-2);
+    box-shadow: 0 8px 24px -6px rgb(0 0 0 / 0.6);
+    color: var(--text);
+    font-size: 13.5px;
+    font-weight: 600;
+  }
+  .skip:focus-visible {
+    top: 12px;
+  }
+  main:focus {
+    outline: none;
   }
 </style>

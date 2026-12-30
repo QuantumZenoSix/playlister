@@ -101,21 +101,24 @@ Set in `.env` (Compose reads it) or with `-e`:
 | --- | --- |
 | `PLAYLISTER_PASSWORD` | Everyone signs in with it. Needed to use Playlister from anywhere but the container itself. Settings → Password shows it's set here, and can't change it. |
 | `DOCKER_MUSIC_DIR` | The folder on this machine with your music (Artist/Album folders), mounted in the container as `/music` (default `~/Music`). Playlister shows it by this path, not `/music`: see [Folders](#folders). |
+| `DOCKER_FILES_DIR` | A folder on this machine to pick files from (a Spotify export, a backup), mounted read-only as `/files` (default `~/Downloads`; `~` for your whole home folder). The file picker starts there, and shows it by this path. |
 | `ALLOWED_HOSTS` | Names you'll open it by, other than IP addresses, comma-separated: `nas.tail1234.ts.net,music.example.com`. Others are refused. |
+| `PLAYLISTER_BIND=127.0.0.1` | Only this machine can connect: for when you reach Playlister through a proxy on it (`tailscale serve`, a reverse proxy) and never by `http://<machine>:4173`. Keeps it, and its sign-in over plain http, off your network. Unset: every address of the machine, as before. |
 | `PLAYLISTER_OPEN=1` | No password, every address may use it. Only for a network you fully trust: the file picker can list any folder the container can read. |
 
 Set by the image, and best left alone: `DATA_DIR=/data`, `HOST=0.0.0.0`, `PLAYLISTER_MUSIC_MOUNT=/music`
 (where the image mounts your music), and `UV_THREADPOOL_SIZE=16` (more threads for file work, so a
 slow network share doesn't hold up everything else). Set by `compose.yaml`, from the above:
 `PLAYLISTER_HOST_MUSIC` (the `DOCKER_MUSIC_DIR` folder), `PLAYLISTER_HOST_DATA` (`data`, next to
-`compose.yaml`) and `PLAYLISTER_HOST_HOME` (your home folder, for a `~` in them): what `/music` and
+`compose.yaml`), `PLAYLISTER_HOST_FILES` (the `DOCKER_FILES_DIR` folder) and `PLAYLISTER_HOST_HOME` (your home folder, for a `~` in them): what `/music` and
 `/data` are on this machine, so paths show as you know them. The port inside is 4173, as with `npm run dev`; publish it as any port you like
 (`-p 8080:4173`; connecting your Spotify account then needs `http://127.0.0.1:8080/` among your
 Spotify app's Redirect URIs too).
 
 ## Folders
 
-Inside the container, your music is at `/music` and the library at `/data`. Playlister shows them as
+Inside the container, your music is at `/music`, the library at `/data`, and a folder to pick files
+from (your Downloads) at `/files`. Playlister shows them as
 they are on this machine (Settings, the sidebar, Stats, the file picker, the log), because those are
 the paths you know: `/mnt/media/music`, not `/music`. A path you type or paste, a file's or a
 folder's, works either way.
@@ -129,6 +132,12 @@ folder's, works either way.
   in it (the log then says `Can't write to /data`). To fix one, `sudo chown -R 1000:1000 data`. Or
   run as your own user: `user: "1001:1001"` in `compose.yaml` (`--user 1001:1001` with
   `docker run`), with your `id -u` and `id -g`.
+
+- **`/files`**: your Downloads (`DOCKER_FILES_DIR` in `.env` for another folder), read-only: where the
+  file picker starts when you choose a Spotify export. The container sees nothing else of this
+  machine, so an export kept anywhere else isn't there to pick: move it into that folder, or use
+  **Upload from this device** in the picker (which also takes one from your phone, or another
+  computer). An uploaded file is kept in `/data/.cache/uploads` for a day.
 
 - **`/music`**: the folder holding your `Artist/Album` folders (`DOCKER_MUSIC_DIR` in `.env`),
   mounted read-only (Playlister never changes your music). It's all of your music the container can

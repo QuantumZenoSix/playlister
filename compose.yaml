@@ -8,7 +8,13 @@ services:
     build: .
     image: playlister
     ports:
-      - "4173:4173"
+      # On every address of this machine: your network and your tailnet. If you only reach it
+      # through a proxy on this machine (`tailscale serve`, say), PLAYLISTER_BIND=127.0.0.1 in .env
+      # keeps it off your network (and its sign-in off plain http there).
+      - "${PLAYLISTER_BIND:+${PLAYLISTER_BIND}:}4173:4173"
+    # It needs no special privileges, nor may anything it starts gain any.
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
     environment:
       # Everyone signs in with it. Needed to use Playlister from anywhere but the container itself.
       PLAYLISTER_PASSWORD: ${PLAYLISTER_PASSWORD:?Set PLAYLISTER_PASSWORD in .env or the environment}
@@ -23,6 +29,7 @@ services:
       # them: Playlister shows paths as you know them, rather than /music and /data.)
       PLAYLISTER_HOST_MUSIC: ${DOCKER_MUSIC_DIR:-~/Music}
       PLAYLISTER_HOST_DATA: data
+      PLAYLISTER_HOST_FILES: ${DOCKER_FILES_DIR:-~/Downloads}
       PLAYLISTER_HOST_HOME: ${HOME:-}
     volumes:
       # The library: tracks, playlists, plays, settings, backups. The container runs as uid 1000:
@@ -31,5 +38,8 @@ services:
       # Your music (the folder on this machine holding Artist/Album folders), read-only, seen inside
       # as /music: Playlister's music folder (Settings → Local music folder), unless you pick another.
       - ${DOCKER_MUSIC_DIR:-~/Music}:/music:ro
+      # A folder of yours to pick files from (a Spotify export, a backup), read-only, seen inside as
+      # /files: your Downloads unless DOCKER_FILES_DIR says (~ for your whole home folder).
+      - ${DOCKER_FILES_DIR:-~/Downloads}:/files:ro
     # user: "1000:1000"
     restart: unless-stopped

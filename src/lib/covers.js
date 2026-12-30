@@ -33,7 +33,14 @@ const EDITION_SUFFIX = /\s+-\s+[^-]*\b(deluxe|remaster(ed)?|edition|expanded|ann
 const plain = (s) => s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
 
 /** Which album a track is from (its main artist + album name), or null when it has no album. */
+const albums = new WeakMap();
 export function albumOf(t) {
+  if (albums.has(t)) return albums.get(t);
+  const k = albumKey(t);
+  albums.set(t, k);
+  return k;
+}
+function albumKey(t) {
   const raw = String(t.album ?? '').trim();
   // (An album called "+" or "…" is still an album.)
   const album = plain(raw.replace(EDITION, '').replace(EDITION_SUFFIX, '')) || raw.toLowerCase();

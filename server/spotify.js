@@ -13,6 +13,7 @@ import crypto from 'node:crypto';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
 import { strFromU8, unzipSync } from 'fflate';
+import { unzipLimited } from './util.js';
 
 export class ExportError extends Error {}
 
@@ -106,7 +107,7 @@ async function exportFiles(file) {
       .sort(([a], [b]) => byNumber(a, b))
       .map(([base, inZip]) => ({
         name: `${path.basename(file)} › ${base}`,
-        read: () => strFromU8(unzipSync(buf, { filter: (f) => f.name === inZip })[inZip]),
+        read: () => strFromU8(unzipLimited(buf, (n) => n === inZip)[inZip]),
       }));
   }
   const one = (f) => ({ name: path.basename(f), read: () => fsp.readFile(f, 'utf8') });
@@ -145,8 +146,11 @@ export function parsePlaylists(lists) {
   const tracks = new Map();
   const playlists = [];
   let skipped = 0;
+  let newest = ''; // (the last change to any of its playlists: how recent the export is, at least)
 
   for (const p of lists) {
+    const changed = String(p?.lastModifiedDate ?? '').slice(0, 10);
+    if (/^\d{4}-\d\d-\d\d$/.test(changed) && changed > newest) newest = changed;
     const playlist = {
       name: clean(p?.name) || 'Untitled playlist',
       description: clean(p?.description),
@@ -181,5 +185,5 @@ export function parsePlaylists(lists) {
     playlists.push(playlist);
   }
 
-  return { tracks: [...tracks.values()], playlists, skipped };
+  return { tracks: [...tracks.values()], playlists, skipped, newest };
 }

@@ -135,7 +135,7 @@
     <ul class="synced" aria-label="Synced playlists">
       {#each synced as p (p.id)}
         <li>
-          <a class="title" href={playlistHref(p.id)} onclick={() => (ui.settings = false)}>{p.name}</a>
+          <a class="title" href={playlistHref(p.id)} title={p.name} onclick={() => (ui.settings = false)}>{p.name}</a>
           <span class="sub">
             {#if p.held}<span class="warn">waiting for your OK (Home)</span> ·{/if}
             {#if p.error}<span class="warn">{p.error}</span> ·{/if}
@@ -194,12 +194,15 @@
     margin-top: 2px;
   }
   .callout p {
-    flex: 1;
-    min-width: 220px;
+    flex: 1 1 calc(100% - 30px); /* (the whole width: its buttons go below it, under the text) */
+    min-width: 0;
     margin: 0;
     color: color-mix(in srgb, var(--warn) 70%, var(--text));
     font-size: 12.5px;
     line-height: 1.55;
+  }
+  .callout > button:first-of-type {
+    margin-left: 28px;
   }
   .rows {
     border: 1px solid var(--border);
@@ -281,22 +284,30 @@
     background: #fff;
     transform: translateX(16px);
   }
+  .switch:disabled {
+    cursor: default;
+    opacity: 0.5;
+  }
+  /* (Bordered rows, as the settings above them.) */
   .synced {
     display: flex;
     flex-direction: column;
-    gap: 2px;
     margin: 12px 0 0;
     padding: 0;
+    border: 1px solid var(--border);
+    border-radius: 12px;
     list-style: none;
+    overflow: hidden;
   }
   .synced li {
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto;
     align-items: center;
     column-gap: 6px;
-    padding: 6px 4px 6px 10px;
-    border-radius: 8px;
-    background: var(--panel-2);
+    padding: 8px 6px 8px 14px;
+  }
+  .synced li + li {
+    border-top: 1px solid var(--border);
   }
   .title {
     overflow: hidden;

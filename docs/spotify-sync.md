@@ -7,6 +7,7 @@ Playlister, in the same playlists: on Spotify, those playlists simply don't have
 
 - [What it needs](#what-it-needs)
 - [Starting with it](#starting-with-it)
+- [Tracks Spotify greys out](#tracks-spotify-greys-out)
 - [How it syncs](#how-it-syncs)
 - [When something's off](#when-somethings-off)
 - [Turning it on for a library you have](#turning-it-on-for-a-library-you-have)
@@ -50,6 +51,28 @@ Only playlists you made, or collaborate on, can be synced: since February 2026 S
 let apps like Playlister read the tracks of playlists other people made, even ones you follow.
 The list says which aren't listed. Copy one into a playlist of your own on Spotify to sync it.
 **Liked Songs** aren't synced.
+
+The list checks each playlist first (a few seconds for a long list), and shows on top the ones
+syncing would leave something out of, saying what: tracks Spotify greys out (see below), Spotify's
+own local files (they come in, ready to link to your files, but Playlister leaves their order on
+Spotify as it is), podcast episodes (left out). The ones that sync cleanly are folded away below
+them, under **Clean sync**.
+
+## Tracks Spotify greys out
+
+A track removed from Spotify (greyed out in its apps: a release taken down, say much of John
+Zorn's) is still in your playlists there, but Spotify's API gives Playlister an empty entry for it:
+no name, no id. So **syncing can't bring those tracks in.** Your **Spotify export** has them, by
+name: to have them here (and have Playlister find them on YouTube, Bandcamp or in your files),
+start from the export instead, with **Then sync these playlists with Spotify** ticked (when you
+first open Playlister, or in Start over). The export comes in, then the sync's setup opens with each
+playlist paired with its Spotify one: the greyed-out tracks stay here, and sync leaves them alone,
+here and on Spotify. The more recent the export, the cleaner that first sync (the window says the
+date of its newest change; going by Spotify brings in what changed there since).
+
+And a synced track that Spotify greys out later isn't taken as removed: it stays here, as
+Playlister's own (on Spotify its empty entry stays as it is). If Spotify has it again one day, it's
+synced again, one of it on each side.
 
 ## How it syncs
 
@@ -166,6 +189,7 @@ other: remove it again). It shows what that changes first.
 ## What it can't do
 
 - Sync playlists other people made, or Liked Songs (above).
+- Bring in tracks Spotify greys out ([above](#tracks-spotify-greys-out): a Spotify export can).
 - Make folders on Spotify: Spotify's API doesn't do folders, so synced playlists sit at the top of
   your Spotify library.
 - Delete a playlist on Spotify (renamed `DELETED_…` instead).

@@ -56,12 +56,25 @@ function startsOf(f) {
   return out;
 }
 
-function distance(a, b) {
-  let prev = Array.from({ length: b.length + 1 }, (_, j) => j);
+// (Bounded: gives up, returning max + 1, once every path costs more than `max`; reuses its rows.)
+let rowA = new Int32Array(64);
+let rowB = new Int32Array(64);
+function distance(a, b, max = Infinity) {
+  if (Math.abs(a.length - b.length) > max) return max + 1;
+  if (rowA.length <= b.length) ((rowA = new Int32Array(b.length + 1)), (rowB = new Int32Array(b.length + 1)));
+  let prev = rowA;
+  let row = rowB;
+  for (let j = 0; j <= b.length; j++) prev[j] = j;
   for (let i = 1; i <= a.length; i++) {
-    const row = [i];
-    for (let j = 1; j <= b.length; j++) row.push(Math.min(prev[j] + 1, row[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1)));
-    prev = row;
+    row[0] = i;
+    let low = i;
+    for (let j = 1; j <= b.length; j++) {
+      const v = Math.min(prev[j] + 1, row[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+      row[j] = v;
+      if (v < low) low = v;
+    }
+    if (low > max) return max + 1;
+    [prev, row] = [row, prev];
   }
   return prev[b.length];
 }
@@ -69,8 +82,7 @@ function distance(a, b) {
 const range = (from, n) => Array.from({ length: n }, (_, k) => from + k);
 
 /** How well the word `w` matches the folded text `f`: { score, hits } or null. */
-function matchIn(w, f) {
-  const starts = startsOf(f);
+function matchIn(w, f, starts = startsOf(f)) {
   const wordStart = (_, i) => starts[i] === 1;
   // As typed (best at the start of a word).
   const at = f.indexOf(w);
@@ -108,7 +120,7 @@ function matchIn(w, f) {
       if (word.length < w.length - allowed) continue;
       // (Quick no: a typo rarely hits both of the first two letters.)
       if (word[0] !== w[0] && word[1] !== w[1] && word[0] !== w[1] && word[1] !== w[0]) continue;
-      const d = Math.min(distance(w, word), word.length > w.length ? distance(w, word.slice(0, w.length)) : Infinity);
+      const d = Math.min(distance(w, word, allowed), word.length > w.length ? distance(w, word.slice(0, w.length), allowed) : Infinity);
       if (d <= allowed) return { score: 40 - d * 10, hits: range(at, word.length) };
     }
   }
@@ -122,15 +134,32 @@ export const terms = (query) => fold(query).split(/\s+/).filter(Boolean);
  * How well a track matches the search words (see terms()): { score, hits } or null (it doesn't).
  * `t.listNames`: the names of the playlists it's in.
  */
-export function fuzzyMatch(words, t) {
-  let score = 0;
-  const hits = {};
-  for (const w of words) {
-    let best = null;
+// Each track's searchable fields, folded, with their word starts: worked out once per track
+// object (patchTracks makes a new object only for the tracks it changes).
+const prepared = new WeakMap();
+function fieldsOf(t) {
+  let out = prepared.get(t);
+  if (!out) {
+    out = [];
     for (const [field, weight] of FIELDS) {
       const text = t[field];
       if (!text) continue;
-      const m = matchIn(w, fold(text));
+      const f = fold(text);
+      out.push({ field, weight, f, starts: startsOf(f) });
+    }
+    prepared.set(t, out);
+  }
+  return out;
+}
+
+export function fuzzyMatch(words, t) {
+  let score = 0;
+  const hits = {};
+  const fields = fieldsOf(t);
+  for (const w of words) {
+    let best = null;
+    for (const { field, weight, f, starts } of fields) {
+      const m = matchIn(w, f, starts);
       if (m && (!best || m.score * weight > best.score)) best = { score: m.score * weight, field, hits: m.hits };
     }
     if (!best) return null;

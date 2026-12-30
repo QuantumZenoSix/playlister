@@ -495,11 +495,11 @@
     <div class="block-head"><h2>Your library</h2></div>
     {#if store.loaded}
     <div class="tiles">
-      {@render tile('Tracks', fmtCount(lib.tracks), null, false, `${dur(lib.length)} of music`, SCOPE.library)}
-      {@render tile('Playlists', fmtCount(store.lists.length), null, false, store.folders.length ? `in ${count(store.folders.length, 'folder')}` : '', SCOPE.library)}
-      {@render tile('Artists', fmtCount(lib.artists.size), null, false, '', SCOPE.library)}
-      {@render tile('Albums', fmtCount(lib.albums), null, false, '', SCOPE.library)}
-      {@render tile('Nothing to play', fmtCount(lib.none), null, false, lib.none ? 'tracks without a source that plays here' : 'every track can play', SCOPE.library)}
+      {@render tile('Tracks', fmtCount(lib.tracks), null, false, `${dur(lib.length)} of music`, null)}
+      {@render tile('Playlists', fmtCount(store.lists.length), null, false, store.folders.length ? `in ${count(store.folders.length, 'folder')}` : '', null)}
+      {@render tile('Artists', fmtCount(lib.artists.size), null, false, '', null)}
+      {@render tile('Albums', fmtCount(lib.albums), null, false, '', null)}
+      {@render tile('Nothing to play', fmtCount(lib.none), null, false, lib.none ? 'tracks without a source that plays here' : 'every track can play', null)}
     </div>
     <div class="grid">
       <Card title="Where your tracks can play from" sub="Tracks with each source (one track can have several)" scope={SCOPE.library}>
@@ -914,6 +914,20 @@
     color: var(--text-3);
     font-size: 12px;
     overflow-wrap: anywhere;
+  }
+  @media (max-width: 520px) {
+    /* (A finger's reach: the periods across the width, each 36 px tall.) */
+    .periods {
+      width: 100%;
+    }
+    .periods button {
+      flex: 1;
+      min-height: 36px;
+    }
+    /* (Two across: a last tile left alone in its row takes the whole row.) */
+    .tiles > :global(.tile:last-child:nth-child(odd of .tile:not(.hero))) {
+      grid-column: 1 / -1;
+    }
   }
   @media (max-width: 760px) {
     .stats {

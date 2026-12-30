@@ -44,6 +44,19 @@ function cacheHashedAssets(req, res, next) {
   next();
 }
 
+/**
+ * Headers every answer gets: no other website may show Playlister in a frame (to trick clicks on
+ * it), files are what their type says (nosniff), and other websites can't embed the API's answers
+ * (a page probing <audio src=…/api/local/…> to learn which files you have).
+ */
+function securityHeaders(req, res, next) {
+  res.setHeader('X-Frame-Options', 'SAMEORIGIN');
+  res.setHeader('Content-Security-Policy', "frame-ancestors 'self'");
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  if ((req.url ?? '').startsWith('/api/')) res.setHeader('Cross-Origin-Resource-Policy', 'same-origin');
+  next();
+}
+
 export function playlister(options = {}) {
   let api;
   let dataDir;
@@ -114,8 +127,14 @@ export function playlister(options = {}) {
       dataDir = resolve(options.dataDir || 'data');
       // (In a container: /music and /data as they are on your computer, when compose.yaml says.)
       const mount = options.musicMount ? resolve(options.musicMount) : null;
+      // (And a folder of yours for files to bring in, your Downloads say: /files.)
+      const files = options.filesMount ? resolve(options.filesMount) : null;
       hostPaths = createHostPaths({
-        mounts: [mount && options.hostMusic && { inside: mount, host: options.hostMusic }, mount && options.hostData && { inside: dataDir, host: options.hostData }].filter(Boolean),
+        mounts: [
+          mount && options.hostMusic && { inside: mount, host: options.hostMusic },
+          mount && options.hostData && { inside: dataDir, host: options.hostData },
+          files && options.hostFiles && { inside: files, host: options.hostFiles },
+        ].filter(Boolean),
         hostHome: options.hostHome || '',
       });
       api = createApi({
@@ -125,6 +144,7 @@ export function playlister(options = {}) {
         // mounted (/music); else ~/Music.
         musicDir: options.musicMount ? resolve(options.musicMount) : resolve('~/Music'),
         musicMount: options.musicMount ? resolve(options.musicMount) : null,
+        filesMount: options.filesMount ? resolve(options.filesMount) : null,
         hostPaths,
         password: options.password || '',
         open: Boolean(options.open),
@@ -132,6 +152,7 @@ export function playlister(options = {}) {
     },
     configureServer(server) {
       printLocalhost(server);
+      server.middlewares.use(securityHeaders);
       server.middlewares.use(api.middleware);
       announce(server).catch(() => {});
       api.library.warm().catch(() => {});
@@ -140,6 +161,7 @@ export function playlister(options = {}) {
     },
     configurePreviewServer(server) {
       printLocalhost(server);
+      server.middlewares.use(securityHeaders);
       server.middlewares.use(cacheHashedAssets);
       server.middlewares.use(api.middleware);
       announce(server).catch(() => {});

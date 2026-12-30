@@ -78,6 +78,9 @@ export function slugOf(name) {
   );
 }
 
+/** A page's file name as pageFile makes it: what a restored share's must look like. */
+const SAFE_PAGE = /^[a-z0-9-]{1,80}-[a-z0-9]{10}\.html$/;
+
 /** A page's file name: its playlist's name, and enough at random that nobody guesses it. */
 export function pageFile(name) {
   let random = '';
@@ -468,7 +471,11 @@ export function createSharing({ dataDir, readStorage, pageData, localCover, vers
     /** A restore: the backup's records (`merge`: with those not in it kept). */
     async restore(json, { merge = false } = {}) {
       await loaded;
-      const theirs = isObject(json?.shares) ? json.shares : {};
+      // (Only pages named as Playlister names them: a backup someone else made could name one
+      // "../../other-bucket/file", which publishing or unsharing would then overwrite or delete.)
+      const theirs = Object.fromEntries(
+        Object.entries(isObject(json?.shares) ? json.shares : {}).filter(([, rec]) => isObject(rec) && SAFE_PAGE.test(String(rec.file ?? ''))),
+      );
       records = merge ? { ...records, ...theirs } : theirs;
       await save();
     },

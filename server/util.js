@@ -1,6 +1,7 @@
 import fsp from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import { unzipSync } from 'fflate';
 
 export class HttpError extends Error {
   constructor(status, message) {
@@ -38,13 +39,14 @@ export async function fileSig(file) {
 }
 
 /**
- * Write via a temp file + rename so readers never see a half-written file. Writes to the same file
+ * Write via a temp file + rename so readers never see a half-written file. `mode`: the file's
+ * permissions (0o600 for files with keys in them: only the user Playlister runs as can read them). Writes to the same file
  * go one at a time, in the order asked (the last one asked wins), each through a temp file of its
  * own: two at once never mix.
  */
 const writing = new Map(); // file → the last write to it (a promise)
 let tmpCount = 0;
-export function writeAtomic(file, data) {
+export function writeAtomic(file, data, { mode } = {}) {
   const run = (writing.get(file) ?? Promise.resolve()).catch(() => {}).then(async () => {
     let target = file;
     try {
@@ -53,7 +55,7 @@ export function writeAtomic(file, data) {
     await fsp.mkdir(path.dirname(target), { recursive: true });
     const tmp = path.join(path.dirname(target), `.${path.basename(target)}.${process.pid}.${++tmpCount}.tmp`);
     try {
-      await fsp.writeFile(tmp, data);
+      await fsp.writeFile(tmp, data, mode ? { mode } : undefined);
       await fsp.rename(tmp, target);
     } catch (err) {
       await fsp.rm(tmp, { force: true }).catch(() => {});
@@ -69,3 +71,19 @@ export function writeAtomic(file, data) {
 }
 
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+/**
+ * unzipSync, unpacking only the files `keep(name)` wants, and refusing a zip whose files add up to
+ * more than `limit` bytes unpacked (a "zip bomb": a small file that unpacks to gigabytes).
+ */
+export function unzipLimited(buf, keep = () => true, limit = 500_000_000) {
+  let total = 0;
+  return unzipSync(buf, {
+    filter(f) {
+      if (!keep(f.name)) return false;
+      total += f.originalSize;
+      if (total > limit) throw new HttpError(413, `That zip unpacks to more than ${Math.round(limit / 1e6)} MB`);
+      return true;
+    },
+  });
+}

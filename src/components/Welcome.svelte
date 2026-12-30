@@ -3,6 +3,7 @@
   import ExportHelp from './ExportHelp.svelte';
   import SyncPicker from './SyncPicker.svelte';
   import { store } from '../lib/store.svelte.js';
+  import { ui } from '../lib/ui.svelte.js';
   import { toast } from '../lib/toast.svelte.js';
   import { fmtCount } from '../lib/util.js';
   import { chooseSpotifyExport, forgetResume, openSettings, peekResume, restoreBackup, setUpSpotify } from '../lib/actions.js';
@@ -47,8 +48,14 @@
       `Syncing ${fmtCount(syncChoice.spotifyIds.length)} ${syncChoice.spotifyIds.length === 1 ? 'playlist' : 'playlists'} from Spotify: they appear as they come in`,
     );
 
-  const importIt = () =>
-    setup({ source: 'spotify', file: picked.file }, (r) => `Imported ${fmtCount(r.playlists)} playlists and ${fmtCount(r.tracks)} tracks`);
+  // (And then Spotify Sync, if you like: its playlists paired with Spotify's, from the export on.)
+  let thenSync = $state(false);
+  const importIt = async () => {
+    const wanted = thenSync;
+    const newest = picked.summary.newest;
+    await setup({ source: 'spotify', file: picked.file }, (r) => `Imported ${fmtCount(r.playlists)} playlists and ${fmtCount(r.tracks)} tracks`);
+    if (wanted && store.info.initialized) ui.syncSetup = { mode: 'enable', fromExport: { newest } };
+  };
   const startEmpty = () => setup({ source: 'empty' }, () => 'Your library is ready. Create a playlist to get going.');
 
   async function onRestore(e) {
@@ -75,6 +82,10 @@
             Choose your Spotify playlists, or all of them, and they stay the same here and on Spotify: tracks you add or remove on
             either side follow on the other. Tracks Spotify doesn’t have (your files, YouTube videos) stay here, in the same
             playlists. It goes through a Spotify app of your own, set up once.
+          </p>
+          <p class="aside">
+            One thing it can’t do: bring in the tracks Spotify greys out (removed from Spotify), as Spotify doesn’t say what they are.
+            Your Spotify export has them: import it (below) and tick <b>Then sync</b> to have both.
           </p>
           {#if syncOpen}
             <SyncPicker bind:value={syncChoice} bind:ready={syncReady} resume="welcome-sync" />
@@ -112,6 +123,18 @@
               {fmtCount(picked.summary.playlists)} playlists · {fmtCount(picked.summary.tracks)} tracks ({fmtCount(picked.summary.localTracks)} local files)
             </span>
           </div>
+          <label class="then-sync">
+            <input type="checkbox" bind:checked={thenSync} />
+            <span>
+              <b>Then sync these playlists with Spotify</b>
+              <small>
+                Kept the same here and on Spotify from now on (needs Spotify Premium). The export brings the tracks Spotify greys out,
+                which syncing alone can’t; they stay here. Best with a recent export{picked.summary.newest
+                  ? `: its newest change is from ${new Date(picked.summary.newest).toLocaleDateString()}`
+                  : ''}.
+              </small>
+            </span>
+          </label>
           <div class="row">
             <button class="btn primary" disabled={Boolean(busy)} onclick={importIt}>
               {busy === 'spotify' ? 'Importing…' : `Import ${fmtCount(picked.summary.playlists)} playlists`}
@@ -247,7 +270,8 @@
   .sync-text :global(.picker) {
     width: 100%;
   }
-  .sync-text p {
+  .option .sync-text p {
+    flex: none; /* (not the cards' stretch: its two paragraphs sit together) */
     margin: 0;
   }
   .sync-text h2 {
@@ -442,5 +466,38 @@
     h1 {
       margin-top: 28px;
     }
+  }
+  .then-sync {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    margin: 0 0 12px;
+    cursor: pointer;
+  }
+  .then-sync input {
+    margin-top: 3px;
+    accent-color: var(--accent);
+  }
+  .then-sync span {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+  .then-sync b {
+    font-size: 13px;
+    font-weight: 600;
+  }
+  .then-sync small {
+    color: var(--text-3);
+    font-size: 12px;
+    line-height: 1.5;
+  }
+  .aside {
+    color: var(--text-3);
+    font-size: 12.5px;
+  }
+  .aside b {
+    color: var(--text-2);
+    font-weight: 600;
   }
 </style>

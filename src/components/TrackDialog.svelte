@@ -572,8 +572,8 @@
       grid-template-columns: 1fr 1fr;
     }
     .side {
-      width: auto;
-      padding: 0 10px;
+      width: 86px; /* (one width: Browse and Find alike, so the fields line up) */
+      padding: 0 8px;
     }
     .hint {
       margin-left: 0;

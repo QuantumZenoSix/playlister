@@ -23,6 +23,10 @@ export default defineConfig(({ mode }) => {
         musicMount: env.PLAYLISTER_MUSIC_MOUNT,
         // (Passed in by compose.yaml: those folders as they are on your computer, to show them so.)
         hostMusic: env.PLAYLISTER_HOST_MUSIC,
+        // (Set by the image: a folder of yours mounted for files to bring in, /files; compose.yaml
+        // names which, your Downloads unless DOCKER_FILES_DIR says.)
+        filesMount: env.PLAYLISTER_FILES_MOUNT,
+        hostFiles: env.PLAYLISTER_HOST_FILES,
         hostData: env.PLAYLISTER_HOST_DATA,
         hostHome: env.PLAYLISTER_HOST_HOME,
         // (Settings that moved out of .env: a warning if they're still in it. With Docker, Compose

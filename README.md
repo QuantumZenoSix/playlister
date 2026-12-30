@@ -203,7 +203,8 @@ You choose how to begin:
 - **Sync with Spotify:** choose your Spotify playlists (or all of them) and they stay the same here
   and on Spotify, both ways. Needs Spotify Premium and a Spotify app of your own (the steps are
   shown): see [Spotify Sync](docs/spotify-sync.md).
-- **Import from Spotify:** pick your Spotify data download. Get it at
+- **Import from Spotify:** pick your Spotify data download (tick **Then sync** to keep the
+  playlists in sync with Spotify from then on, with the greyed-out tracks syncing alone can't bring). Get it at
   [spotify.com → Account → Privacy settings](https://www.spotify.com/account/privacy/) → *Download
   your data* → tick **Account data** → *Request data*. Spotify emails a link (usually within a few
   days). Pick the download, `my_spotify_data.zip`, as it is: no need to unzip it. Or, if you've

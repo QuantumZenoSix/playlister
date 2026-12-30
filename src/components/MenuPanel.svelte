@@ -18,6 +18,13 @@
   let { items, at, onpick, search = false, depth = 0 } = $props();
 
   let el = $state();
+  let listEl = $state();
+  let more = $state(false); // (more of the menu below: its bottom fades, so it shows it scrolls)
+  const fade = () => (more = Boolean(listEl) && listEl.scrollTop + listEl.clientHeight < listEl.scrollHeight - 2);
+  $effect(() => {
+    void shown.length;
+    if (listEl) requestAnimationFrame(fade);
+  });
   let input = $state();
   let pos = $state({ left: -9999, top: -9999 });
   let open = $state(-1); // index of the item whose submenu is open
@@ -168,7 +175,7 @@
       <input bind:this={input} bind:value={query} placeholder="Find a playlist…" onkeydown={(e) => e.stopPropagation()} />
     </label>
   {/if}
-  <div class="list">
+  <div class={['list', { more }]} bind:this={listEl} onscroll={fade}>
     {#each shown as it, i (i)}
       {#if it === '-'}
         <div class="sep"></div>
@@ -199,7 +206,7 @@
     flex-direction: column;
     min-width: 220px;
     max-width: 320px;
-    max-height: min(480px, calc(100dvh - 16px));
+    max-height: calc(100dvh - 16px); /* (as tall as the window lets it: "Delete playlist" in view) */
     padding: 6px;
     border: 1px solid var(--border-2);
     border-radius: 14px;
@@ -218,6 +225,9 @@
   }
   .list {
     overflow-y: auto;
+  }
+  .list.more {
+    mask-image: linear-gradient(#000 calc(100% - 28px), transparent);
   }
   .search {
     display: flex;

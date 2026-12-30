@@ -25,7 +25,7 @@
 
   // Only the rows near the viewport are rendered — libraries run to thousands of tracks.
   const ROW_H = 60; // keep in sync with .row height in TrackRow
-  const OVERSCAN = 10;
+  const OVERSCAN = 5;
 
   const showLists = $derived(store.view.kind === 'all');
   const rows = $derived(store.visible);

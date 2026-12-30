@@ -52,8 +52,8 @@
 {#if any}
   <section class="block" aria-labelledby="sync-h">
     <div class="block-head">
-      <h2 id="sync-h"><Icon name="sync" />Spotify Sync</h2>
-      <button type="button" class="more" onclick={() => (ui.settings = { section: 'sync' })}>Settings</button>
+      <h2 id="sync-h">Spotify Sync</h2>
+      <button type="button" class="more" onclick={() => (ui.settings = { section: 'sync' })}>Settings <Icon name="chevron" /></button>
     </div>
 
     {#if sync.paused}
@@ -149,22 +149,20 @@
     justify-content: space-between;
     gap: 8px 16px;
   }
+  /* (As Home's other headings: no icon, and its link as theirs, "More stats ›".) */
   h2 {
-    display: flex;
-    align-items: center;
-    gap: 10px;
     margin: 0;
     font-size: 20px;
     font-weight: 700;
     letter-spacing: -0.02em;
   }
-  h2 :global(svg) {
-    color: #1ed760;
-    font-size: 18px;
-  }
   .more {
-    color: var(--text-3);
-    font-size: 12.5px;
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    color: var(--text-2);
+    font-size: 13px;
+    font-weight: 600;
   }
   .more:hover {
     color: var(--text);
@@ -209,5 +207,10 @@
     display: flex;
     flex-wrap: wrap;
     gap: 6px;
+  }
+  @media (max-width: 520px) {
+    .note :global(.btn) {
+      min-height: 40px; /* (as Home's own: a finger's reach) */
+    }
   }
 </style>

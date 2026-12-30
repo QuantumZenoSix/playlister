@@ -196,10 +196,19 @@ those services' own privacy policies (YouTube's is loaded in its privacy-enhance
   session cookie (HttpOnly, 30 days), signed with a key in `.cache/session-key`; changing or
   removing the password signs every other device out (a restart doesn't, `PLAYLISTER_PASSWORD`
   included). Wrong passwords are checked one at a time and slowed down, and after 10 in 15 minutes
-  from one address, refused for a while. The server answers pages from its own address only: no
-  other website, nor another app on this computer, can use its API from a browser. Forgot it? Remove `password` from
-  `settings.json` (or change `PLAYLISTER_PASSWORD`) and restart. Backups never hold the password,
-  and restoring one never changes it.
+  from one address, refused for a while. A sign-in reads at most 4 KB, and more than 20 waiting
+  at once are turned away. The server answers pages from its own address only: no other website,
+  nor another app on this computer, can use its API from a browser. Forgot it? Remove `password`
+  from `settings.json` (or change `PLAYLISTER_PASSWORD`) and restart. Backups never hold the
+  password, and restoring one never changes it.
+- **Pages from links** (a Bandcamp link on an artist's own domain, say) are only read from the
+  public internet: never this computer, your network, your tailnet or a cloud's metadata address,
+  redirects included, and a few MB at most. Covers read from them must be https.
+- **Headers:** no other website may show Playlister in a frame, files are served as the type they
+  are, and other websites can't embed the API's answers (to learn which files you have).
+- **Files with your keys** (`settings.json`, and the backups Playlister makes itself) can only be
+  read by the user Playlister runs as. A restored backup can't unpack to more than 500 MB, and its
+  shared pages' file names must be ones Playlister makes.
 - **On the internet,** put it behind HTTPS (a reverse proxy such as Caddy), or keep it on a private
   network like Tailscale: a password sent over plain HTTP can be read along the way.
 - API requests need a custom header that other websites can't send. Names other than IP

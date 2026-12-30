@@ -1,3 +1,8 @@
+<script module>
+  const fmtHour = new Intl.DateTimeFormat([], { hour: 'numeric' });
+  const HOURS = Array.from({ length: 24 }, (_, h) => fmtHour.format(new Date(2000, 0, 1, h)));
+</script>
+
 <script>
   /**
    * When you listen: a row per weekday, a cell per hour, darker to brighter with more listening
@@ -8,7 +13,7 @@
   let at = $state(null); // { r, h }
 
   const max = $derived(Math.max(0, ...rows.flatMap((r) => r.values)));
-  const hourName = (h) => new Date(2000, 0, 1, h).toLocaleTimeString([], { hour: 'numeric' });
+  const hourName = (h) => HOURS[h];
   /** Step 0 is nothing; steps 1–5 rise to the accent at the most listened hour. */
   const step = (v) => (v > 0 && max > 0 ? Math.max(1, Math.ceil((v / max) * 5)) : 0);
 </script>

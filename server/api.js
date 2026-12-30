@@ -50,6 +50,7 @@
  *   GET    /api/go/spotify/(artist|album)/:id  redirects to the track's artist/album page on Spotify (or a search)
  *
  *   GET    /api/spotify/inspect?path=        what a Spotify export contains
+ *   POST   /api/uploads/export?name=         a Spotify export sent from the page (the file as the body) → { path }
  *   POST   /api/setup                        { source: 'spotify', file, keepLinks?, reset? } | { source: 'empty', reset? }
  *   POST   /api/spotify/account/start        { port, origin } → { url } of Spotify's sign-in page (your account)
  *   POST   /api/spotify/account/finish       { code, state } → { name, origin }
@@ -94,6 +95,7 @@
  *   GET    /api/sync                        Spotify Sync: on, paused (why), synced playlists, offers (spotifysync.js)
  *   PUT    /api/sync                        { on?, mode?: 'all' | 'chosen', privacy?: 'private' | 'public', whenGone?: 'folder' | 'delete' | 'keep' }
  *   GET    /api/sync/choices                your Spotify playlists, to choose which to sync
+ *   POST   /api/sync/inspect                { ids } (20 at most) → what syncing each would leave out: { playlists: [{ id, unavailable, local, episodes }] }
  *   POST   /api/sync/add                    { spotifyIds }: bring these in, synced
  *   POST   /api/sync/dismiss                { spotifyId }: not offered again; { gone: playlistId | [ids], remove? }: the note read (remove: deleted here too)
  *   POST   /api/sync/drop                   { playlistId }: stop syncing it (both sides kept)
@@ -171,6 +173,7 @@ export function createApi({ password = '', open = false, ...options }) {
   const routes = [
     ['GET', 'library', () => library.snapshot()],
     ['GET', 'spotify/inspect', ({ q }) => library.inspectSpotify(q.get('path'))],
+    ['POST', 'uploads/export', ({ req, q }) => readBody(req, 200_000_000).then((b) => library.saveUpload(b, q.get('name')))],
     ['POST', 'import/preview', ({ json }) => json().then(library.importPreview)],
     ['POST', 'spotify/account/start', ({ json }) => json().then(library.startSpotifyLogin)],
     ['POST', 'spotify/account/finish', ({ json }) => json().then(library.finishSpotifyLogin)],
@@ -266,6 +269,7 @@ export function createApi({ password = '', open = false, ...options }) {
     ['GET', 'sync', () => library.syncView()],
     ['PUT', 'sync', ({ json }) => json().then(library.syncConfigure)],
     ['GET', 'sync/choices', () => library.syncChoices()],
+    ['POST', 'sync/inspect', ({ json }) => json().then(library.syncInspect)],
     ['POST', 'sync/add', ({ json }) => json().then(library.syncAdd)],
     ['POST', 'sync/dismiss', ({ json }) => json().then(library.syncDismiss)],
     ['POST', 'sync/drop', ({ json }) => json().then(library.syncDrop)],
@@ -337,7 +341,8 @@ export function createApi({ password = '', open = false, ...options }) {
     if (parts[0] === 'auth' && parts.length <= 2 && parts[1] !== 'password') {
       if (req.headers['x-playlister'] !== '1') throw new HttpError(403, 'Missing X-Playlister header');
       if (parts.length === 1 && reading) return sendJson(res, 200, await auth.status(req));
-      if (parts[1] === 'login' && req.method === 'POST') return sendJson(res, 200, await auth.login(req, res, await readJson(req)));
+      // (A password is a few bytes: anyone can call this, so it reads no more than 4 KB.)
+      if (parts[1] === 'login' && req.method === 'POST') return sendJson(res, 200, await auth.login(req, res, await readJson(req, 4096)));
       if (parts[1] === 'logout' && req.method === 'POST') return sendJson(res, 200, auth.logout(req, res));
       throw new HttpError(404, 'Not found');
     }
@@ -471,14 +476,18 @@ export function createApi({ password = '', open = false, ...options }) {
  * a phone over Tailscale feels. Compressed here and now (~8 ms for the library), not on Node's
  * thread pool, where reads from a slow network share can keep it waiting.
  */
+const packed = new Map(); // `${ETag}|${encoding}` → the compressed body (the last few big answers)
 function sendJson(res, status, data) {
   let body = Buffer.from(JSON.stringify(data));
   const headers = { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', Vary: 'Accept-Encoding' };
   // A big answer to a GET (the library) carries a fingerprint of itself: the page asks with the one
   // it has (If-None-Match), and when nothing changed gets "304 Not Modified" and no body at all.
-  // (Still no-store: the browser keeps nothing; the page keeps what it already has.)
+  // The browser may keep it too (private: only that browser), and always asks again before using it
+  // (no-cache), so opening Playlister again gets a 304 rather than the whole library: on a phone
+  // over Tailscale, a fifth of a second.
   if (status === 200 && res.req?.method === 'GET' && body.length > 64 * 1024) {
     headers.ETag = `"${crypto.createHash('sha1').update(body).digest('base64url')}"`;
+    headers['Cache-Control'] = 'private, no-cache';
     if (res.req.headers['if-none-match'] === headers.ETag) {
       res.writeHead(304, headers);
       return res.end();
@@ -486,13 +495,19 @@ function sendJson(res, status, data) {
   }
   const accepts = String(res.req?.headers['accept-encoding'] ?? '');
   if (body.length > 2048) {
-    if (/\bbr\b/.test(accepts)) {
+    const encoding = /\bbr\b/.test(accepts) ? 'br' : /\bgzip\b/.test(accepts) ? 'gzip' : '';
+    // (The same big answer again, say from your other device: compressed once, not each time.)
+    const key = headers.ETag && encoding ? `${headers.ETag}|${encoding}` : '';
+    const kept = key && packed.get(key);
+    if (kept) body = kept;
+    else if (encoding === 'br') {
       body = zlib.brotliCompressSync(body, { params: { [zlib.constants.BROTLI_PARAM_QUALITY]: 4, [zlib.constants.BROTLI_PARAM_SIZE_HINT]: body.length } });
-      headers['Content-Encoding'] = 'br';
-    } else if (/\bgzip\b/.test(accepts)) {
-      body = zlib.gzipSync(body, { level: 4 });
-      headers['Content-Encoding'] = 'gzip';
+    } else if (encoding === 'gzip') body = zlib.gzipSync(body, { level: 4 });
+    if (key && !kept) {
+      packed.set(key, body);
+      if (packed.size > 4) packed.delete(packed.keys().next().value);
     }
+    if (encoding) headers['Content-Encoding'] = encoding;
   }
   headers['Content-Length'] = body.length;
   res.writeHead(status, headers);
@@ -510,8 +525,8 @@ async function readBody(req, limit) {
   return Buffer.concat(chunks);
 }
 
-async function readJson(req) {
-  const raw = await readBody(req, 5_000_000);
+async function readJson(req, limit = 5_000_000) {
+  const raw = await readBody(req, limit);
   let data;
   try {
     data = JSON.parse(raw.toString('utf8') || '{}');

@@ -146,6 +146,15 @@
   .action:hover {
     background: rgb(0 0 0 / 0.14);
   }
+  /* (On the dark red of an error: light, and on one line.) */
+  .toast.error .action {
+    background: rgb(255 93 108 / 0.18);
+    color: #fff;
+    white-space: nowrap;
+  }
+  .toast.error .action:hover {
+    background: rgb(255 93 108 / 0.28);
+  }
   .toast {
     display: flex;
     align-items: center;

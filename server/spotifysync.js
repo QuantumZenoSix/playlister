@@ -46,6 +46,8 @@ const MANY_GONE = 3; // (this many deleted on Spotify at once, set to delete her
 const WHEN_GONE = new Set(['folder', 'delete', 'keep']);
 const whenGoneOf = (v) => (WHEN_GONE.has(v) ? v : 'folder');
 const uri = (sid) => `spotify:track:${sid}`;
+/** Spotify's empty entries in a playlist: tracks it won't list (see "Tracks Spotify won't list"). */
+const nullCount = (items) => items.filter((i) => !i.sid && !i.uri && !i.local).length;
 /** A name or description as compared: Spotify and Playlister space them differently. */
 const squash = (v) => String(v ?? '').replace(/\s+/g, ' ').trim();
 /** More than this many removals from a playlist of `n` waits for your OK. */
@@ -138,6 +140,7 @@ export function createSync(o) {
   let changedAt = 0;
   let pendingSince = 0;
   let wanted = new Set(); // playlists to sync now (opened, "Sync now")
+  const inspected = new Map(); // `${spotifyId}:${snapshot}` → what syncing it would leave out (inspect)
   let failures = 0;
 
   /**
@@ -196,8 +199,38 @@ export function createSync(o) {
     const info = await spotify.playlistInfo(token, spotifyId);
     const items = await spotify.playlistItems(token, spotifyId);
     const meta = new Map(items.filter((i) => i.sid && i.track).map((i) => [i.sid, i.track]));
-    return { info, items, remote: items.filter((i) => i.sid).map((i) => i.sid), foreign: items.some((i) => !i.sid), meta };
+    return { info, items, remote: items.filter((i) => i.sid).map((i) => i.sid), foreign: items.some((i) => !i.sid), meta, nulls: nullCount(items) };
   }
+
+  // ── Tracks Spotify won't list ──────────────────────────────────────────
+  // A track removed from Spotify (greyed out in its apps) is an empty entry in what its API gives:
+  // no id, no name. It can't be brought in from Spotify (a Spotify export has it), and a track here
+  // that Spotify turns into one must not be taken as removed there. Such tracks are "unlisted":
+  // kept here as Playlister's own, left alone on Spotify (rec.unlisted: their keys here; rec.nulls:
+  // how many empty entries Spotify gave last time).
+  /** The track keys here that are unlisted now (see above). */
+  function unlistedNow(rec, local, r) {
+    const listed = new Set(r.remote);
+    const was = new Set(rec.unlisted ?? []);
+    const out = new Set();
+    // (One Spotify lists again isn't any more: then it's the one track on both sides.)
+    for (const e of local) if (was.has(e.key) && !(e.sid && listed.has(e.sid))) out.add(e.key);
+    // More empty entries than last time, and tracks gone from Spotify's list: they went unlisted,
+    // rather than removed. (Some may have been removed as well: kept here, the safe way to be wrong.)
+    if (r.nulls > (rec.nulls ?? 0)) {
+      const gone = new Set(rec.base.filter((sid) => !listed.has(sid)));
+      for (const e of local) if (e.sid && gone.has(e.sid)) out.add(e.key);
+    }
+    return out;
+  }
+  /** Turning sync on with a library you have (an export, say): its tracks Spotify doesn't list, when it gives empty entries. */
+  function unlistedAtStart(local, r) {
+    if (!r.nulls) return new Set();
+    const listed = new Set(r.remote);
+    return new Set(local.filter((e) => e.sid && !listed.has(e.sid)).map((e) => e.key));
+  }
+  /** A playlist's tracks here as the merge sees them: unlisted ones as Playlister's own. */
+  const asMerged = (local, unlisted) => local.map((e) => (unlisted.has(e.key) ? { ...e, sid: null } : e));
 
   /** Makes Spotify's playlist `target`, from `current`. → the new snapshot (or the old one) */
   async function writeRemote(token, spotifyId, current, target, foreign, snapshot) {
@@ -225,7 +258,8 @@ export function createSync(o) {
   async function changedHere(pid, rec) {
     const local = await o.entries(pid);
     if (!local) return false;
-    const sids = local.filter((e) => e.sid).map((e) => e.sid).join();
+    const unlisted = new Set(rec.unlisted ?? []);
+    const sids = local.filter((e) => e.sid && !unlisted.has(e.key)).map((e) => e.sid).join();
     if (sids !== rec.base.join() && sids !== rec.unsent) return true;
     const p = (await o.playlists()).find((x) => x.id === pid);
     return Boolean(p && (squash(p.name) !== squash(rec.name) || squash(p.description) !== squash(rec.description)));
@@ -242,9 +276,10 @@ export function createSync(o) {
     if (!force && remoteSnapshot === rec.snapshot && !rec.writing && !(await changedHere(pid, rec))) return null;
     const playlist = (await o.playlists()).find((p) => p.id === pid);
     const r = await readRemote(token, rec.spotifyId);
+    const unlisted = unlistedNow(rec, local, r);
     // (A write to Spotify that didn't finish, say a rewrite of 300 tracks cut off after 100: merged
     // both ways this once, nothing removed, rather than take what's missing there as removed.)
-    const m = mergeSync({ base: rec.writing ? [] : rec.base, remote: r.remote, local });
+    const m = mergeSync({ base: rec.writing ? [] : rec.base, remote: r.remote, local: asMerged(local, unlisted) });
     // A lot removed from either side: wait for your OK (unless you gave it).
     if (!rec.allow && (m.removedLocal > tooMany(local.length) || m.removedRemote > tooMany(r.remote.length))) {
       rec.held = { at: new Date().toISOString(), removedLocal: m.removedLocal, removedRemote: m.removedRemote, addedLocal: m.addedLocal.length, addedRemote: m.addedRemote };
@@ -301,7 +336,22 @@ export function createSync(o) {
     // Ones added since are, so they can reach Spotify: see the round.)
     const present = new Set(((await o.entries(pid)) ?? []).map((e) => e.key));
     const own = (rec.own ?? []).filter((k) => present.has(k));
-    Object.assign(rec, { base, snapshot, foreign: r.foreign, ...names, own, unsent, writing: false, syncedAt: new Date().toISOString(), held: null, allow: false, error: note });
+    const kept = new Set(m.local.map((e) => e.key).filter(Boolean));
+    Object.assign(rec, {
+      base,
+      snapshot,
+      foreign: r.foreign,
+      ...names,
+      own,
+      unsent,
+      unlisted: [...unlisted].filter((k) => kept.has(k)),
+      nulls: r.nulls,
+      writing: false,
+      syncedAt: new Date().toISOString(),
+      held: null,
+      allow: false,
+      error: note,
+    });
     await save();
     return { addedLocal: m.addedLocal.length, removedLocal: m.removedLocal, addedRemote: m.addedRemote, removedRemote: m.removedRemote };
   }
@@ -321,6 +371,9 @@ export function createSync(o) {
       description: r.info.description ?? '',
       // (Its tracks with no Spotify version, Spotify's local files: not looked up on Spotify.)
       own: ((await o.entries(pid)) ?? []).filter((e) => !e.sid).map((e) => e.key),
+      // (Tracks Spotify won't list: not brought in, as Spotify gives nothing of them.)
+      unlisted: [],
+      nulls: r.nulls,
       syncedAt: new Date().toISOString(),
       createdAt: new Date().toISOString(),
       seen: true, // (it came from your list of playlists)
@@ -588,8 +641,12 @@ export function createSync(o) {
     const playlists = new Map((await o.playlists()).map((p) => [p.id, p]));
     const out = [];
     for (const pair of list) {
-      const local = (await o.entries(pair.playlistId)) ?? [];
-      const r = pair.spotifyId && pair.spotifyId !== 'new' ? await readRemote(token, pair.spotifyId) : { remote: [], meta: new Map(), info: null };
+      const raw = (await o.entries(pair.playlistId)) ?? [];
+      const r = pair.spotifyId && pair.spotifyId !== 'new' ? await readRemote(token, pair.spotifyId) : { remote: [], meta: new Map(), info: null, nulls: 0 };
+      // (Again: as last synced, which knows its unlisted tracks. Else: those Spotify doesn't list.)
+      const rec = again ? state.playlists[pair.playlistId] : null;
+      const unlisted = rec ? unlistedNow(rec, raw, r) : unlistedAtStart(raw, r);
+      const local = asMerged(raw, unlisted);
       const m = mergeSync({ base: baseFor(t, r.remote, local), remote: r.remote, local });
       const keptKeys = new Set(m.local.filter((e) => e.key).map((e) => e.key));
       const removedKeys = local.filter((e) => !keptKeys.has(e.key)).map((e) => e.key);
@@ -602,6 +659,7 @@ export function createSync(o) {
       const removeThere = diff(r.remote, m.remote);
       const names = (await o.titles?.([...addThere, ...m.addedLocal])) ?? new Map();
       const keyNames = (await o.trackTitles?.(removedKeys)) ?? new Map();
+      const unlistedNames = (await o.trackTitles?.([...unlisted])) ?? new Map();
       const of = (sid) => names.get(sid) ?? (r.meta.get(sid) ? `${r.meta.get(sid).title} · ${r.meta.get(sid).artist}` : sid);
       const cap = (xs) => ({ count: xs.length, names: xs.slice(0, 50) });
       out.push({
@@ -611,6 +669,8 @@ export function createSync(o) {
         spotifyName: r.info?.name ?? (pair.spotifyId === 'new' ? null : ''),
         here: { add: cap(m.addedLocal.map(of)), remove: cap(removedKeys.map((k) => keyNames.get(k) ?? k)) },
         there: { add: cap(addThere.map(of)), remove: cap(removeThere.map(of)) },
+        // (Spotify won't list them: kept here, left alone there.)
+        unlisted: cap([...unlisted].map((k) => unlistedNames.get(k) ?? k)),
       });
     }
     return out;
@@ -652,19 +712,25 @@ export function createSync(o) {
           const p = playlists.get(pair.playlistId);
           if (!p || state.playlists[p.id]) continue;
           delete state.skipLocal[p.id];
-          const local = (await o.entries(p.id)) ?? [];
+          const raw = (await o.entries(p.id)) ?? [];
           let spotifyId = pair.spotifyId;
-          let r = { remote: [], foreign: false, info: { snapshot: '' } };
+          let r = { remote: [], foreign: false, info: { snapshot: '' }, nulls: 0 };
           if (!spotifyId || spotifyId === 'new') {
             const made = await spotify.createPlaylist(token, { name: p.name, description: p.description ?? '', isPublic: state.privacy === 'public' });
             spotifyId = made.id;
             r.info.snapshot = made.snapshot;
           } else r = await readRemote(token, spotifyId);
           delete state.skip[spotifyId];
+          // (Tracks here Spotify won't list, when it gives empty entries: an export's greyed-out
+          // ones. Kept here, left alone there, as the preview said.)
+          const unlisted = unlistedAtStart(raw, r);
+          const local = asMerged(raw, unlisted);
           state.playlists[p.id] = {
             spotifyId,
             snapshot: '', // (read again on the first sync)
             base: baseFor(spotifyId === pair.spotifyId ? truth : 'playlister', r.remote, local),
+            unlisted: [...unlisted],
+            nulls: r.nulls,
             foreign: r.foreign,
             name: p.name,
             description: p.description ?? '',
@@ -710,6 +776,36 @@ export function createSync(o) {
     stop() {
       clearInterval(timer);
       timer = null;
+    },
+    /**
+     * What syncing these Spotify playlists (ids, 20 at most at a time) would leave out or not put in
+     * order: [{ id, unavailable, local, episodes }]. unavailable: tracks Spotify won't give (greyed out
+     * there, removed from Spotify: they can't come in, a Spotify export has them); local: Spotify's
+     * local files (they come in, but Spotify's order isn't changed); episodes (left out). Each
+     * playlist read once per version of it.
+     */
+    async inspect(ids = []) {
+      await loaded;
+      const token = await account({ check: false });
+      const snap = new Map((await syncable(token)).map((p) => [p.id, p.snapshot]));
+      const out = [];
+      for (const id of ids.map(String).slice(0, 20)) {
+        if (!snap.has(id)) continue;
+        const key = `${id}:${snap.get(id)}`;
+        let found = inspected.get(key);
+        if (!found) {
+          const items = await spotify.playlistItems(token, id);
+          found = {
+            unavailable: nullCount(items),
+            local: items.filter((i) => i.local).length,
+            episodes: items.filter((i) => !i.sid && /^spotify:episode:/.test(i.uri)).length,
+          };
+          inspected.set(key, found);
+          if (inspected.size > 500) inspected.delete(inspected.keys().next().value);
+        }
+        out.push({ id, ...found });
+      }
+      return out;
     },
     /** Your Spotify playlists, for choosing which to sync. */
     async choices() {

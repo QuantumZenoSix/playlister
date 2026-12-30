@@ -127,6 +127,11 @@
             {:else if mode === 'again'}
               Each playlist that was synced is merged both ways: what either side got while sync was off reaches the other, and nothing is
               removed. This is what changes.
+            {:else if ui.syncSetup?.fromExport}
+              Your playlists from the export, each paired with the Spotify playlist of the same name (or a new one), kept the same both ways
+              from now on.{ui.syncSetup.fromExport.newest
+                ? ` The export’s newest change is from ${new Date(ui.syncSetup.fromExport.newest).toLocaleDateString()}: going by Spotify brings in what changed there since.`
+                : ''} Tracks Spotify greys out stay here, from the export, and sync leaves them be.
             {:else}
               Your playlists here, each paired with the Spotify playlist of the same name (or a new one), kept the same both ways from now
               on. First, which side wins where they differ now.
@@ -200,6 +205,12 @@
                   <b>{p.name}</b>
                   <small>{p.spotifyName == null ? 'a new Spotify playlist' : `Spotify’s “${p.spotifyName}”`}</small>
                 </div>
+                {#if p.unlisted?.count}
+                  <details class="greyed">
+                    <summary>{fmtCount(p.unlisted.count)} greyed out on Spotify: kept here, left alone there</summary>
+                    <p>{p.unlisted.names.join(' · ')}{p.unlisted.count > p.unlisted.names.length ? ' …' : ''}</p>
+                  </details>
+                {/if}
                 {#if !total(p)}
                   <p class="same"><Icon name="check" />The same on both sides already</p>
                 {:else}
@@ -229,11 +240,15 @@
         <button type="button" class="btn ghost" onclick={close}>Cancel</button>
         {#if mode === 'add'}
           <button type="button" class="btn primary" disabled={!set || !addReady || Boolean(busy)} onclick={go}>
-            {busy === 'go' ? 'Starting…' : `Sync ${fmtCount(addChoice.spotifyIds.length)} ${addChoice.spotifyIds.length === 1 ? 'playlist' : 'playlists'}`}
+            {busy === 'go'
+              ? 'Starting…'
+              : addChoice.spotifyIds.length
+                ? `Sync ${fmtCount(addChoice.spotifyIds.length)} ${addChoice.spotifyIds.length === 1 ? 'playlist' : 'playlists'}`
+                : 'Choose playlists to sync'}
           </button>
         {:else if mode === 'enable' && step === 'pair'}
           <button type="button" class="btn primary" disabled={!set || !pairs.length || Boolean(busy)} onclick={loadPreview}>
-            {busy === 'preview' ? 'Looking…' : `See what changes (${fmtCount(pairs.length)})`}
+            {busy === 'preview' ? 'Looking…' : pairs.length ? `See what changes (${fmtCount(pairs.length)})` : 'Choose playlists to pair'}
           </button>
         {:else}
           <button type="button" class="btn primary" disabled={!set || !preview || Boolean(busy)} onclick={go}>
@@ -448,6 +463,18 @@
   .what small {
     color: var(--text-3);
     font-size: 12px;
+  }
+  .greyed {
+    margin: 6px 0 0;
+    color: var(--text-3);
+    font-size: 12.5px;
+  }
+  .greyed summary {
+    cursor: pointer;
+  }
+  .greyed p {
+    margin: 4px 0 0;
+    line-height: 1.5;
   }
   .same {
     display: flex;

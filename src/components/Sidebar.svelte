@@ -24,7 +24,7 @@
   } from '../lib/actions.js';
   import { fmtCount, fmtLeft, playlistHref } from '../lib/util.js';
   import { copies } from '../lib/copies.svelte.js';
-  import { longPress, mouseDevice, touchInput } from '../lib/input.js';
+  import { longPress, mouseDevice, smallScreen, touchInput } from '../lib/input.js';
 
   const view = $derived(store.view);
 
@@ -45,6 +45,11 @@
     });
   });
   let resizing = $state(false);
+  // (A phone's drawer: its covers wait until it's first opened.)
+  let coversOn = $state(!smallScreen());
+  $effect(() => {
+    if (ui.sidebarOpen) coversOn = true;
+  });
 
   const clamp = (w) => Math.round(Math.min(MAX, innerWidth - 420, Math.max(MIN, w)));
   const apply = (w) => document.documentElement.style.setProperty('--sidebar-w', `${w}px`);
@@ -64,6 +69,8 @@
   // Put away (ui.sidebarHidden): no room taken; shown again at the width it had.
   $effect(() => {
     if (ui.sidebarHidden) document.documentElement.style.setProperty('--sidebar-w', '0px');
+    // (A phone's drawer has its own width: no reading the window's here, which costs a layout.)
+    else if (smallScreen()) document.documentElement.style.removeProperty('--sidebar-w');
     else apply(clamp(Number(recall(KEY)) || DEFAULT));
   });
 
@@ -360,6 +367,8 @@
 
   <!-- svelte-ignore a11y_no_static_element_interactions -->
   <nav oncontextmenu={(e) => !e.target.closest('.item') && openSidebarMenu(e)}>
+    <!-- (Home, All tracks, Stats and the playlists' heading stay in view: the playlists scroll under them.) -->
+    <div class="pinned">
     <a class={['item', 'top', { active: view.kind === 'home' }]} href="#/">
       <span class="ico"><Icon name="home" /></span>
       <span class="label">Home</span>
@@ -398,6 +407,7 @@
           <Icon name="plus" />
         </button>
       </span>
+    </div>
     </div>
 
     {#if !store.loaded}
@@ -459,7 +469,7 @@
             ondrop={(e) => onItemDrop(e, row)}
           >
             <span class="spacer-chev"></span>
-            <PlaylistCover id={row.id} name={row.name} size="xs" />
+            {#if coversOn}<PlaylistCover id={row.id} name={row.name} size="xs" />{:else}<span class="cover-slot"></span>{/if}
             {#if renamingRow(row)}
               <InlineName value={row.name} label="Playlist name" onsave={(name) => saveName('playlist', row.id, name)} oncancel={() => (ui.renaming = null)} />
             {:else}
@@ -607,6 +617,25 @@
     min-height: 0;
     overflow-y: auto;
     padding: 4px 12px 8px;
+  }
+  .pinned {
+    position: sticky;
+    top: -4px; /* (nav's top padding: it sits flush with the top as the list scrolls) */
+    z-index: 2;
+    margin: -4px -12px 0;
+    padding: 4px 12px 0;
+    background: var(--bg-2);
+  }
+  /* (A short fade below it: the playlists go under it softly, not cut off at a line.) */
+  .pinned::after {
+    position: absolute;
+    right: 0;
+    bottom: -12px;
+    left: 0;
+    height: 12px;
+    background: linear-gradient(var(--bg-2), transparent);
+    content: '';
+    pointer-events: none;
   }
   .skel-tree {
     display: grid;
@@ -912,5 +941,12 @@
     .sidebar :global(*) {
       touch-action: pan-y;
     }
+  }
+  .cover-slot {
+    flex: none;
+    width: 32px;
+    height: 32px;
+    border-radius: 8px;
+    background: var(--panel-2);
   }
 </style>

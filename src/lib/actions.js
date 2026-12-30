@@ -1550,7 +1550,9 @@ export async function chooseSpotifyExport() {
     show: 'export',
     title: 'Choose your Spotify export',
     subtitle: 'my_spotify_data.zip as it is, or Playlist1.json from its “Spotify Account Data” folder.',
-    start: store.info.dataPath || null,
+    // (In a container: your Downloads, or the folder DOCKER_FILES_DIR mounts, as on your computer.)
+    start: store.info.filesPath || store.info.dataPath || null,
+    upload: { to: '/uploads/export', accept: '.zip,.json' },
   });
   if (!file) return null;
   try {

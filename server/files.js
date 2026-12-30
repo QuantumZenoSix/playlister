@@ -59,6 +59,9 @@ export function toStoredLocal(musicDir, value) {
 const statCache = new Map();
 
 export async function localStatus(musicDir, value) {
+  // (Stored as the folder index has it, a path inside the music folder: found, with no path work.
+  // The index only holds media files there, so this is the answer the longer way below gives.)
+  if (index?.dir === musicDir && typeof value === 'string' && index.rels.has(value)) return 'ok';
   const file = resolveLocal(musicDir, value);
   if (!file) return 'missing';
   if (!mediaType(file)) return 'unsupported';

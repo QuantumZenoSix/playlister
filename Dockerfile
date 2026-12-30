@@ -24,7 +24,7 @@ COPY . .
 # Vite bundles its config into node_modules/.vite-temp when it starts: writable by whichever user
 # the server runs as (node, uid 1000, unless you pick another with --user / `user:`).
 RUN npm run build \
-  && mkdir -p /data /music node_modules/.vite node_modules/.vite-temp \
+  && mkdir -p /data /music /files node_modules/.vite node_modules/.vite-temp \
   && chown node:node /data \
   && chmod 1777 node_modules/.vite node_modules/.vite-temp
 
@@ -38,6 +38,7 @@ RUN npm run build \
 # more, the library, its settings and the page's files aren't kept waiting behind the share.
 ENV DATA_DIR=/data \
     PLAYLISTER_MUSIC_MOUNT=/music \
+    PLAYLISTER_FILES_MOUNT=/files \
     HOST=0.0.0.0 \
     UV_THREADPOOL_SIZE=16
 USER node

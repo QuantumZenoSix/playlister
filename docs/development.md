@@ -81,6 +81,8 @@ server/             Node side (runs inside Vite)
   coversearch.js    album covers from Apple Music, Spotify and Bandcamp ("Choose cover…")
   match.js          shared matching: words in order, similar names, same length, same song, albums
   limits.js         rate limits: who asked us to wait, shared pacing, waits that outlast a restart
+  safefetch.js      reading a page whose address came from outside (an artist's own Bandcamp domain):
+                    public internet only (each redirect checked), and a few MB at most
   localcopies.js    copies of local files on this computer when the music folder is a network share
   plays.js          the play log (plays.csv: appended, deduplicated by id) and the listening summaries for Stats
   spotifyhistory.js your Spotify listening history (a data download's zip or JSON) as plays, without duplicates
@@ -102,7 +104,8 @@ server/             Node side (runs inside Vite)
                     (YouTube's, SoundCloud's and Spotify's embedded players; the next track follows)
   s3.js             S3-compatible storage (Amazon S3, R2, B2, MinIO…): settings, addresses, Signature
                     Version 4, put/delete, and the check (put, open publicly, delete)
-  util.js           small helpers (HttpError, atomic writes, paths)
+  util.js           small helpers (HttpError, atomic writes one at a time per file, a size-limited
+                    unzip, paths)
   hostpaths.js      in a container: /music and /data shown as on your computer (PLAYLISTER_HOST_*), and back
 src/                the page (Svelte 5)
   App.svelte        layout, keyboard shortcuts, dialogs

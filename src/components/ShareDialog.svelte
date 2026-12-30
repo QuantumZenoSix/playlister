@@ -550,11 +550,8 @@
       padding: 12px 16px 14px;
     }
     footer {
-      flex-wrap: wrap;
+      flex-wrap: wrap; /* (Download keeps its label: the buttons wrap if they must) */
       padding: 12px 16px 16px;
-    }
-    .label {
-      display: none;
     }
   }
 </style>

@@ -6,7 +6,7 @@
   import { jobs } from '../lib/jobs.svelte.js';
   import { api } from '../lib/api.js';
   import { toast } from '../lib/toast.svelte.js';
-  import { sourceMeta, spotifyReason, youtubeReason } from '../lib/sources.js';
+  import { sourceHref, sourceMeta, spotifyReason, youtubeReason } from '../lib/sources.js';
   import { fmtCount, fmtTime } from '../lib/util.js';
   import { createTicker, isSelectAll, onControl } from '../lib/ticker.js';
 
@@ -323,7 +323,7 @@
             {:else}
               <p class="pmeta">Loading the preview…</p>
             {/if}
-            <a class="open" href={preview.id} target="_blank" rel="noopener noreferrer"><Icon name="external" />Open on Bandcamp</a>
+            <a class="open" href={sourceHref('bandcamp', preview.id)} target="_blank" rel="noopener noreferrer"><Icon name="external" />Open on Bandcamp</a>
           {:else if preview}
             {#key preview.id}
               <div class="player">

@@ -9,7 +9,7 @@
 import crypto from 'node:crypto';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
-import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
+import { strFromU8, strToU8, zipSync } from 'fflate';
 import { createDb, emptyDb, parseTable, TABLES } from './db.js';
 import * as files from './files.js';
 import {
@@ -45,7 +45,7 @@ import { soundcloudCheck, soundcloudLink, soundcloudUrl } from './soundcloud.js'
 import { createArtCache } from './art.js';
 import * as spotifyUser from './spotifyuser.js';
 import { LONG_WAIT, currentLimits, fmtWait, keepLimitsIn, labelOf } from './limits.js';
-import { HttpError, expandHome, isInside, isObject, sleep, tildify, writeAtomic } from './util.js';
+import { HttpError, expandHome, isInside, isObject, sleep, tildify, unzipLimited, writeAtomic } from './util.js';
 
 /** The sources a track can play from, in the usual order (also the Sources column's). */
 const PLAY_SOURCES = ['spotify', 'youtube', 'bandcamp', 'soundcloud', 'local'];
@@ -307,7 +307,7 @@ function checkFolder(d, id) {
   return id || '';
 }
 
-export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, musicMount = null, hostPaths = createHostPaths() }) {
+export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, musicMount = null, filesMount = null, hostPaths = createHostPaths() }) {
   const db = createDb(dataDir);
   files.useIndexCache(path.join(dataDir, '.cache', 'music-index.json'));
   const settingsPath = path.join(dataDir, 'settings.json');
@@ -345,7 +345,7 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, musicM
       return r;
     }
     const m = (p) => (p == null ? p : (hp.hostOf(p) ?? p));
-    const mount = [musicMount, dataDir].find((d) => d && hp.hostOf(d) && (d === r.path || isInside(d, r.path)));
+    const mount = [musicMount, dataDir, filesMount].find((d) => d && hp.hostOf(d) && (d === r.path || isInside(d, r.path)));
     let crumbs = r.crumbs;
     if (mount) {
       // From the mounted folder down, as on your computer.
@@ -358,6 +358,7 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, musicM
       }
     }
     const music = musicMount && hp.hostOf(musicMount);
+    const filesHost = filesMount && hp.hostOf(filesMount);
     return {
       ...r,
       path: m(r.path),
@@ -366,6 +367,7 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, musicM
       crumbs,
       entries: r.entries.map((e) => ({ ...e, path: m(e.path) })),
       places: r.places && [
+        ...(filesHost ? [{ name: path.basename(filesHost) || filesHost, path: filesHost, icon: 'download' }] : []),
         ...(music ? [{ name: 'Your music', path: music, icon: 'folder' }] : []),
         ...(hp.hostOf(dataDir) ? [{ name: 'Library data', path: hp.hostOf(dataDir), icon: 'library' }] : []),
         ...(await Promise.all(r.places.filter((pl) => pl.icon !== 'home').map(async (pl) => ((await fsp.readdir(pl.path).catch(() => [])).length ? pl : null)))).filter(Boolean),
@@ -402,7 +404,7 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, musicM
       if (err.code !== 'ENOENT') throw new HttpError(500, `Playlister can’t read its settings file (${portable(settingsPath)}: ${err.message}). Fix or remove it, then try again`);
     }
     const next = { ...current, ...patch };
-    await writeAtomic(settingsPath, JSON.stringify(next, null, 2) + '\n');
+    await writeAtomic(settingsPath, JSON.stringify(next, null, 2) + '\n', { mode: 0o600 }); // (your keys are in it)
   }
 
   /**
@@ -791,7 +793,7 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, musicM
 
   async function saveBackup(reason) {
     const file = path.join(backupsDir, `playlister-${stamp()}-${reason}.zip`);
-    await writeAtomic(file, await backupZip({ includeSecrets: true }));
+    await writeAtomic(file, await backupZip({ includeSecrets: true }), { mode: 0o600 }); // (with your keys)
     return file;
   }
 
@@ -886,6 +888,7 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, musicM
     localTracks: exp.tracks.filter((t) => !t.spotify).length,
     entries: exp.playlists.reduce((n, p) => n + p.items.length, 0),
     skipped: exp.skipped,
+    newest: exp.newest || null,
   });
 
   /** Copies local files and links from the old library onto matching tracks of the new one. */
@@ -1350,6 +1353,10 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, musicM
       return;
     }
     const col = STATUS_COLUMN[source];
+    // (Most checks find what was known: nothing to save, and no save, which would rewrite the
+    // tracks and tell Spotify Sync and shared pages that the library changed.)
+    const known = (await db.load())?.tracks.rows.find((x) => x.id === id);
+    if (!known || linkKey(source, known[source]) !== linkKey(source, link) || known[col] === status) return;
     const patch = await db.mutate(['tracks'], (d) => {
       const r = d.tracks.rows.find((x) => x.id === id);
       if (!r || linkKey(source, r[source]) !== linkKey(source, link) || r[col] === status) return null;
@@ -1417,14 +1424,14 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, musicM
    * How many sources a track plays from, if it could use a backup YouTube link (null if not: it has
    * a working one, two other sources, no title, or you removed a YouTube link from it before).
    */
-  async function backupNeed(r) {
+  async function backupNeed(r, musicDir = null) {
     if (!r?.title || (videoId(r.youtube) && !ytBlocked(r)) || removedBefore(r, 'youtube')) return null;
     let n = 0;
     if (spotifyTrackId(r.spotify) && (!r.spotify_status || r.spotify_status === 'ok')) n++;
     if (bandcampUrl(r.bandcamp) && /\/track\//.test(r.bandcamp) && !bcBlocked(r)) n++;
     if (soundcloudUrl(r.soundcloud) && !scBlocked(r)) n++;
     if (n < 2 && r.local) {
-      const { musicDir } = await config();
+      musicDir ??= (await config()).musicDir;
       if (copies.has(r.local) || (await files.localStatus(musicDir, r.local).catch(() => null)) === 'ok') n++;
     }
     return n <= 1 ? n : null;
@@ -1437,8 +1444,9 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, musicM
     const played = new Map();
     for (const p of await plays.all()) if (p.track_id) played.set(p.track_id, (played.get(p.track_id) ?? 0) + 1);
     const out = [];
+    const { musicDir } = await config(); // (once: not settings.json read again for every track)
     for (const [i, r] of data.tracks.rows.entries()) {
-      const n = await backupNeed(r);
+      const n = await backupNeed(r, musicDir);
       if (n != null) out.push({ r, i, n, plays: played.get(r.id) ?? 0, listed: inList.has(r.id) });
     }
     out.sort((a, b) => a.n - b.n || b.plays - a.plays || Number(b.listed) - Number(a.listed) || a.i - b.i);
@@ -1652,6 +1660,7 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, musicM
     const known = new Set(d.tracks.rows.map((t) => t.id));
     return d.entries.rows.filter((e) => e.playlist_id === pid && known.has(e.track_id));
   };
+  const syncEntries = new WeakMap(); // library version → playlist id → [{ key, sid }] (see entries)
   const sync = createSync({
     dataDir,
     inboxName: INBOX_NAME,
@@ -1671,9 +1680,17 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, musicM
     },
     async entries(pid) {
       const d = await db.load();
-      if (!d?.playlists.rows.some((p) => p.id === pid)) return null;
-      const byId = new Map(d.tracks.rows.map((t) => [t.id, t]));
-      return knownEntries(d, pid).map((e) => ({ key: e.track_id, sid: spotifyTrackId(byId.get(e.track_id)?.spotify) || null }));
+      if (!d) return null;
+      // (Each playlist's entries, worked out once per version of the library: a round asks for
+      // every synced playlist's, which was a pass over the whole library each.)
+      let index = syncEntries.get(d);
+      if (!index) {
+        const sid = new Map(d.tracks.rows.map((t) => [t.id, spotifyTrackId(t.spotify) || null]));
+        index = new Map(d.playlists.rows.map((p) => [p.id, []]));
+        for (const e of d.entries.rows) if (sid.has(e.track_id)) index.get(e.playlist_id)?.push({ key: e.track_id, sid: sid.get(e.track_id) });
+        syncEntries.set(d, index);
+      }
+      return index.has(pid) ? index.get(pid).map((e) => ({ ...e })) : null;
     },
     async applyLocal(pid, { from, list, tracks }) {
       await db.mutate(['tracks', 'entries'], (d) => {
@@ -1932,7 +1949,8 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, musicM
     if (sid) {
       const p = await trackPage(sid).catch(() => null);
       const url = kind === 'album' ? p?.albumUrl : p?.artistUrls?.[0];
-      if (url) return url;
+      // (Read from Spotify's page, so checked: this server only ever sends you on to Spotify.)
+      if (url && /^https:\/\/open\.spotify\.com\//.test(url)) return url;
     }
     const artist = String(r.artist ?? '').split(/,\s*/)[0];
     const q = kind === 'album' ? `${r.album} ${artist}` : artist;
@@ -2036,6 +2054,7 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, musicM
    * already found for another track of the same album (unless its folder has a cover of its own).
    * Never replaces anything, nor brings back a link the user removed. → whether anything changed
    */
+  let sharedFor = { rows: null, musicDir: null }; // (the tracks the last pass looked at)
   async function shareBetweenCopies(rows, musicDir) {
     const twins = twinIndex(rows);
     const artByAlbum = new Map();
@@ -2107,7 +2126,11 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, musicM
     tried ??= new Set(await fsp.readFile(triedFile, 'utf8').then(JSON.parse, () => []));
     const { musicDir } = await config();
     // 0. What other copies of a track, or other tracks of its album, already have: no need to fetch it.
-    if (await shareBetweenCopies(data.tracks.rows, musicDir)) data = await db.load();
+    // (Only when the tracks changed since the last pass: most fills are kicked by other changes.)
+    if (sharedFor.rows !== data.tracks.rows || sharedFor.musicDir !== musicDir) {
+      if (await shareBetweenCopies(data.tracks.rows, musicDir)) data = await db.load();
+      sharedFor = { rows: data.tracks.rows, musicDir };
+    }
     const key = (r, source, value) => `${r.id}|${source}|${value}`;
     const fresh = (r, source, value) => !tried.has(key(r, source, value));
     const rows = data.tracks.rows;
@@ -2665,6 +2688,8 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, musicM
         container: musicMount ? { musicMount, musicHost: hp.hostOf(musicMount) } : null,
         dataDir: portable(dataDir),
         dataPath: shown(dataDir),
+        // (In a container: the folder of yours mounted for files to bring in, as on your computer.)
+        filesPath: filesMount && hp.hostOf(filesMount) ? hp.hostOf(filesMount) : null,
         cursor: at,
         busy: busy(),
         fill: fillView(),
@@ -2841,6 +2866,25 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, musicM
     },
 
     // ── Setup, start over, backups ───────────────────────────────────────
+    /**
+     * A Spotify export sent from the page (one on your phone, or on a computer that isn't this
+     * server): kept in .cache/uploads for a day, under its own name, for the import to read like a
+     * file picked here. → { path } (as the page shows paths)
+     */
+    async saveUpload(buffer, name) {
+      const base = path.basename(String(name ?? '')).replace(/[^\w .()-]+/g, '_').slice(-120);
+      if (!/\.(zip|json)$/i.test(base)) throw new HttpError(400, 'Choose my_spotify_data.zip, or a Playlist1.json from it');
+      const dir = path.join(dataDir, '.cache', 'uploads');
+      // (Yesterday's and older: gone.)
+      for (const d of await fsp.readdir(dir).catch(() => [])) {
+        if (!/^[0-9a-f]{12}$/.test(d)) continue;
+        const st = await fsp.stat(path.join(dir, d)).catch(() => null);
+        if (st && Date.now() - st.mtimeMs > 86_400_000) await fsp.rm(path.join(dir, d), { recursive: true, force: true }).catch(() => {});
+      }
+      const file = path.join(dir, crypto.randomBytes(6).toString('hex'), base);
+      await writeAtomic(file, buffer, { mode: 0o600 });
+      return { path: shown(file) };
+    },
     async inspectSpotify(file) {
       if (!oneLine(file)) throw new HttpError(400, 'Choose my_spotify_data.zip or Playlist1.json');
       return exportSummary(await readExport(file));
@@ -2962,7 +3006,8 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, musicM
     async restore(buffer) {
       let zip;
       try {
-        zip = unzipSync(new Uint8Array(buffer));
+        // (Only the files a backup has, and not one that unpacks to more than 500 MB: a zip bomb.)
+        zip = unzipLimited(new Uint8Array(buffer), (n) => !n.startsWith('__MACOSX') && /\.(csv|json)$/i.test(n));
       } catch {
         throw new HttpError(400, 'That isn’t a valid zip file');
       }
@@ -3171,6 +3216,7 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, musicM
     syncView: () => sync.loaded.then(sync.view),
     /** Your Spotify playlists, to choose which to sync (needs your account connected, allowing it). */
     syncChoices: async () => ({ playlists: await sync.choices() }),
+    syncInspect: async (input) => ({ playlists: await sync.inspect(Array.isArray(input?.ids) ? input.ids : []) }),
     syncAdd: (input) => sync.add((Array.isArray(input?.spotifyIds) ? input.spotifyIds : []).map(String)),
     syncDismiss: (input) =>
       sync.dismiss({

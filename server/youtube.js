@@ -24,6 +24,7 @@ const HEADERS = { 'User-Agent': UA, 'Accept-Language': 'en-US,en;q=0.8', Cookie:
 /** Video id from any common YouTube URL form (or a bare 11-character id). */
 export function videoId(value) {
   const v = String(value ?? '').trim();
+  if (!v) return null; // (most tracks have none: a thrown URL error each costs, over a whole library)
   if (/^[\w-]{11}$/.test(v)) return v;
   let url;
   try {

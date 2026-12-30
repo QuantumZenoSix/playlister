@@ -39,12 +39,45 @@
   const mine = $derived((choices ?? []).filter((p) => p.mine && !(exclude && p.synced)));
   const others = $derived((choices ?? []).filter((p) => !p.mine));
 
+  // What syncing each would leave out (/sync/inspect: each playlist read), found once the list is in.
+  let issues = $state.raw(new Map()); // spotify id → { unavailable, local, episodes }
+  let checkError = $state('');
+  const hasIssue = (x) => Boolean(x && (x.unavailable || x.local || x.episodes));
+  const needLook = $derived(mine.filter((p) => hasIssue(issues.get(p.id))));
+  const clean = $derived(mine.filter((p) => issues.has(p.id) && !hasIssue(issues.get(p.id))));
+  const unchecked = $derived(mine.filter((p) => !issues.has(p.id)));
+  const checking = $derived(Boolean(choices) && unchecked.length > 0 && !checkError);
+  /** What a playlist's sync leaves out, in a few words. */
+  function noteOf(x) {
+    if (!x) return [];
+    const out = [];
+    if (x.unavailable) out.push({ warn: true, text: `${fmtCount(x.unavailable)} greyed out on Spotify: won’t come in` });
+    if (x.local) out.push({ text: `${fmtCount(x.local)} Spotify local ${x.local === 1 ? 'file' : 'files'}: ${x.local === 1 ? 'comes' : 'come'} in to link; its order there isn’t changed` });
+    if (x.episodes) out.push({ text: `${fmtCount(x.episodes)} podcast ${x.episodes === 1 ? 'episode' : 'episodes'}: left out` });
+    return out;
+  }
+
   async function load() {
     error = '';
     try {
       choices = (await api('/sync/choices')).playlists;
     } catch (err) {
       error = err.message;
+      return;
+    }
+    // (A few at a time: each is read from Spotify, so a long list fills in as it goes.)
+    checkError = '';
+    const ids = choices.filter((p) => p.mine).map((p) => p.id);
+    for (let i = 0; i < ids.length; i += 10) {
+      try {
+        const { playlists } = await api('/sync/inspect', { method: 'POST', body: { ids: ids.slice(i, i + 10) }, background: true });
+        const next = new Map(issues);
+        for (const x of playlists) next.set(x.id, x);
+        issues = next;
+      } catch (err) {
+        checkError = err.message;
+        return;
+      }
     }
   }
   $effect(() => {
@@ -75,6 +108,24 @@
     connectSpotifyAccount();
   }
 </script>
+
+{#snippet rows(list, label)}
+  <ul class="list" aria-label={label}>
+    {#each list as p (p.id)}
+      <li>
+        <label>
+          <input type="checkbox" checked={all || picked.has(p.id)} disabled={all} onchange={() => toggle(p.id)} />
+          {#if p.art}<img src={p.art} alt="" loading="lazy" referrerpolicy="no-referrer" />{:else}<span class="ph"><Icon name="note" /></span>{/if}
+          <span class="names">
+            <span class="name" title={p.name}>{p.name}</span>
+            {#each noteOf(issues.get(p.id)) as n (n.text)}<small class={['issue', { warn: n.warn }]}>{n.text}</small>{/each}
+          </span>
+          <span class="n">{fmtCount(p.total)} {p.total === 1 ? 'track' : 'tracks'}</span>
+        </label>
+      </li>
+    {/each}
+  </ul>
+{/snippet}
 
 <div class="picker">
   {#if !keySet || !connected || !allowed}
@@ -119,18 +170,30 @@
           </span>
         </label>
       {/if}
-      <ul class="list" aria-label="Your Spotify playlists">
-        {#each mine as p (p.id)}
-          <li>
-            <label>
-              <input type="checkbox" checked={all || picked.has(p.id)} disabled={all} onchange={() => toggle(p.id)} />
-              {#if p.art}<img src={p.art} alt="" loading="lazy" referrerpolicy="no-referrer" />{:else}<span class="ph"><Icon name="note" /></span>{/if}
-              <span class="name">{p.name}</span>
-              <span class="n">{fmtCount(p.total)} {p.total === 1 ? 'track' : 'tracks'}</span>
-            </label>
-          </li>
-        {/each}
-      </ul>
+      {#if checking}
+        <p class="fine"><span class="spin" aria-hidden="true"></span>Checking your playlists for what syncing would leave out: {fmtCount(mine.length - unchecked.length)} of {fmtCount(mine.length)}…</p>
+      {:else if checkError}
+        <p class="fine"><Icon name="alert" />Couldn’t check them all ({checkError}): the rest are listed unchecked.</p>
+      {/if}
+      {#if needLook.length}
+        <div class="group">
+          <p class="group-head"><b>Need a look</b> · {fmtCount(needLook.length)}</p>
+          <p class="fine">
+            Spotify doesn’t give Playlister the tracks it greys out (removed from Spotify), so syncing can’t bring them in. To have them
+            here, start from a <b>Spotify export</b> instead (it has them), then turn on sync: they stay here, and sync leaves them be.
+          </p>
+          {@render rows(needLook, 'Playlists syncing would leave something out of')}
+        </div>
+      {/if}
+      {#if unchecked.length}
+        {@render rows(unchecked, 'Your Spotify playlists')}
+      {/if}
+      {#if clean.length}
+        <details class="group" open={!needLook.length && !unchecked.length}>
+          <summary class="group-head"><Icon name="check" /><b>Clean sync</b> · {fmtCount(clean.length)}<small>everything in them comes in</small></summary>
+          {@render rows(clean, 'Playlists that sync cleanly')}
+        </details>
+      {/if}
     {:else}
       <p class="loading">{exclude ? 'Every playlist of yours on Spotify is synced already.' : 'You have no playlists of your own on Spotify yet.'}</p>
     {/if}
@@ -200,8 +263,8 @@
     width: 28px;
     height: 28px;
     border-radius: 8px;
-    background: rgb(30 215 96 / 0.12);
-    color: #1ed760;
+    background: var(--hover-strong); /* (to do: neutral; green is for done) */
+    color: var(--text-2);
     font-size: 15px;
   }
   .needs li.done .tick {
@@ -218,6 +281,18 @@
   .what b {
     font-size: 13.5px;
     font-weight: 600;
+  }
+  /* Phones: the step's button under its text, not squeezing it into a narrow column. */
+  @media (max-width: 560px) {
+    .needs li {
+      flex-wrap: wrap;
+    }
+    .what {
+      flex-basis: calc(100% - 40px);
+    }
+    .needs li > :global(.btn) {
+      margin-left: 40px;
+    }
   }
   .what small {
     color: var(--text-3);
@@ -287,8 +362,68 @@
     place-items: center;
     color: var(--text-3);
   }
-  .name {
+  .names {
+    display: flex;
     flex: 1;
+    flex-direction: column;
+    gap: 1px;
+    min-width: 0;
+  }
+  .issue {
+    color: var(--text-3);
+    font-size: 12px;
+    line-height: 1.4;
+  }
+  .issue.warn {
+    color: var(--warn);
+  }
+  .group {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .group-head {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin: 4px 0 0;
+    color: var(--text-2);
+    font-size: 13px;
+  }
+  .group-head b {
+    color: var(--text);
+    font-weight: 600;
+  }
+  .group-head small {
+    margin-left: 4px;
+    color: var(--text-3);
+    font-size: 12px;
+  }
+  summary.group-head {
+    cursor: pointer;
+  }
+  summary.group-head :global(svg) {
+    color: #7fe0a6;
+  }
+  details.group[open] > summary {
+    margin-bottom: 8px;
+  }
+  .spin {
+    display: inline-block;
+    width: 11px;
+    height: 11px;
+    margin: 0 7px -1px 0;
+    border: 2px solid var(--border-2);
+    border-top-color: var(--accent);
+    border-radius: 50%;
+    animation: spin 0.8s linear infinite;
+  }
+  @keyframes spin {
+    to {
+      transform: rotate(360deg);
+    }
+  }
+  .name {
     min-width: 0;
     overflow: hidden;
     font-size: 13.5px;

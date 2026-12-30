@@ -552,6 +552,10 @@
       gap: 8px;
       padding: 0 12px;
     }
+    .ctrl-play {
+      width: 44px; /* (the most tapped control: a full finger's reach) */
+      height: 44px;
+    }
     .center {
       position: static;
     }

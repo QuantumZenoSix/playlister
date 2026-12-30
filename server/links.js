@@ -10,6 +10,7 @@
  * where each track is { title, artist, album, duration (seconds), <source link> }.
  */
 import { HttpError } from './util.js';
+import { publicFetch } from './safefetch.js';
 import { limitError, limitLeft, noteLimit, whenReady } from './limits.js';
 import { videoId, youtubeDetails } from './youtube.js';
 import { soundcloudDetails, soundcloudRef } from './soundcloud.js';
@@ -26,8 +27,10 @@ async function getHtml(url, site, headers = HEADERS) {
   if (limitKey) await whenReady(limitKey);
   let res;
   try {
-    res = await fetch(url, { headers, signal: AbortSignal.timeout(15_000), redirect: 'follow' });
-  } catch {
+    // (From the public internet only, a few MB at most: see safefetch.js.)
+    res = await publicFetch(url, { headers });
+  } catch (err) {
+    if (err instanceof HttpError) throw err;
     throw new HttpError(502, `Couldn’t reach ${site}`);
   }
   if (res.status === 404) throw new HttpError(404, `${site} says that page doesn’t exist`);
@@ -225,9 +228,11 @@ export async function spotifyDetails(value) {
 
 /** Bandcamp page URL without query/hash, or null. Artists' custom domains are allowed. */
 export function bandcampUrl(value) {
+  const v = String(value ?? '').trim();
+  if (!v) return null; // (most tracks have none: see videoId)
   let url;
   try {
-    url = new URL(String(value ?? '').trim());
+    url = new URL(v);
   } catch {
     return null;
   }
@@ -235,6 +240,22 @@ export function bandcampUrl(value) {
   if (!/(^|\.)bandcamp\.com$/i.test(url.hostname) && !/^\/(track|album)\//.test(url.pathname)) return null;
   return `${url.origin}${url.pathname.replace(/\/+$/, '')}`;
 }
+
+/** A page's JSON-LD block (found by position: a pattern for it took minutes on a big page). */
+function jsonLd(html) {
+  const tag = html.indexOf('<script type="application/ld+json"');
+  if (tag < 0) return null;
+  const open = html.indexOf('>', tag) + 1;
+  const end = html.indexOf('</script>', open);
+  if (!open || end < 0) return null;
+  try {
+    return JSON.parse(html.slice(open, end));
+  } catch {
+    return null;
+  }
+}
+/** A cover from a page: https addresses only (it becomes an <img> here and on shared pages). */
+const httpsOnly = (v) => (/^https:\/\/[^\s"'<>]+$/i.test(String(v ?? '')) ? String(v) : '');
 
 /** "P00H04M33S" / "PT4M33S" → "273" */
 function fromIso(d) {
@@ -248,10 +269,7 @@ export async function bandcampDetails(value) {
   const link = bandcampUrl(value);
   if (!link) throw new HttpError(400, 'That doesn’t look like a Bandcamp track or album link');
   const html = await getHtml(link, 'Bandcamp');
-  let data;
-  try {
-    data = JSON.parse(/<script type="application\/ld\+json"[^>]*>\s*(\{.+?\})\s*<\/script>/s.exec(html)[1]);
-  } catch {}
+  const data = jsonLd(html);
   if (data?.['@type'] === 'MusicRecording') {
     return {
       source: 'bandcamp',
@@ -263,7 +281,7 @@ export async function bandcampDetails(value) {
           album: tidy(data.inAlbum?.name),
           duration: fromIso(data.duration),
           bandcamp: link,
-          art: String([data.image].flat()[0] ?? ''),
+          art: httpsOnly([data.image].flat()[0]),
         },
       ],
     };
@@ -316,7 +334,7 @@ export async function bandcampCheck(value) {
   await whenReady('bandcamp');
   let res;
   try {
-    res = await fetch(link, { headers: HEADERS, signal: AbortSignal.timeout(15_000), redirect: 'follow' });
+    res = await publicFetch(link, { headers: HEADERS });
   } catch {
     return null;
   }
@@ -331,7 +349,7 @@ export async function bandcampCheck(value) {
   try {
     info = JSON.parse(unescapeHtml(/data-tralbum="([^"]+)"/.exec(await res.text())[1])).trackinfo?.[0];
   } catch {}
-  if (!info) return null; // (not a page Playlister can read)
+  if (!info) return null; // (not a page Playlister can read, or too big)
   return info.file?.['mp3-128'] ? 'ok' : 'NO_STREAM';
 }
 
