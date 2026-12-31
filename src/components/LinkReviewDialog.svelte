@@ -751,4 +751,19 @@
       grid-column: 2;
     }
   }
+  /* A phone: the link button gets a line of its own (its text is too long to sit beside the others). */
+  @media (max-width: 560px) {
+    footer {
+      flex-wrap: wrap;
+      padding: 12px 16px 16px;
+    }
+    footer .primary {
+      flex: 1 0 100%;
+      order: -1;
+      min-width: 0;
+      height: auto;
+      min-height: 38px;
+      white-space: normal;
+    }
+  }
 </style>
