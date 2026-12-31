@@ -169,7 +169,8 @@ is *All tracks* narrowed to them:
   you're in; any that are already there aren't added twice.
 - **Undo:** adding, moving, removing and reordering tracks in playlists, removing links and changing covers
   can be undone from the notification or with Ctrl/⌘+Z.
-- **The sidebar:** drag its right edge to resize it (double-click the edge to reset). Hide it with
+- **The sidebar:** dragging something near the top or bottom of the playlists scrolls them, faster the
+  closer to the edge. Drag its right edge to resize it (double-click the edge to reset). Hide it with
   the button at the top left, or Ctrl/⌘+B, to give the list the whole width; it's remembered, and
   comes back at the width you gave it. On a phone the same button slides it out.
 

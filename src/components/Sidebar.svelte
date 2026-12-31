@@ -336,7 +336,46 @@
     handleExternalDrop(e.dataTransfer, null);
   }
 
+  // Dragging near the list's top or bottom edge (or past it) scrolls it, faster the closer to the
+  // edge, for as long as it's held there. (Its top edge is under what's pinned, which covers it.)
+  const EDGE = 56;
+  let nav = $state();
+  let pinned = $state();
+  let scrolling = 0; // the animation frame asked for
+  let over = null; // where the pointer was last: { x, y, at }
+  function onAnyDragOver(e) {
+    over = { x: e.clientX, y: e.clientY, at: performance.now() };
+    if (!scrolling && edgeSpeed()) scrolling = requestAnimationFrame((t) => edgeScroll(t, t));
+  }
+  /** How fast to scroll, in px a second (up: negative; 0: not near an edge). */
+  function edgeSpeed() {
+    // (No word of the drag for a while: it ended, or left the window.)
+    if (!nav || !over || performance.now() - over.at > 600) return 0;
+    const box = nav.getBoundingClientRect();
+    if (over.x < box.left || over.x > box.right) return 0;
+    const speed = (into) => 90 + 810 * Math.min(1, into / EDGE);
+    const up = pinned.getBoundingClientRect().bottom + EDGE - over.y;
+    const down = over.y - (box.bottom - EDGE);
+    return up > 0 ? -speed(up) : down > 0 ? speed(down) : 0;
+  }
+  let part = 0; // (what's under a pixel is kept for the next frame)
+  function edgeScroll(now, before) {
+    const speed = edgeSpeed();
+    scrolling = speed ? requestAnimationFrame((t) => edgeScroll(t, now)) : 0;
+    part = speed ? part + (speed * Math.min(50, now - before)) / 1000 : 0;
+    const px = Math.trunc(part);
+    part -= px;
+    if (px) nav.scrollTop += px;
+  }
+  function stopEdgeScroll() {
+    over = null;
+    cancelAnimationFrame(scrolling);
+    scrolling = 0;
+    part = 0;
+  }
+
   function ondragend() {
+    stopEdgeScroll();
     target = null;
     clearTimeout(expandTimer);
   }
@@ -344,7 +383,8 @@
   const markOf = (key) => (target?.key === key ? `drop-${target.mode}` : '');
 </script>
 
-<svelte:window {ondragend} />
+<!-- (Captured: a row that takes the drag keeps the event to itself.) -->
+<svelte:window {ondragend} ondragovercapture={onAnyDragOver} ondropcapture={stopEdgeScroll} />
 
 <aside class={['sidebar', { resizing }]} bind:this={aside}>
   <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
@@ -366,9 +406,9 @@
   </a>
 
   <!-- svelte-ignore a11y_no_static_element_interactions -->
-  <nav oncontextmenu={(e) => !e.target.closest('.item') && openSidebarMenu(e)}>
+  <nav bind:this={nav} oncontextmenu={(e) => !e.target.closest('.item') && openSidebarMenu(e)}>
     <!-- (Home, All tracks, Stats and the playlists' heading stay in view: the playlists scroll under them.) -->
-    <div class="pinned">
+    <div class="pinned" bind:this={pinned}>
     <a class={['item', 'top', { active: view.kind === 'home' }]} href="#/">
       <span class="ico"><Icon name="home" /></span>
       <span class="label">Home</span>
