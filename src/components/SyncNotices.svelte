@@ -9,7 +9,7 @@
   /**
    * Home: what Spotify Sync (server/spotifysync.js) has to say. Paused (and why); playlists being
    * brought in; changes waiting for your OK (a lot removed on one side); your new Spotify playlists
-   * (not syncing them all); playlists deleted on Spotify (moved to "Deleted in Spotify", deleted here
+   * (not syncing them all, or one here has that name); ones here whose name Spotify has already; playlists deleted on Spotify (moved to "Deleted in Spotify", deleted here
    * too, or kept, as chosen; several at once, set to delete, moved instead and waiting for your OK).
    */
   const sync = $derived(store.info.spotifySync ?? null);
@@ -19,6 +19,7 @@
       .map(([id, x]) => ({ id, ...x.held, name: store.listById.get(id)?.name ?? '' })),
   );
   const offers = $derived(sync?.offers ?? []);
+  const clashes = $derived(sync?.clashes ?? []); // (made here, and Spotify has another of that name)
   const gone = $derived(sync?.gone ?? []);
   // (Grouped: what happened to them here.)
   const goneHeld = $derived(gone.filter((g) => g.held));
@@ -30,7 +31,7 @@
     return list.length > 5 ? `${shown.join(', ')} and ${fmtCount(list.length - 5)} more` : shown.join(list.length === 2 ? ' and ' : ', ');
   };
   const job = $derived(sync?.job?.status === 'running' ? sync.job : null);
-  const any = $derived(Boolean(sync && (sync.paused || job || held.length || offers.length || gone.length)));
+  const any = $derived(Boolean(sync && (sync.paused || job || held.length || offers.length || clashes.length || gone.length)));
   const ids = (list) => list.map((g) => g.id);
   let busy = $state('');
 
@@ -97,10 +98,31 @@
     {#each offers as o (o.id)}
       <div class="note">
         <Icon name="plus" />
-        <p>New on Spotify: <b>{o.name}</b> ({fmtCount(o.total ?? 0)} tracks)</p>
+        <p>
+          New on Spotify: <b>{o.name}</b> ({fmtCount(o.total ?? 0)} tracks){#if o.same === 'unsynced'}. You have one of that name here that isn’t
+            synced: syncing joins the two (nothing is removed){:else if o.same === 'synced'}. You have a synced playlist of that name already:
+            syncing this one too makes a second here{/if}
+        </p>
         <span class="acts">
           <button type="button" class="btn ghost sm" disabled={Boolean(busy)} onclick={() => act('/sync/add', { spotifyIds: [o.id] }, `Syncing “${o.name}”`)}>Sync it</button>
           <button type="button" class="btn ghost sm" disabled={Boolean(busy)} onclick={() => act('/sync/dismiss', { spotifyId: o.id })}>Not now</button>
+        </span>
+      </div>
+    {/each}
+
+    {#each clashes as c (c.id)}
+      <div class="note warn">
+        <Icon name="alert" />
+        <p>
+          <b><a href={playlistHref(c.id)}>{c.name}</a></b> isn’t synced: Spotify already has a playlist of that name{c.taken
+            ? ', synced with another one here. Rename this one to sync it.'
+            : '. Join the two (each gets the other’s tracks, nothing is removed), or rename this one to sync it on its own.'}
+        </p>
+        <span class="acts">
+          {#if !c.taken}
+            <button type="button" class="btn ghost sm" disabled={Boolean(busy)} onclick={() => act('/sync/push', { playlistId: c.id }, `“${c.name}” is synced`)}>Join them</button>
+          {/if}
+          <button type="button" class="btn ghost sm" disabled={Boolean(busy)} onclick={() => act('/sync/dismiss', { clash: c.id })}>Don’t sync it</button>
         </span>
       </div>
     {/each}

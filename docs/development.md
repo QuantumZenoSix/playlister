@@ -257,6 +257,12 @@ compose.yaml        the same with Docker Compose (PLAYLISTER_PASSWORD, volumes)
   `err.spotify` (spotifyuser.js's `api` tags them) pause the whole sync (`classify`); others are
   noted on that playlist. The page reloads when the sync changed playlists (`changes` reports a
   reset when the cursor's third part, `syncRev`, moved), and polls every minute while sync is on.
+  Pairs are by id; names have their own step in a round (`syncNames`, before anything is made, held
+  playlists too), as a rename may not move Spotify's version id: `there` is what Spotify had, `was`
+  the name just replaced (the API can give it for a while). `known` (your Spotify playlists' names,
+  saved by `syncable`) is what `clash` and `nameTaken` (create and rename in `library.js`) look in.
+  Anything that would make a playlist goes through `counterpart`/`join` (into Playlister) or `make`
+  (on Spotify: noted in `making` first, so a lost answer doesn't make a second).
   Turning it on for a library you have: `matches`, `preview` and `enable`, where the source of truth
   for the first sync is just the `base` (Spotify's: Playlister's tracks; Playlister's: Spotify's;
   both: none).

@@ -9,6 +9,7 @@ Playlister, in the same playlists: on Spotify, those playlists simply don't have
 - [Starting with it](#starting-with-it)
 - [Tracks Spotify greys out](#tracks-spotify-greys-out)
 - [How it syncs](#how-it-syncs)
+- [Names, and never two of one](#names-and-never-two-of-one)
 - [When something's off](#when-somethings-off)
 - [Turning it on for a library you have](#turning-it-on-for-a-library-you-have)
 - [Turning it off, and back on](#turning-it-off-and-back-on)
@@ -81,7 +82,9 @@ synced again, one of it on each side.
   same track: it's there once. A song in a playlist twice is kept twice.
 - **The order**: when you reorder on Spotify, Playlister takes Spotify's order (its own tracks keep
   their places); when you reorder in Playlister, or on both sides, Spotify takes Playlister's.
-- **The name and description** follow too, from whichever side changed them.
+- **The name and description** follow too, from whichever side changed them (Playlister's, if both
+  did): the playlist is renamed, never made again under its new name. See
+  [Names, and never two of one](#names-and-never-two-of-one).
 - **When**: Playlister looks at Spotify every five minutes (two requests, for all your
   playlists), and sends its own changes once you've stopped changing things for a minute (a run of
   changes goes as one). Opening a synced playlist checks Spotify for it at once, and a playlist's
@@ -114,7 +117,7 @@ Settings → Spotify Sync):
 
 - **Move to "Deleted in Spotify"** (the default): it goes into a folder of that name, with its
   tracks, to look over. Delete it, or move it out to keep it (it isn't synced any more: its ⋯ menu's
-  **Sync with Spotify…** makes it a new Spotify playlist).
+  **Sync with Spotify…** makes it a new Spotify playlist, or uses the old one if you recovered it there).
 - **Delete here too**.
 - **Keep as it is**: where it is, not synced any more.
 
@@ -133,6 +136,29 @@ on Spotify and leaves Spotify's order as it is.
 
 **Importing a newer Spotify export** still works while sync is on, but leaves synced playlists
 alone (sync has them more recently than any export): it says how many it left out.
+
+## Names, and never two of one
+
+A synced playlist and its Spotify one are paired by Spotify's id for it, not by name, so either can be
+renamed. Playlister also keeps the names of your Spotify playlists (read again every few minutes),
+so that neither side ends up with a playlist twice:
+
+- **Renaming a synced playlist** to a name another of your Spotify playlists has is refused, and so
+  is making one by such a name with sync all. Upper and lower case count as the same. If the name
+  was taken on Spotify in the last few minutes, the new name stays here, Settings → Spotify Sync
+  says so, and it's sent once either is renamed.
+- **The same name on both sides, neither synced** (you made "Gym" on your phone and here): with sync
+  all, they're joined, each getting the other's tracks, nothing removed. The same goes for a
+  playlist you add from Spotify, or sync from its ⋯ menu.
+- **When it isn't clear**, Home asks: a playlist here whose name Spotify has already (**Join them**
+  or **Don't sync it**), or a new Spotify playlist with the name of one here.
+- **Stopped syncing one, and syncing it again**: it's the same Spotify playlist as before, even
+  renamed since.
+- **Spotify's answer lost while making a playlist**: Playlister looks for it there before making
+  another.
+
+If you give two playlists the same name on Spotify yourself, Playlister follows: they're two
+playlists, each synced with its own.
 
 ## When something's off
 
@@ -167,7 +193,7 @@ either side meanwhile, and tries again by itself (**Try now** tries at once):
 Started from an export, or from nothing? **Settings → Spotify Sync → Turn on sync…**:
 
 1. Each of your playlists is paired with the Spotify playlist of the same name, if there is one;
-   change any to **a new Spotify playlist** or **Don't sync**. *Make them on Spotify* does it for
+   change any to **a new Spotify playlist** (if Spotify has none of that name) or **Don't sync**. *Make them on Spotify* does it for
    all those without one at once.
 2. **Where they differ**: choose which side wins where they differ now:
    - **Go by Spotify**: Playlister's playlists become what Spotify has (tracks Spotify can't

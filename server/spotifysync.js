@@ -15,6 +15,12 @@
  * complete list of your playlists, still missing a couple of minutes later; several at once, set
  * to delete, go to the folder instead, for your OK.
  *
+ * Which is which: a synced playlist here and its Spotify one are paired by their ids, never by name,
+ * so a rename on either side is a rename on the other. Names are only looked at so there aren't two
+ * of one: your Spotify playlists' names are kept (`known`, from each read of the list), a rename or a
+ * new playlist here that would take one of them is refused (nameTaken) or waits (`clashes`), and a
+ * playlist about to be made on one side is joined to the unsynced one of that name on the other.
+ *
  * Safety: nothing is ever taken from a read that failed or came back short; a sync that would
  * remove a lot from either side (over a fifth of a playlist, at least 25 tracks) waits for your OK;
  * and when Spotify's answers go wrong (it's down, its API changed, it signed Playlister out, it
@@ -24,8 +30,11 @@
  * Saved in data/spotify-sync.json: { on, mode: 'all' | 'chosen', privacy: 'private' | 'public',
  * whenGone: 'folder' | 'delete' | 'keep', folderId, goneFolderId, userId, accountKey, playlists:
  * { [playlistId]: { spotifyId, snapshot, base: [sids], name, description, own: [trackIds], syncedAt,
- * held, seen, missing } }, offers, skip, skipLocal, renamed, gone, tried, paused }. `base` is each playlist as it was last synced, on both sides: what makes "removed on
- * one side" tell from "added on the other".
+ * held, seen, missing, there, was } }, offers, skip, skipLocal, renamed, gone, tried, paused, known,
+ * clashes, making }. `base` is each playlist as it was last synced, on both sides: what makes
+ * "removed on one side" tell from "added on the other". `there`: the name and description Spotify had
+ * then; `was`: the name before Playlister last renamed it there. `skipLocal`: playlists here not to be
+ * synced (→ the Spotify id it had, or true). `making`: ones being made on Spotify, not confirmed yet.
  */
 import fsp from 'node:fs/promises';
 import path from 'node:path';
@@ -50,6 +59,11 @@ const uri = (sid) => `spotify:track:${sid}`;
 const nullCount = (items) => items.filter((i) => !i.sid && !i.uri && !i.local).length;
 /** A name or description as compared: Spotify and Playlister space them differently. */
 const squash = (v) => String(v ?? '').replace(/\s+/g, ' ').trim();
+/** A name as compared with others: two that differ only in case or spacing are the same to you. */
+const fold = (v) => squash(v).normalize('NFC').toLowerCase();
+const NOT_OWNER = 'Its name isn’t synced: only the playlist’s owner can rename it on Spotify';
+const NAME_LAG = 10 * 60_000; // (Spotify may still give a playlist's old name this long after a rename)
+const MAKE_AGAIN = 2 * 60_000; // (one maybe made on Spotify, no answer: looked for this long before another)
 /** More than this many removals from a playlist of `n` waits for your OK. */
 export const tooMany = (n) => Math.max(25, Math.ceil(n * 0.2));
 
@@ -116,6 +130,9 @@ export function createSync(o) {
     gone: {},
     tried: {},
     paused: null,
+    known: [],
+    clashes: {},
+    making: {},
   });
   let state = fresh();
   const loaded = (async () => {
@@ -168,7 +185,7 @@ export function createSync(o) {
           );
         }
         // (The old account's playlists stay as they are, on both sides: just not synced any more.)
-        Object.assign(state, { playlists: {}, offers: {}, skip: {}, renamed: {}, gone: {}, folderId: '', goneFolderId: '' });
+        Object.assign(state, { playlists: {}, offers: {}, skip: {}, renamed: {}, gone: {}, folderId: '', goneFolderId: '', known: [], clashes: {}, making: {} });
       }
       if (id) {
         state.userId = id;
@@ -178,7 +195,14 @@ export function createSync(o) {
     }
     return token;
   }
+  let other = { key: '', id: '' }; // (a sign-in that isn't the one synced with, asked who it is)
   async function userId(token) {
+    // (Another account connected, being paired now: its playlists are the ones that are yours.)
+    const key = (await o.account()).key;
+    if (key && state.accountKey && key !== state.accountKey) {
+      if (other.key !== key) other = { key, id: (await spotify.me(token))?.id ?? '' };
+      return other.id;
+    }
     if (!state.userId) state.userId = (await spotify.me(token))?.id ?? '';
     return state.userId;
   }
@@ -188,9 +212,114 @@ export function createSync(o) {
   async function syncable(token) {
     const me = await userId(token);
     const all = await spotify.myPlaylists(token);
-    const out = all.map((p) => ({ ...p, mine: p.owner === me || p.collaborative }));
-    out.complete = all.complete !== false; // (every one of them: else none is taken as deleted)
+    // (Each once: a list that shifts between two pages gives one twice, which would come in twice,
+    // and may have skipped another.)
+    const once = [...new Map(all.map((p) => [p.id, p])).values()];
+    const out = once.map((p) => ({ ...p, mine: p.owner === me || p.collaborative }));
+    out.complete = all.complete !== false && once.length === all.length; // (every one of them: else none is taken as deleted)
+    if (me === state.userId) {
+      const names = out.filter((p) => p.mine).map((p) => ({ id: p.id, name: p.name }));
+      const listed = new Set(names.map((p) => p.id));
+      state.known = out.complete ? names : [...names, ...state.known.filter((p) => !listed.has(p.id))];
+    }
     return out;
+  }
+
+  // ── No two of a name ───────────────────────────────────────────────────
+  const pidOf = (spotifyId) => Object.keys(state.playlists).find((pid) => state.playlists[pid].spotifyId === spotifyId);
+  const nowKnown = (id, name) => (state.known = [...state.known.filter((p) => p.id !== id), { id, name }]);
+  /**
+   * Your Spotify playlist that has `name` already, other than the one `pid` syncs with: { id, name,
+   * pid: the playlist here it's synced with, if any } | { inbox: true } | null. One that's about to
+   * give the name up (renamed or deleted here, not sent yet) doesn't count.
+   */
+  async function clash(pid, name, list = state.known) {
+    const key = fold(name);
+    if (o.inboxName && key === o.inboxName) return { inbox: true, name };
+    const own = state.playlists[pid]?.spotifyId;
+    const here = new Map((await o.playlists()).map((p) => [p.id, p]));
+    let found = null;
+    for (const p of list) {
+      if (p.id === own || p.mine === false || fold(p.name) !== key) continue;
+      const by = pidOf(p.id);
+      if (!by) return { id: p.id, name: p.name }; // (one to join, sooner than one that's taken)
+      const rec = state.playlists[by];
+      const leaving = !here.has(by) || (fold(here.get(by).name) !== fold(rec.name) && !rec.nameNote);
+      if (!leaving) found ??= { id: p.id, name: p.name, pid: by };
+    }
+    return found;
+  }
+  const clashText = (c) => (c.inbox ? `“${c.name}” is the name of Playlister’s inbox on Spotify, which isn’t synced` : `Spotify already has a playlist called “${c.name}”`);
+  /** The playlist here that isn't synced and is this Spotify one: it was synced with it, was being made as it, or has its name. */
+  function counterpart(sp, playlists) {
+    const free = playlists.filter((p) => !state.playlists[p.id] && !isInbox(p));
+    return (
+      free.find((p) => state.skipLocal[p.id] === sp.id) ??
+      free.find((p) => state.making[p.id] && fold(state.making[p.id].name) === fold(sp.name)) ??
+      free.find((p) => !state.skipLocal[p.id] && fold(p.name) === fold(sp.name)) ??
+      free.find((p) => fold(p.name) === fold(sp.name)) ??
+      null
+    );
+  }
+  /** The Spotify playlist made for `pid` by a request whose answer never came, if it's there. */
+  function madeBefore(pid, list) {
+    const m = state.making[pid];
+    return (m && list.find((p) => p.mine && !pidOf(p.id) && fold(p.name) === fold(m.name))) || null;
+  }
+  /**
+   * Makes `p` on Spotify, unless one of that name is there. → { id, snapshot }. It's noted first: a
+   * request can make it and its answer be lost, and asking again would make another.
+   */
+  async function make(token, p) {
+    const c = await clash(p.id, p.name);
+    if (c) throw new HttpError(409, `${clashText(c)}: give this one another name first`);
+    const before = state.making[p.id];
+    if (before && Date.now() - before.at < MAKE_AGAIN) throw new HttpError(409, `Spotify didn’t say whether it made “${before.name}”. Try again in a couple of minutes: if it did, that one is used`);
+    state.making[p.id] = { name: p.name, at: Date.now() };
+    await save();
+    try {
+      const made = await spotify.createPlaylist(token, { name: p.name, description: p.description ?? '', isPublic: state.privacy === 'public' });
+      nowKnown(made.id, p.name);
+      return made;
+    } catch (err) {
+      const status = err?.spotify?.status ?? 0;
+      if (status >= 400 && status < 500) {
+        delete state.making[p.id]; // (refused: it wasn't made)
+        await save();
+      }
+      throw err;
+    }
+  }
+  /** `pid` is synced with a Spotify playlist now: what was kept about them not being is dropped. */
+  function paired(pid, spotifyId) {
+    delete state.skip[spotifyId];
+    delete state.offers[spotifyId];
+    delete state.renamed[spotifyId];
+    delete state.skipLocal[pid];
+    delete state.clashes[pid];
+    delete state.making[pid];
+  }
+  /** A playlist here and one on Spotify, neither synced, synced from now on: merged both ways, nothing removed. */
+  async function join(token, p, sp) {
+    const r = await readRemote(token, sp.id);
+    state.playlists[p.id] = {
+      spotifyId: sp.id,
+      snapshot: '',
+      base: [],
+      unlisted: [...unlistedAtStart((await o.entries(p.id)) ?? [], r)],
+      nulls: r.nulls,
+      foreign: r.foreign,
+      // (Made as something else, its answer lost, and renamed here since: that rename is still to go.)
+      name: state.making[p.id]?.name ?? p.name,
+      description: p.description ?? '',
+      own: [],
+      createdAt: new Date().toISOString(),
+      seen: true,
+      held: null,
+    };
+    paired(p.id, sp.id);
+    await save();
+    await syncOne(token, p.id, state.playlists[p.id], '', { force: true });
   }
 
   // ── One playlist ───────────────────────────────────────────────────────
@@ -254,7 +383,58 @@ export function createSync(o) {
     }
   }
 
-  /** Whether a playlist changed here since it was last synced (its tracks, name or description). */
+  /**
+   * A synced playlist's name and description: the side that changed them since the last sync
+   * (Playlister's if both), given what Spotify has (`info`). A name another of your Spotify playlists
+   * has already isn't sent: it stays here, noted, until one of them changes.
+   */
+  async function syncNames(token, pid, rec, info) {
+    const p = (await o.playlists()).find((x) => x.id === pid);
+    if (!p) return;
+    const last = rec.there ?? (rec.error === NOT_OWNER ? info : { name: rec.name, description: rec.description ?? '' });
+    const names = { name: rec.name, description: rec.description ?? '' };
+    const there = { name: info.name ?? '', description: info.description ?? '' };
+    // (Just renamed there by Playlister, and still given by its old name: not a rename back.)
+    if (rec.was && Date.now() - rec.was.at < NAME_LAG && squash(there.name) === squash(rec.was.name)) there.name = last.name;
+    for (const k of ['name', 'description']) {
+      // (DELETED_… is Playlister's own mark, say from before a restore: never a name to take here.)
+      const theirs = k === 'name' && there.name.startsWith('DELETED_') ? last.name : there[k];
+      if (squash(p[k]) !== squash(names[k])) names[k] = p[k] ?? '';
+      else if (squash(theirs) !== squash(last[k])) names[k] = theirs;
+    }
+    if (squash(names.name) !== squash(p.name) || squash(names.description) !== squash(p.description)) {
+      await o.renameLocal(pid, names);
+      o.changed?.();
+    }
+    const send = {};
+    for (const k of ['name', 'description']) if (squash(names[k]) !== squash(there[k])) send[k] = names[k];
+    let note = null;
+    let kept = names.name;
+    if ('name' in send) {
+      const c = await clash(pid, names.name);
+      if (c) {
+        note = `${clashText(c)}, so this one is still “${there.name}” there: rename either`;
+        kept = rec.name; // (still to be sent)
+        delete send.name;
+      }
+    }
+    if (Object.keys(send).length) {
+      const mine = !info.owner || info.owner === state.userId;
+      if (mine && (await renameRemote(token, rec.spotifyId, send))) {
+        if ('name' in send) {
+          rec.was = { name: there.name, at: Date.now() };
+          nowKnown(rec.spotifyId, send.name);
+          delete state.renamed[rec.spotifyId];
+        }
+        Object.assign(there, send);
+      } else note ??= NOT_OWNER;
+    }
+    Object.assign(rec, { name: kept, description: names.description, there, nameNote: note });
+    if (rec.error === NOT_OWNER) rec.error = null; // (where it was kept before)
+    await save();
+  }
+
+  /** Whether a playlist changed here since it was last synced (its tracks or description; its name: the round's own step). */
   async function changedHere(pid, rec) {
     const local = await o.entries(pid);
     if (!local) return false;
@@ -262,7 +442,7 @@ export function createSync(o) {
     const sids = local.filter((e) => e.sid && !unlisted.has(e.key)).map((e) => e.sid).join();
     if (sids !== rec.base.join() && sids !== rec.unsent) return true;
     const p = (await o.playlists()).find((x) => x.id === pid);
-    return Boolean(p && (squash(p.name) !== squash(rec.name) || squash(p.description) !== squash(rec.description)));
+    return Boolean(p && squash(p.description) !== squash(rec.description));
   }
 
   /**
@@ -274,8 +454,8 @@ export function createSync(o) {
     const local = await o.entries(pid);
     if (!local) return null;
     if (!force && remoteSnapshot === rec.snapshot && !rec.writing && !(await changedHere(pid, rec))) return null;
-    const playlist = (await o.playlists()).find((p) => p.id === pid);
     const r = await readRemote(token, rec.spotifyId);
+    await syncNames(token, pid, rec, r.info); // (first: tracks waiting for your OK don't hold up a rename)
     const unlisted = unlistedNow(rec, local, r);
     // (A write to Spotify that didn't finish, say a rewrite of 300 tracks cut off after 100: merged
     // both ways this once, nothing removed, rather than take what's missing there as removed.)
@@ -310,28 +490,6 @@ export function createSync(o) {
       snapshot = after.info.snapshot || snapshot;
       if (base.join() !== m.remote.join()) unsent = m.remote.join();
     }
-    // The name and description: the side that changed them since the last sync (Playlister's if both).
-    const names = { name: rec.name, description: rec.description ?? '' };
-    let note = null;
-    if (playlist) {
-      for (const k of ['name', 'description']) {
-        const here = playlist[k] ?? '';
-        let there = r.info[k] ?? '';
-        // (DELETED_… is Playlister's own mark, say from before a restore: never a name to take here.)
-        if (k === 'name' && there.startsWith('DELETED_')) there = names.name;
-        if (squash(here) !== squash(names[k])) names[k] = here;
-        else if (squash(there) !== squash(names[k])) names[k] = there;
-      }
-      if (squash(names.name) !== squash(playlist.name) || squash(names.description) !== squash(playlist.description)) {
-        await o.renameLocal(pid, names);
-        o.changed?.();
-      }
-      if (squash(names.name) !== squash(r.info.name) || squash(names.description) !== squash(r.info.description)) {
-        const mine = !r.info.owner || r.info.owner === state.userId;
-        if (mine && (await renameRemote(token, rec.spotifyId, names))) delete state.renamed[rec.spotifyId];
-        else note = 'Its name isn’t synced: only the playlist’s owner can rename it on Spotify';
-      }
-    }
     // (`own`: tracks with no Spotify version it came with, Spotify's local files say: never looked up.
     // Ones added since are, so they can reach Spotify: see the round.)
     const present = new Set(((await o.entries(pid)) ?? []).map((e) => e.key));
@@ -341,7 +499,6 @@ export function createSync(o) {
       base,
       snapshot,
       foreign: r.foreign,
-      ...names,
       own,
       unsent,
       unlisted: [...unlisted].filter((k) => kept.has(k)),
@@ -350,7 +507,7 @@ export function createSync(o) {
       syncedAt: new Date().toISOString(),
       held: null,
       allow: false,
-      error: note,
+      error: null,
     });
     await save();
     return { addedLocal: m.addedLocal.length, removedLocal: m.removedLocal, addedRemote: m.addedRemote, removedRemote: m.removedRemote };
@@ -369,6 +526,7 @@ export function createSync(o) {
       foreign: r.foreign,
       name: r.info.name || sp.name,
       description: r.info.description ?? '',
+      there: { name: r.info.name || sp.name, description: r.info.description ?? '' },
       // (Its tracks with no Spotify version, Spotify's local files: not looked up on Spotify.)
       own: ((await o.entries(pid)) ?? []).filter((e) => !e.sid).map((e) => e.key),
       // (Tracks Spotify won't list: not brought in, as Spotify gives nothing of them.)
@@ -379,7 +537,7 @@ export function createSync(o) {
       seen: true, // (it came from your list of playlists)
       held: null,
     };
-    delete state.offers[sp.id];
+    paired(pid, sp.id);
     o.changed?.();
     await save();
     return pid;
@@ -387,8 +545,9 @@ export function createSync(o) {
 
   /** A Playlister playlist made on Spotify (and synced from then on). */
   async function sendOut(token, p) {
-    const made = await spotify.createPlaylist(token, { name: p.name, description: p.description ?? '', isPublic: state.privacy === 'public' });
+    const made = await make(token, p);
     state.playlists[p.id] = { spotifyId: made.id, snapshot: made.snapshot, base: [], foreign: false, name: p.name, description: p.description ?? '', own: [], createdAt: new Date().toISOString(), held: null };
+    paired(p.id, made.id);
     await save();
     await syncOne(token, p.id, state.playlists[p.id], made.snapshot, { force: true });
   }
@@ -416,7 +575,7 @@ export function createSync(o) {
       // (Just restored from a backup, and not on Spotify now: kept as restored, whatever the setting.)
       const act = rec.restored ? 'keep' : action;
       delete state.playlists[pid];
-      state.skipLocal[pid] = true; // (with sync all, never made on Spotify again)
+      state.skipLocal[pid] = rec.spotifyId; // (with sync all, never made on Spotify again; recovered there, it's this one)
       if (act === 'delete' && here.has(pid)) {
         await o.deletePlaylist(pid);
         state.gone[pid] = { name, at, action: 'deleted' };
@@ -460,7 +619,9 @@ export function createSync(o) {
         if (here.has(pid)) continue;
         const sp = byId.get(rec.spotifyId);
         // (Only its owner can rename it: a collaborative one of someone else's just stops syncing.)
-        if (sp && sp.owner === state.userId && !sp.name.startsWith('DELETED_')) await renameRemote(token, rec.spotifyId, { name: `DELETED_${sp.name}` });
+        if (sp && sp.owner === state.userId && !sp.name.startsWith('DELETED_')) {
+          if (await renameRemote(token, rec.spotifyId, { name: `DELETED_${sp.name}` })) nowKnown(rec.spotifyId, `DELETED_${sp.name}`);
+        }
         state.renamed[rec.spotifyId] = { name: rec.name, at: new Date().toISOString() };
         delete state.playlists[pid];
         await save();
@@ -489,18 +650,59 @@ export function createSync(o) {
         playlists = await o.playlists();
         here = new Map(playlists.map((p) => [p.id, p]));
       } else if (missing) await save();
-      // New on either side: with "sync all", they follow; else Spotify's are offered.
+      // Renamed on either side: before anything new is made, which may want a name just given up. (By
+      // the list's names, as a rename may not move Spotify's version id; then as the playlist says.)
+      for (const [pid, rec] of Object.entries(state.playlists)) {
+        const sp = byId.get(rec.spotifyId);
+        const p = here.get(pid);
+        if (!sp?.mine || !p) continue;
+        const lagging = rec.was && Date.now() - rec.was.at < NAME_LAG && squash(sp.name) === squash(rec.was.name);
+        const there = !lagging && squash(sp.name) !== squash(rec.there?.name ?? rec.name);
+        if (squash(p.name) === squash(rec.name) && !there && !rec.nameNote) continue;
+        if (rec.nameNote === NOT_OWNER && squash(p.name) === squash(rec.name) && !there) continue;
+        try {
+          await syncNames(token, pid, rec, await spotify.playlistInfo(token, rec.spotifyId));
+        } catch (err) {
+          if (err?.spotify) throw err;
+          rec.error = err?.message ?? String(err);
+          await save();
+        }
+      }
+      playlists = await o.playlists();
+      // New on either side: with "sync all", they follow; else Spotify's are offered. One of the same
+      // name on the other side, not synced either, is taken as the same playlist, not made twice; when
+      // that isn't clear (it's one you chose not to sync, or there's a synced one of that name), you're asked.
       const synced = new Set(Object.values(state.playlists).map((r) => r.spotifyId));
       const fresh = list.filter((p) => p.mine && !synced.has(p.id) && !state.skip[p.id] && !state.renamed[p.id] && !isInbox(p) && !p.name.startsWith('DELETED_'));
-      if (state.mode === 'all') {
-        for (const sp of fresh) await bringIn(token, sp);
-        for (const p of playlists) if (!state.playlists[p.id] && !state.skipLocal[p.id] && !isInbox(p)) await sendOut(token, p);
-      } else {
-        const offered = new Set(fresh.map((p) => p.id));
-        for (const id of Object.keys(state.offers)) if (!offered.has(id)) delete state.offers[id];
-        for (const sp of fresh) state.offers[sp.id] ??= { name: sp.name, total: sp.total, at: new Date().toISOString() };
-        await save();
+      const offers = {};
+      for (const sp of fresh) {
+        const twin = counterpart(sp, playlists);
+        const same = twin ? 'unsynced' : playlists.some((p) => state.playlists[p.id] && fold(p.name) === fold(sp.name)) ? 'synced' : '';
+        if (state.mode === 'all' && twin && (!state.skipLocal[twin.id] || state.skipLocal[twin.id] === sp.id)) await join(token, twin, sp);
+        else if (state.mode === 'all' && !same) {
+          await bringIn(token, sp);
+          playlists = await o.playlists();
+        } else offers[sp.id] = { name: sp.name, total: sp.total, at: state.offers[sp.id]?.at ?? new Date().toISOString(), same };
       }
+      state.offers = offers;
+      const clashes = {};
+      for (const p of playlists) {
+        if (state.mode !== 'all' || state.playlists[p.id] || state.skipLocal[p.id] || isInbox(p)) continue;
+        const made = madeBefore(p.id, list);
+        const c = made ? null : await clash(p.id, p.name);
+        if (made) await join(token, p, made);
+        else if (c) clashes[p.id] = { name: p.name, spotifyId: c.id, taken: Boolean(c.pid) };
+        else {
+          try {
+            await sendOut(token, p);
+          } catch (err) {
+            if (err?.spotify) throw err; // (else: maybe made already, looked for again next round)
+          }
+        }
+      }
+      state.clashes = clashes;
+      for (const pid of Object.keys(state.making)) if (!here.has(pid)) delete state.making[pid];
+      await save();
       // Each synced playlist that changed on either side. Here: compared with how it was last synced
       // (a change made before a restart, or in a round that failed, still goes), once you've stopped
       // changing things for a minute.
@@ -588,7 +790,14 @@ export function createSync(o) {
             continue;
           }
           j.current = sp.name;
-          if (!Object.values(state.playlists).some((r) => r.spotifyId === id)) await bringIn(token, sp);
+          if (!pidOf(id)) {
+            // (One of that name here that isn't synced: that one, rather than a second.)
+            const twin = counterpart(sp, await o.playlists());
+            if (twin) {
+              await join(token, twin, sp);
+              o.changed?.();
+            } else await bringIn(token, sp);
+          }
           j.done++;
         }
         j.status = j.cancel ? 'cancelled' : 'done';
@@ -613,19 +822,33 @@ export function createSync(o) {
     const token = await account({ check: false });
     const mineByName = new Map();
     for (const p of await syncable(token)) {
-      if (p.mine && !isInbox(p) && !p.name.startsWith('DELETED_') && !mineByName.has(p.name.trim().toLowerCase())) mineByName.set(p.name.trim().toLowerCase(), p);
+      if (p.mine && !isInbox(p) && !p.name.startsWith('DELETED_') && !mineByName.has(fold(p.name))) mineByName.set(fold(p.name), p);
     }
     // (Each Spotify playlist offered to one playlist here: two "Favorites" here aren't both paired
     // with Spotify's, which would merge them. One synced with another playlist here isn't offered.)
     const taken = new Set(Object.values(state.playlists).map((r) => r.spotifyId));
     const out = [];
     for (const p of await o.playlists()) {
-      let sp = state.playlists[p.id] ? null : mineByName.get(p.name.trim().toLowerCase());
+      let sp = state.playlists[p.id] ? null : mineByName.get(fold(p.name));
       if (sp && taken.has(sp.id)) sp = null;
       if (sp) taken.add(sp.id);
       out.push({ id: p.id, name: p.name, tracks: ((await o.entries(p.id)) ?? []).length, match: sp ? { spotifyId: sp.id, name: sp.name, total: sp.total } : null, synced: Boolean(state.playlists[p.id]) });
     }
     return out;
+  }
+
+  /** Pairs to be made new on Spotify (`list`: your playlists there): none by a name that's taken, or two by one. */
+  async function checkNew(pairs, list) {
+    const playlists = new Map((await o.playlists()).map((p) => [p.id, p]));
+    const names = new Set();
+    for (const pair of pairs) {
+      const p = playlists.get(pair.playlistId);
+      if (!p || state.playlists[p.id] || (pair.spotifyId && pair.spotifyId !== 'new') || madeBefore(p.id, list)) continue;
+      const c = await clash(p.id, p.name, list);
+      if (c) throw new HttpError(400, `${clashText(c)}: pair “${p.name}” with it, don’t sync it, or rename it here first, so there aren’t two`);
+      if (names.has(fold(p.name))) throw new HttpError(400, `Two playlists here are called “${p.name}”: rename one, or don’t sync it, so Spotify doesn’t get two`);
+      names.add(fold(p.name));
+    }
   }
 
   /**
@@ -638,6 +861,7 @@ export function createSync(o) {
     const token = await account({ check: again });
     const list = again ? Object.entries(state.playlists).map(([playlistId, r]) => ({ playlistId, spotifyId: r.spotifyId })) : pairs;
     const t = again ? 'both' : truth;
+    if (!again) await checkNew(pairs, await syncable(token));
     const playlists = new Map((await o.playlists()).map((p) => [p.id, p]));
     const out = [];
     for (const pair of list) {
@@ -684,6 +908,8 @@ export function createSync(o) {
     await loaded;
     return one(async () => {
       const token = await account({ adopt: !again });
+      const list = again ? [] : await syncable(token);
+      if (!again) await checkNew(pairs, list);
       if (again) {
         for (const rec of Object.values(state.playlists)) Object.assign(rec, { base: [], allow: true, held: null });
       } else {
@@ -692,10 +918,10 @@ export function createSync(o) {
         if (whenGone) state.whenGone = whenGoneOf(whenGone);
         // (Playlists on either side you didn't pair: left alone, even with sync all, which is for
         // playlists made from now on. Not offered later as new either.)
-        const paired = new Set(pairs.map((x) => x.spotifyId));
+        const pairedThere = new Set(pairs.map((x) => x.spotifyId));
         const pairedHere = new Set(pairs.map((x) => x.playlistId));
-        for (const sp of await syncable(token)) if (sp.mine && !paired.has(sp.id)) state.skip[sp.id] = true;
-        for (const p of await o.playlists()) if (!pairedHere.has(p.id) && !state.playlists[p.id]) state.skipLocal[p.id] = true;
+        for (const sp of list) if (sp.mine && !pairedThere.has(sp.id)) state.skip[sp.id] = true;
+        for (const p of await o.playlists()) if (!pairedHere.has(p.id) && !state.playlists[p.id]) state.skipLocal[p.id] ||= true;
         const playlists = new Map((await o.playlists()).map((p) => [p.id, p]));
         // (One Spotify playlist, one playlist here: two paired with the same one would become each other.)
         const pairedWith = new Map(Object.entries(state.playlists).map(([pid, r]) => [r.spotifyId, pid]));
@@ -711,16 +937,16 @@ export function createSync(o) {
         for (const pair of pairs) {
           const p = playlists.get(pair.playlistId);
           if (!p || state.playlists[p.id]) continue;
-          delete state.skipLocal[p.id];
           const raw = (await o.entries(p.id)) ?? [];
           let spotifyId = pair.spotifyId;
+          // (Made by an earlier try whose answer was lost: that one.)
+          if (!spotifyId || spotifyId === 'new') spotifyId = madeBefore(p.id, list)?.id ?? 'new';
           let r = { remote: [], foreign: false, info: { snapshot: '' }, nulls: 0 };
-          if (!spotifyId || spotifyId === 'new') {
-            const made = await spotify.createPlaylist(token, { name: p.name, description: p.description ?? '', isPublic: state.privacy === 'public' });
+          if (spotifyId === 'new') {
+            const made = await make(token, p);
             spotifyId = made.id;
             r.info.snapshot = made.snapshot;
           } else r = await readRemote(token, spotifyId);
-          delete state.skip[spotifyId];
           // (Tracks here Spotify won't list, when it gives empty entries: an export's greyed-out
           // ones. Kept here, left alone there, as the preview said.)
           const unlisted = unlistedAtStart(raw, r);
@@ -740,6 +966,8 @@ export function createSync(o) {
             seen: spotifyId === pair.spotifyId, // (one of your playlists: else just made, maybe not listed yet)
             held: null,
           };
+          paired(p.id, spotifyId);
+          await save();
         }
       }
       state.on = true;
@@ -758,9 +986,10 @@ export function createSync(o) {
     job: job ? { ...job } : null,
     working,
     playlists: Object.fromEntries(
-      Object.entries(state.playlists).map(([pid, r]) => [pid, { spotifyId: r.spotifyId, syncedAt: r.syncedAt ?? null, held: r.held ?? null, tracks: r.base.length, error: r.error ?? null }]),
+      Object.entries(state.playlists).map(([pid, r]) => [pid, { spotifyId: r.spotifyId, syncedAt: r.syncedAt ?? null, held: r.held ?? null, tracks: r.base.length, error: r.error ?? r.nameNote ?? null }]),
     ),
     offers: Object.entries(state.offers).map(([id, x]) => ({ id, ...x })),
+    clashes: Object.entries(state.clashes).map(([id, x]) => ({ id, ...x })),
     gone: Object.entries(state.gone).map(([id, x]) => ({ id, action: 'kept', ...x })),
   });
 
@@ -843,10 +1072,14 @@ export function createSync(o) {
     /**
      * Not offered again (a Spotify playlist), or notes about ones deleted on Spotify read (`gone`:
      * playlists here, one or a list). `remove`: deleted here too (ones moved to the folder instead,
-     * several having gone at once).
+     * several having gone at once). `clash`: a playlist here Spotify has another of that name of: not synced.
      */
-    async dismiss({ spotifyId = '', gone = '', remove = false } = {}) {
+    async dismiss({ spotifyId = '', gone = '', clash: pid = '', remove = false } = {}) {
       await loaded;
+      if (pid && state.clashes[pid]) {
+        state.skipLocal[pid] = true;
+        delete state.clashes[pid];
+      }
       if (spotifyId) {
         state.skip[spotifyId] = true;
         delete state.offers[spotifyId];
@@ -869,20 +1102,48 @@ export function createSync(o) {
       const rec = state.playlists[pid];
       if (!rec) return;
       state.skip[rec.spotifyId] = true;
-      state.skipLocal[pid] = true;
+      state.skipLocal[pid] = rec.spotifyId; // (synced again, it's with that one: see push)
       delete state.playlists[pid];
       await save();
     },
-    /** A Playlister playlist synced to a new Spotify playlist (made now). */
+    /**
+     * Syncs a Playlister playlist: with the Spotify playlist it was synced with before, or the one of
+     * its name, merged both ways; else a new one, made now. → { joined: that playlist's name | '' }
+     */
     async push(pid) {
       await loaded;
-      delete state.skipLocal[pid];
       return one(async () => {
         const token = await account();
         const p = (await o.playlists()).find((x) => x.id === pid);
         if (!p) throw new HttpError(404, 'There’s no such playlist');
-        if (!state.playlists[pid]) await sendOut(token, p);
+        if (state.playlists[pid]) return { joined: '' };
+        const list = await syncable(token);
+        const free = (id) => list.find((x) => x.id === id && x.mine && !pidOf(id) && !x.name.startsWith('DELETED_'));
+        const c = await clash(pid, p.name);
+        const sp = free(state.skipLocal[pid]) ?? madeBefore(pid, list) ?? (c && free(c.id));
+        if (sp) await join(token, p, sp);
+        else await sendOut(token, p);
+        o.changed?.();
+        return { joined: sp?.name ?? '' };
       });
+    },
+    /**
+     * Why a playlist here can't be called `name` (`pid`: the one renamed; none: a new one), or '': one
+     * that syncs can't take the name of another that does, or of another of your Spotify playlists.
+     * By the names last read (every few minutes); the round looks again before it sends anything.
+     */
+    async nameTaken(pid, name) {
+      await loaded;
+      if (!state.on) return '';
+      const syncs = (id) => Boolean(state.playlists[id]) || (state.mode === 'all' && !state.skipLocal[id]);
+      if (!syncs(pid)) return '';
+      const key = fold(name);
+      const playlists = await o.playlists();
+      if (key === fold(playlists.find((p) => p.id === pid)?.name) || key === fold(state.playlists[pid]?.name)) return '';
+      if (playlists.some((p) => p.id !== pid && syncs(p.id) && fold(p.name) === key)) return `There’s already a playlist called “${squash(name)}”, and it syncs with Spotify: choose another name`;
+      const c = await clash(pid, name);
+      if (!c || (c.inbox && !state.playlists[pid])) return ''; // (one of the inbox's name is never sent there)
+      return `${clashText(c)}: choose another name`;
     },
     /** Held changes: 'apply' (remove what it would) or 'keep' (nothing removed: both sides' tracks kept). */
     async decide(pid, action) {

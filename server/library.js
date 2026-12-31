@@ -3346,6 +3346,7 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, musicM
       sync.dismiss({
         spotifyId: String(input?.spotifyId ?? ''),
         gone: Array.isArray(input?.gone) ? input.gone.map(String) : String(input?.gone ?? ''),
+        clash: String(input?.clash ?? ''),
         remove: input?.remove === true,
       }),
     syncDrop: (input) => sync.drop(String(input?.playlistId ?? '')),
@@ -4053,6 +4054,8 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, musicM
     async createPlaylist(input) {
       const name = nameOf(input?.name);
       if (!name) throw new HttpError(400, 'Give the playlist a name');
+      const taken = await sync.nameTaken(null, name);
+      if (taken) throw new HttpError(409, taken);
       return db.mutate(['playlists', 'folders'], (d) => {
         const parent = checkFolder(d, input.folderId);
         const id = newId(new Set(d.playlists.rows.map((p) => p.id)), 4);
@@ -4068,6 +4071,9 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, musicM
 
     async updatePlaylist(id, input) {
       if (!isObject(input)) throw new HttpError(400, 'Expected a JSON object');
+      // (Synced, it's renamed on Spotify too: never to the name of another playlist there.)
+      const taken = 'name' in input ? await sync.nameTaken(id, nameOf(input.name)) : '';
+      if (taken) throw new HttpError(409, taken);
       return db.mutate(['playlists'], (d) => {
         const p = findItem(d, 'playlist', id).row;
         if ('name' in input) {
@@ -4087,11 +4093,17 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, musicM
     },
 
     async duplicatePlaylist(id) {
+      // (A name of its own: "(copy 2)" when there's a "(copy)", here or on Spotify.)
+      const lists = (await db.load())?.playlists.rows ?? [];
+      const from = lists.find((p) => p.id === id)?.name ?? '';
+      const used = new Set(lists.map((p) => p.name.toLowerCase()));
+      let name = `${from} (copy)`;
+      for (let n = 2; n < 1000 && (used.has(name.toLowerCase()) || (await sync.nameTaken(null, name))); n++) name = `${from} (copy ${n})`;
       return db.mutate(['playlists', 'entries', 'folders'], (d) => {
         const src = findItem(d, 'playlist', id).row;
         const newPid = newId(new Set(d.playlists.rows.map((p) => p.id)), 4);
         // (Not the export's playlist: a newer export's tracks go to the original, not the copy.)
-        const row = { ...src, id: newPid, name: `${src.name} (copy)`, created_at: today(), export_name: '' };
+        const row = { ...src, id: newPid, name, created_at: today(), export_name: '' };
         d.playlists.rows.push(row);
         const parent = src.folder_id || '';
         const sibs = children(d, parent).filter((s) => s.row !== row);

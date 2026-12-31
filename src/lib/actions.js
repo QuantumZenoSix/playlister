@@ -1175,14 +1175,14 @@ function syncMenuItems(id) {
       run: async () => {
         const ok = await ask({
           title: `Sync “${name}” with Spotify?`,
-          message: `Playlister makes it on Spotify (${sync.privacy === 'public' ? 'public' : 'private'}), with its tracks that Spotify has, and keeps both the same from then on.`,
+          message: `Playlister makes it on Spotify (${sync.privacy === 'public' ? 'public' : 'private'}), with its tracks that Spotify has, and keeps both the same from then on. If you have one of that name there already (or it was synced before), it’s joined to that one: each gets the other’s tracks, nothing is removed.`,
           confirm: 'Sync it',
         });
         if (!ok) return;
         try {
-          await api('/sync/push', { method: 'POST', body: { playlistId: id } });
+          const { joined } = await api('/sync/push', { method: 'POST', body: { playlistId: id } });
           await store.refresh();
-          toast(`“${name}” is on Spotify, and synced`);
+          toast(joined ? `“${name}” is synced with the “${joined}” you had on Spotify` : `“${name}” is on Spotify, and synced`);
         } catch (err) {
           report(err);
         }

@@ -100,9 +100,9 @@
  *   GET    /api/sync/choices                your Spotify playlists, to choose which to sync
  *   POST   /api/sync/inspect                { ids } (20 at most) → what syncing each would leave out: { playlists: [{ id, unavailable, local, episodes }] }
  *   POST   /api/sync/add                    { spotifyIds }: bring these in, synced
- *   POST   /api/sync/dismiss                { spotifyId }: not offered again; { gone: playlistId | [ids], remove? }: the note read (remove: deleted here too)
+ *   POST   /api/sync/dismiss                { spotifyId }: not offered again; { gone: playlistId | [ids], remove? }: the note read (remove: deleted here too); { clash: playlistId }: one Spotify has another of that name of, left unsynced
  *   POST   /api/sync/drop                   { playlistId }: stop syncing it (both sides kept)
- *   POST   /api/sync/push                   { playlistId }: sync it, to a new Spotify playlist
+ *   POST   /api/sync/push                   { playlistId }: sync it, with Spotify's of its name (→ { joined: name }), else a new one there
  *   POST   /api/sync/decide                 { playlistId, action: 'apply' | 'keep' }: held removals
  *   POST   /api/sync/now                    { playlistId? }: sync now
  *   GET    /api/sync/matches                this library's playlists, each with Spotify's of the same name

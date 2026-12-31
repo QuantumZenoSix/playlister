@@ -163,7 +163,7 @@
           {#if mode !== 'enable' || step === 'pair'}<p>
             {#if mode === 'add'}
               Your Spotify playlists that aren’t synced yet: the ones you choose are brought in, into “Synced from Spotify”, and synced from
-              then on.
+              then on. One you have here already by the same name is joined to it instead (nothing is removed).
             {:else if mode === 'again'}
               Each playlist that was synced is merged both ways: what either side got while sync was off reaches the other, and nothing is
               removed. This is what changes.
