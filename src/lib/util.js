@@ -114,3 +114,6 @@ export function fmtAgo(iso) {
   if (s < 30 * 86400) return rel.format(-Math.round(s / 86400), 'day');
   return new Date(iso).toLocaleDateString([], { month: 'short', day: 'numeric', year: 'numeric' });
 }
+
+/** A plain day ('2026-12-20') as a local date (new Date alone takes it as UTC: the day before, west of it). */
+export const fmtDay = (day) => new Date(`${day}T00:00`).toLocaleDateString();

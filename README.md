@@ -134,7 +134,7 @@ replacement, with a way to find one.
 **Spotify Sync:** choose your Spotify playlists, or all of them, and they stay the same here and
 on Spotify, both ways.
 
-![Sync with Spotify on the welcome screen: four of six playlists ticked, "All 6 of your playlists" above them for sync all, and "Sync 4 playlists"](docs/images/sync-start.webp)
+![Sync with Spotify on the welcome screen: four playlists ticked, "All of them (24)" or "Only those I choose" above them, and "Sync 4 playlists"](docs/images/sync-start.webp)
 
 **A shared playlist:** its own web page, for people who don't have Playlister. The tracks play
 right in it and link to where they're online; one that's only on your computer says so.

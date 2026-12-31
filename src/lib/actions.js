@@ -340,7 +340,7 @@ export async function disconnectSpotifyAccount() {
 
 /**
  * Where to come back to after Spotify's sign-in page, choosing playlists to sync (SyncPicker):
- * 'welcome-sync', 'start-over-sync' or 'settings-sync'. Good for 15 minutes: a sign-in you gave up
+ * 'welcome-sync', 'start-over-sync' or 'sync-setup:<its mode>'. Good for 15 minutes: a sign-in you gave up
  * on doesn't reopen Start over the next time you connect.
  */
 const RESUME = 'playlister:resume';
@@ -365,13 +365,13 @@ export function forgetResume() {
 
 /**
  * Where you were before Spotify's sign-in page, if it was choosing playlists to sync: Start over or
- * Settings open there again (the welcome screen looks for its own). → whether it was
+ * the sync's setup opens there again (the welcome screen looks for its own). → whether it was
  */
 function resumeAfterSignIn() {
   const where = peekResume();
   if (where && where !== 'welcome-sync') forgetResume();
   if (where === 'start-over-sync') ui.startOver = { mode: 'sync' };
-  else if (where === 'settings-sync') ui.settings = { section: 'sync' };
+  else if (where?.startsWith('sync-setup:')) ui.syncSetup = { mode: where.slice('sync-setup:'.length) };
   return Boolean(where);
 }
 

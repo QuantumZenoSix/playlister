@@ -5,7 +5,7 @@
   import { store } from '../lib/store.svelte.js';
   import { ui } from '../lib/ui.svelte.js';
   import { toast } from '../lib/toast.svelte.js';
-  import { fmtCount } from '../lib/util.js';
+  import { fmtCount, fmtDay } from '../lib/util.js';
   import { chooseSpotifyExport, forgetResume, openSettings, peekResume, restoreBackup, setUpSpotify } from '../lib/actions.js';
 
   const keySet = $derived(Boolean(store.info.spotifyApi?.configured));
@@ -79,14 +79,14 @@
         <div class="sync-text">
           <h2>Sync with Spotify <span class="tag">needs Spotify Premium</span></h2>
           <p>
-            Choose your Spotify playlists, or all of them, and they stay the same here and on Spotify: tracks you add or remove on
-            either side follow on the other. Tracks Spotify doesn’t have (your files, YouTube videos) stay here, in the same
-            playlists. It goes through a Spotify app of your own, set up once.
+            Your Spotify playlists, the same here and on Spotify: tracks you add or remove on either side follow on the other. Tracks
+            Spotify doesn’t have (your files, YouTube videos) stay here, in the same playlists.
           </p>
-          <p class="aside">
-            One thing it can’t do: bring in the tracks Spotify greys out (removed from Spotify), as Spotify doesn’t say what they are.
-            Your Spotify export has them: import it (below) and tick <b>Then sync</b> to have both.
-          </p>
+          {#if !syncOpen}
+            <p class="aside">
+              It can’t bring in tracks Spotify has greyed out. Your Spotify export has them: import it (below) and tick <b>Then sync</b> to have both.
+            </p>
+          {/if}
           {#if syncOpen}
             <SyncPicker bind:value={syncChoice} bind:ready={syncReady} resume="welcome-sync" />
             <div class="row">
@@ -130,7 +130,7 @@
               <small>
                 Kept the same here and on Spotify from now on (needs Spotify Premium). The export brings the tracks Spotify greys out,
                 which syncing alone can’t; they stay here. Best with a recent export{picked.summary.newest
-                  ? `: its newest change is from ${new Date(picked.summary.newest).toLocaleDateString()}`
+                  ? `: its newest change is from ${fmtDay(picked.summary.newest)}`
                   : ''}.
               </small>
             </span>

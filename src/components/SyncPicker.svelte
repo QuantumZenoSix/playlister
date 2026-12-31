@@ -1,5 +1,6 @@
 <script>
   import Icon from './Icon.svelte';
+  import SyncOptions from './SyncOptions.svelte';
   import { api } from '../lib/api.js';
   import { store } from '../lib/store.svelte.js';
   import { fmtCount } from '../lib/util.js';
@@ -44,9 +45,28 @@
   let checkError = $state('');
   const hasIssue = (x) => Boolean(x && (x.unavailable || x.local || x.episodes));
   const needLook = $derived(mine.filter((p) => hasIssue(issues.get(p.id))));
-  const clean = $derived(mine.filter((p) => issues.has(p.id) && !hasIssue(issues.get(p.id))));
   const unchecked = $derived(mine.filter((p) => !issues.has(p.id)));
   const checking = $derived(Boolean(choices) && unchecked.length > 0 && !checkError);
+
+  // The list: every playlist in Spotify's order (rows don't jump about as the checks come in),
+  // narrowed to those that need a look, or by name.
+  let onlyIssues = $state(false);
+  let find = $state('');
+  const fold = (s) => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+  const shown = $derived.by(() => {
+    const q = fold(find.trim());
+    return (onlyIssues && needLook.length ? needLook : mine).filter((p) => !q || fold(p.name).includes(q));
+  });
+  const count = $derived(all ? mine.length : mine.filter((p) => picked.has(p.id)).length);
+  const allShown = $derived(shown.length > 0 && shown.every((p) => picked.has(p.id)));
+  function toggleShown() {
+    const next = new Set(picked);
+    for (const p of shown) {
+      if (allShown) next.delete(p.id);
+      else next.add(p.id);
+    }
+    picked = next;
+  }
   /** What a playlist's sync leaves out, in a few words. */
   function noteOf(x) {
     if (!x) return [];
@@ -96,11 +116,6 @@
     if (next.has(id)) next.delete(id);
     else next.add(id);
     picked = next;
-    if (all && !next.has(id)) all = false;
-  }
-  function toggleAll(on) {
-    all = on;
-    picked = on ? new Set(mine.map((p) => p.id)) : new Set();
   }
 
   function connect() {
@@ -109,122 +124,144 @@
   }
 </script>
 
-{#snippet rows(list, label)}
-  <ul class="list" aria-label={label}>
-    {#each list as p (p.id)}
-      <li>
-        <label>
-          <input type="checkbox" checked={all || picked.has(p.id)} disabled={all} onchange={() => toggle(p.id)} />
-          {#if p.art}<img src={p.art} alt="" loading="lazy" referrerpolicy="no-referrer" />{:else}<span class="ph"><Icon name="note" /></span>{/if}
-          <span class="names">
-            <span class="name" title={p.name}>{p.name}</span>
-            {#each noteOf(issues.get(p.id)) as n (n.text)}<small class={['issue', { warn: n.warn }]}>{n.text}</small>{/each}
-          </span>
-          <span class="n">{fmtCount(p.total)} {p.total === 1 ? 'track' : 'tracks'}</span>
-        </label>
-      </li>
-    {/each}
-  </ul>
-{/snippet}
-
+{#if !(needsOnly && keySet && connected && allowed)}
 <div class="picker">
   {#if !keySet || !connected || !allowed}
+    <p class="lead">Two things to set up first, once. Then you choose your playlists.</p>
     <ol class="needs">
-      <li class={{ done: keySet }}>
-        <span class="tick"><Icon name={keySet ? 'check' : 'spotify'} /></span>
+      <li class={{ done: keySet, now: !keySet }}>
+        <span class="tick">{#if keySet}<Icon name="check" />{:else}1{/if}</span>
         <span class="what">
           <b>Your Spotify app</b>
-          <small>Spotify Sync goes through a Spotify app of your own: free, a couple of minutes, once. Its owner needs Spotify Premium.</small>
+          <small>{keySet ? 'Set up.' : 'A free app of your own that Spotify Sync goes through: a couple of minutes, with the steps shown. Its owner needs Spotify Premium.'}</small>
         </span>
-        {#if !keySet}<button type="button" class="btn ghost sm" onclick={() => setUpSpotify('key')}>Set up…</button>{/if}
+        {#if !keySet}<button type="button" class="btn primary sm" onclick={() => setUpSpotify('key')}>Set up…</button>{/if}
       </li>
-      <li class={{ done: connected && allowed, off: !keySet }}>
-        <span class="tick"><Icon name={connected && allowed ? 'check' : 'link'} /></span>
+      <li class={{ now: keySet, off: !keySet }}>
+        <span class="tick">2</span>
         <span class="what">
           <b>Your Spotify account</b>
           <small
             >{connected && !allowed
               ? 'Connected before Playlister could sync: connect again, and Spotify asks you to let it read and change your playlists.'
-              : 'Connected on Spotify’s own page, where you let Playlister read and change your playlists (only those you sync).'}</small
+              : 'Connected on Spotify’s own page. Playlister only changes the playlists you sync. You come back here after.'}</small
           >
         </span>
-        {#if keySet && !(connected && allowed)}
-          <button type="button" class="btn ghost sm" onclick={connect}>{connected ? 'Connect again…' : 'Connect…'}</button>
+        {#if keySet}
+          <button type="button" class="btn primary sm" onclick={connect}>{connected ? 'Connect again…' : 'Connect…'}</button>
         {/if}
       </li>
     </ol>
-  {:else if needsOnly}
-    <!-- (set up: nothing to show) -->
   {:else if error}
     <p class="error" role="alert"><Icon name="alert" />{error} <button type="button" class="linklike" onclick={load}>Try again</button></p>
   {:else if !choices}
-    <p class="loading">Looking at your Spotify playlists…</p>
+    <p class="fine" role="status"><span class="spin" aria-hidden="true"></span>Looking at your Spotify playlists…</p>
+  {:else if !mine.length}
+    <p class="fine">{exclude ? 'Every playlist of yours on Spotify is synced already.' : 'You have no playlists of your own on Spotify yet.'}</p>
   {:else}
-    {#if mine.length}
-      {#if !exclude}
-        <label class="all">
-          <input type="checkbox" checked={all} onchange={(e) => toggleAll(e.currentTarget.checked)} />
-          <span>
-            <b>All {fmtCount(mine.length)} of your playlists</b>
-            <small>Sync all: playlists you make later, on Spotify or here, are synced too</small>
-          </span>
+    {#if !exclude}
+      <div class="which" role="radiogroup" aria-label="Which playlists to sync">
+        <label class={{ on: all }}>
+          <input type="radio" name="sync-which" checked={all} onchange={() => (all = true)} />
+          <span><b>All of them ({fmtCount(mine.length)})</b><small>And ones you make later, on Spotify or here</small></span>
         </label>
-      {/if}
+        <label class={{ on: !all }}>
+          <input type="radio" name="sync-which" checked={!all} onchange={() => (all = false)} />
+          <span><b>Only those I choose</b><small>Add more any time, in Settings</small></span>
+        </label>
+      </div>
+    {/if}
+
+    <div class="box">
+      <div class="tools">
+        {#if mine.length > 8}
+          <label class="find">
+            <Icon name="search" />
+            <input
+              type="search"
+              placeholder="Find a playlist…"
+              aria-label="Find a playlist"
+              bind:value={find}
+              onkeydown={(e) => e.key === 'Enter' && e.preventDefault()}
+            />
+          </label>
+        {/if}
+        <span class="count" aria-live="polite"><b>{fmtCount(count)}</b> of {fmtCount(mine.length)} chosen</span>
+        {#if !all}
+          <button type="button" class="linklike" disabled={!shown.length} onclick={toggleShown}>
+            {allShown ? 'Clear' : 'Select'} {shown.length === mine.length ? 'all' : `these ${fmtCount(shown.length)}`}
+          </button>
+        {/if}
+      </div>
       {#if checking}
-        <p class="fine"><span class="spin" aria-hidden="true"></span>Checking your playlists for what syncing would leave out: {fmtCount(mine.length - unchecked.length)} of {fmtCount(mine.length)}…</p>
-      {:else if checkError}
-        <p class="fine"><Icon name="alert" />Couldn’t check them all ({checkError}): the rest are listed unchecked.</p>
-      {/if}
-      {#if needLook.length}
-        <div class="group">
-          <p class="group-head"><b>Need a look</b> · {fmtCount(needLook.length)}</p>
-          <p class="fine">
-            Spotify doesn’t give Playlister the tracks it greys out (removed from Spotify), so syncing can’t bring them in. To have them
-            here, start from a <b>Spotify export</b> instead (it has them), then turn on sync: they stay here, and sync leaves them be.
-          </p>
-          {@render rows(needLook, 'Playlists syncing would leave something out of')}
+        <div class="checking" role="status">
+          <span class="spin" aria-hidden="true"></span>Checking that everything in them syncs: {fmtCount(mine.length - unchecked.length)} of {fmtCount(mine.length)}
         </div>
       {/if}
-      {#if unchecked.length}
-        {@render rows(unchecked, 'Your Spotify playlists')}
-      {/if}
-      {#if clean.length}
-        <details class="group" open={!needLook.length && !unchecked.length}>
-          <summary class="group-head"><Icon name="check" /><b>Clean sync</b> · {fmtCount(clean.length)}<small>everything in them comes in</small></summary>
-          {@render rows(clean, 'Playlists that sync cleanly')}
-        </details>
-      {/if}
-    {:else}
-      <p class="loading">{exclude ? 'Every playlist of yours on Spotify is synced already.' : 'You have no playlists of your own on Spotify yet.'}</p>
-    {/if}
-    {#if others.length && !exclude}
-      <p class="fine">
-        <Icon name="lock" />Not listed: {fmtCount(others.length)} {others.length === 1 ? 'playlist' : 'playlists'} you follow that someone else made
-        ({others
-          .slice(0, 3)
-          .map((p) => p.name)
-          .join(', ')}{others.length > 3 ? '…' : ''}). Spotify only lets Playlister read playlists you made or collaborate on: copy one into a playlist
-        of yours on Spotify to sync it, or bring it in with a Spotify export.
-      </p>
-    {/if}
-    {#if !exclude}
-      <div class="privacy">
-        <span>Playlists Playlister makes on Spotify (ones you make here, with sync all):</span>
-        <label><input type="radio" name="privacy" value="private" bind:group={privacy} />Private</label>
-        <label><input type="radio" name="privacy" value="public" bind:group={privacy} />Public</label>
+      <ul class="list" aria-label="Your Spotify playlists">
+        {#each shown as p (p.id)}
+          <li>
+            <label class={{ fixed: all }}>
+              <input type="checkbox" checked={all || picked.has(p.id)} disabled={all} onchange={() => toggle(p.id)} />
+              {#if p.art}<img src={p.art} alt="" loading="lazy" referrerpolicy="no-referrer" />{:else}<span class="ph"><Icon name="note" /></span>{/if}
+              <span class="names">
+                <span class="name" title={p.name}>{p.name}</span>
+                {#each noteOf(issues.get(p.id)) as n (n.text)}<small class={['issue', { warn: n.warn }]}>{n.text}</small>{/each}
+              </span>
+              <span class="n">{fmtCount(p.total)} {p.total === 1 ? 'track' : 'tracks'}</span>
+            </label>
+          </li>
+        {:else}
+          <li class="none">No playlist matches “{find.trim()}”</li>
+        {/each}
+      </ul>
+    </div>
+
+    {#if needLook.length}
+      <div class="look">
+        <Icon name="alert" />
+        <div>
+          <p>
+            <b>{fmtCount(needLook.length)} {needLook.length === 1 ? 'playlist needs' : 'playlists need'} a look</b>: not everything in {needLook.length === 1 ? 'it' : 'them'} syncs as it is.
+            <button type="button" class="linklike" aria-pressed={onlyIssues} onclick={() => (onlyIssues = !onlyIssues)}>
+              {onlyIssues ? 'Show every playlist' : needLook.length === 1 ? 'Show it' : 'Show them'}
+            </button>
+          </p>
+          {#if needLook.some((p) => issues.get(p.id).unavailable)}
+            <p class="fine">
+              Spotify doesn’t say what the tracks it greys out are. A <b>Spotify export</b> does: start from one, then turn on sync, and you have
+              both.
+            </p>
+          {/if}
+        </div>
       </div>
-      <label class="privacy">
-        <span>Synced playlists you delete on Spotify:</span>
-        <select class="input" bind:value={whenGone}>
-          <option value="folder">move to a “Deleted in Spotify” folder here</option>
-          <option value="delete">delete here too</option>
-          <option value="keep">stay here as they are</option>
-        </select>
-      </label>
+    {:else if checkError}
+      <p class="fine"><Icon name="alert" />Couldn’t check that everything in them syncs ({checkError}). You can sync them all the same.</p>
+    {:else if !checking}
+      <p class="fine ok"><Icon name="check" />Checked: everything in {mine.length === 1 ? 'it' : 'them'} comes in.</p>
     {/if}
-    <p class="fine">Liked Songs aren’t synced, only playlists.</p>
+
+    {#if !exclude}<SyncOptions bind:privacy bind:whenGone />{/if}
+  {/if}
+
+  {#if choices && !needsOnly && set}
+    <details class="fine missing">
+      <summary>Missing a playlist?</summary>
+      {#if others.length && !exclude}
+        <p>
+          {fmtCount(others.length)} {others.length === 1 ? 'playlist' : 'playlists'} you follow {others.length === 1 ? 'was' : 'were'} made by someone else
+          ({others
+            .slice(0, 3)
+            .map((p) => p.name)
+            .join(', ')}{others.length > 3 ? '…' : ''}). Spotify only lets Playlister read playlists you made or collaborate on: copy one into a
+          playlist of yours on Spotify, or bring it in with a Spotify export.
+        </p>
+      {/if}
+      <p>Liked Songs aren’t synced, only playlists.</p>
+    </details>
   {/if}
 </div>
+{/if}
 
 <style>
   .picker {
@@ -256,16 +293,24 @@
   .needs li.off {
     opacity: 0.55;
   }
+  .needs li.now {
+    background: color-mix(in srgb, var(--accent) 7%, transparent);
+  }
   .tick {
     display: grid;
     flex: none;
     place-items: center;
     width: 28px;
     height: 28px;
-    border-radius: 8px;
+    border-radius: 50%;
     background: var(--hover-strong); /* (to do: neutral; green is for done) */
     color: var(--text-2);
-    font-size: 15px;
+    font-size: 13px;
+    font-weight: 600;
+  }
+  .needs li.now .tick {
+    background: var(--accent);
+    color: #fff;
   }
   .needs li.done .tick {
     background: rgb(74 222 128 / 0.12);
@@ -299,43 +344,125 @@
     font-size: 12.5px;
     line-height: 1.45;
   }
-  .all {
+  .lead {
+    margin: 0;
+    color: var(--text-2);
+    font-size: 13px;
+  }
+  .which {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+  }
+  .which label {
     display: flex;
     align-items: flex-start;
     gap: 10px;
-    padding: 10px 12px;
-    border-radius: 10px;
-    background: var(--panel-2);
+    padding: 11px 13px;
+    border: 1px solid var(--border-2);
+    border-radius: 12px;
     cursor: pointer;
+    transition:
+      border-color 0.15s,
+      background 0.15s;
   }
-  .all span {
+  .which label:hover {
+    background: var(--hover);
+  }
+  .which label.on {
+    border-color: rgb(139 123 255 / 0.55);
+    background: rgb(139 123 255 / 0.08);
+  }
+  .which input {
+    margin-top: 3px;
+  }
+  .which span {
     display: flex;
     flex-direction: column;
     gap: 1px;
+    min-width: 0;
   }
-  .all b {
+  .which b {
     font-size: 13.5px;
     font-weight: 600;
   }
-  .all small {
+  .which small {
     color: var(--text-3);
     font-size: 12.5px;
+    line-height: 1.45;
   }
   input[type='checkbox'],
   input[type='radio'] {
     accent-color: var(--accent);
   }
-  .all input {
-    margin-top: 3px;
+  .box {
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    overflow: hidden;
+  }
+  .tools {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 14px;
+    min-height: 44px;
+    padding: 6px 14px;
+    border-bottom: 1px solid var(--border);
+    font-size: 12.5px;
+  }
+  .find {
+    display: flex;
+    flex: 1 1 160px;
+    align-items: center;
+    gap: 8px;
+    color: var(--text-3);
+  }
+  .find input {
+    flex: 1;
+    min-width: 0;
+    height: 30px;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--text);
+    outline: none;
+    font-size: 13px;
+  }
+  .find:focus-within {
+    color: var(--accent-2);
+  }
+  .count {
+    margin-right: auto;
+    color: var(--text-3);
+    font-variant-numeric: tabular-nums;
+  }
+  .find + .count {
+    margin-right: 0;
+  }
+  .count b {
+    color: var(--text);
+    font-weight: 600;
+  }
+  .checking {
+    padding: 7px 14px;
+    border-bottom: 1px solid var(--border);
+    background: var(--hover);
+    color: var(--text-3);
+    font-size: 12.5px;
+    font-variant-numeric: tabular-nums;
   }
   .list {
-    max-height: 300px;
+    max-height: min(320px, 40dvh);
     margin: 0;
-    padding: 2px;
+    padding: 4px;
     overflow-y: auto;
-    border: 1px solid var(--border);
-    border-radius: 10px;
     list-style: none;
+  }
+  .list .none {
+    padding: 16px 10px;
+    color: var(--text-3);
+    font-size: 13px;
+    text-align: center;
   }
   .list label {
     display: flex;
@@ -345,7 +472,10 @@
     border-radius: 8px;
     cursor: pointer;
   }
-  .list label:hover {
+  .list label.fixed {
+    cursor: default;
+  }
+  .list label:not(.fixed):hover {
     background: var(--hover);
   }
   .list img,
@@ -377,36 +507,32 @@
   .issue.warn {
     color: var(--warn);
   }
-  .group {
+  .look {
     display: flex;
-    flex-direction: column;
-    gap: 8px;
+    gap: 10px;
+    padding: 11px 14px;
+    border: 1px solid color-mix(in srgb, var(--warn) 28%, transparent);
+    border-radius: 12px;
+    background: color-mix(in srgb, var(--warn) 7%, transparent);
+    font-size: 12.5px;
+    line-height: 1.55;
   }
-  .group-head {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    margin: 4px 0 0;
+  .look > :global(svg) {
+    margin-top: 3px;
+    color: var(--warn);
+    font-size: 14px;
+  }
+  .look p {
+    margin: 0;
     color: var(--text-2);
-    font-size: 13px;
   }
-  .group-head b {
+  .look p.fine {
+    margin-top: 3px;
+    color: var(--text-3);
+  }
+  .look b {
     color: var(--text);
     font-weight: 600;
-  }
-  .group-head small {
-    margin-left: 4px;
-    color: var(--text-3);
-    font-size: 12px;
-  }
-  summary.group-head {
-    cursor: pointer;
-  }
-  summary.group-head :global(svg) {
-    color: #7fe0a6;
-  }
-  details.group[open] > summary {
-    margin-bottom: 8px;
   }
   .spin {
     display: inline-block;
@@ -436,30 +562,7 @@
     font-size: 12px;
     font-variant-numeric: tabular-nums;
   }
-  .privacy {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 6px 14px;
-    color: var(--text-2);
-    font-size: 12.5px;
-  }
-  .privacy select {
-    width: auto;
-    max-width: 100%;
-    height: 32px;
-    padding: 0 8px;
-    font-size: 12.5px;
-  }
-  .privacy label {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    color: var(--text);
-    cursor: pointer;
-  }
-  .fine,
-  .loading {
+  .fine {
     margin: 0;
     color: var(--text-3);
     font-size: 12.5px;
@@ -476,6 +579,27 @@
     margin: 0;
     color: var(--danger);
     font-size: 13px;
+  }
+  .fine.ok :global(svg) {
+    color: #7fe0a6;
+  }
+  .missing summary {
+    width: fit-content;
+    cursor: pointer;
+  }
+  .missing p {
+    margin: 6px 0 0;
+  }
+  @media (max-width: 560px) {
+    .which {
+      grid-template-columns: 1fr;
+    }
+  }
+  .linklike:disabled {
+    opacity: 0.5;
+  }
+  .linklike:hover:not(:disabled) {
+    text-decoration: underline;
   }
   .linklike {
     color: var(--accent-2);

@@ -517,8 +517,9 @@ A backup is saved before anything changes.
   first.) If the backup's local
   music folder isn't on this computer: in Docker, your music (`DOCKER_MUSIC_DIR`) plays instead;
   otherwise you're told, and can choose it in Settings.
-- **Settings → Start over…** erases the library and sets it up again from a new Spotify export or
-  empty. You can download a backup first, and choose to keep local-file and YouTube links for
+- **Settings → Start over…** erases the library and sets it up again, in steps: what to start with
+  (Spotify Sync, a Spotify export, or nothing), setting that up, then what goes and what stays.
+  Nothing is erased before the last step, where you type *start over*. You can download a backup first, and choose to keep local-file and YouTube links for
   tracks that are also in the new export. If your music folder is on a network share, you can also
   keep the local files already copied to this computer: when you then auto-link local files, those
   are used first (marked *On this computer*) and play straight away, without being copied again.

@@ -153,6 +153,7 @@ src/                the page (Svelte 5)
                     (a playlist as a web page; ShareStorageForm: where pages go, also in Settings'
                     ShareSettings), Spotify Sync's SyncPicker (choosing playlists: Welcome, Start over,
                     Settings), SyncSetupDialog (on for a library you have, back on, more playlists),
+                    SyncOptions (their shared options), StepBar (the steps in it and in Start over),
                     SyncSettings and SyncNotices (Home), SettingsDialog (its sections as cards, listed beside them or as chips
                     above them, the one in view lit; on/off settings as rows with a switch), and the
                     dialogs (CopiesDialog:

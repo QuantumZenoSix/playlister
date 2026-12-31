@@ -33,15 +33,16 @@ When you first open Playlister, and when you **Start over** (Settings), there ar
 begin: **Sync with Spotify**, a Spotify export, or nothing. With Sync:
 
 1. Set up what it needs, if it isn't (each step is a button: your Spotify app, then your account).
-2. Choose your playlists, or **all of them**: that's "sync all", where playlists you make later,
-   on Spotify or in Playlister, are synced too.
-3. Choose whether playlists Playlister makes on Spotify (ones you make in Playlister, with sync
-   all) are private or public.
-4. Choose what happens here to a synced playlist you delete on Spotify: it moves to a **Deleted in
+2. Choose **All of them**, which is "sync all" (playlists you make later, on Spotify or in
+   Playlister, are synced too), or **Only those I choose**, and tick them. A long list has a search,
+   and *Select all* takes what it finds.
+3. Under **Options**, if the defaults don't suit you: whether playlists Playlister makes on
+   Spotify (ones you make in Playlister, with sync all) are private or public, and what happens
+   here to a synced playlist you delete on Spotify: it moves to a **Deleted in
    Spotify** folder (the default, to look over), is deleted here too, or stays as it is. See
    [Deleted on Spotify](#deleted-on-spotify).
 
-![Sync with Spotify on the welcome screen: four of six playlists ticked (Night Drive, Sunday Morning, Deep Focus, Road Trip), "All 6 of your playlists" above them for sync all, a note that a playlist someone else made isn't listed, private or public for playlists made on Spotify, "Synced playlists you delete on Spotify: move to a Deleted in Spotify folder here", and "Sync 4 playlists"](images/sync-start.webp)
+![Sync with Spotify on the welcome screen: "All of them (24)" or "Only those I choose", four playlists ticked (Night Drive, Sunday Morning, Deep Focus, Road Trip), a note that everything in them comes in, the options folded away, and "Sync 4 playlists"](images/sync-start.webp)
 
 Playlister opens straight away; your playlists come in one after another (Home shows how far it
 is), into a folder named **Synced from Spotify**. Move them out of it if you like: they stay
@@ -49,14 +50,14 @@ synced.
 
 Only playlists you made, or collaborate on, can be synced: since February 2026 Spotify doesn't
 let apps like Playlister read the tracks of playlists other people made, even ones you follow.
-The list says which aren't listed. Copy one into a playlist of your own on Spotify to sync it.
+**Missing a playlist?** under the list says which aren't listed. Copy one into a playlist of your
+own on Spotify to sync it.
 **Liked Songs** aren't synced.
 
-The list checks each playlist first (a few seconds for a long list), and shows on top the ones
-syncing would leave something out of, saying what: tracks Spotify greys out (see below), Spotify's
-own local files (they come in, ready to link to your files, but Playlister leaves their order on
-Spotify as it is), podcast episodes (left out). The ones that sync cleanly are folded away below
-them, under **Clean sync**.
+Each playlist is checked first (a few seconds for a long list). The ones that don't sync quite as
+they are say why in the list, and *Show them* narrows it to those: tracks Spotify greys out (see
+below), Spotify's own local files (they come in, ready to link to your files, but Playlister leaves their order on
+Spotify as it is), podcast episodes (left out).
 
 ## Tracks Spotify greys out
 
@@ -166,15 +167,19 @@ either side meanwhile, and tries again by itself (**Try now** tries at once):
 Started from an export, or from nothing? **Settings → Spotify Sync → Turn on sync…**:
 
 1. Each of your playlists is paired with the Spotify playlist of the same name, if there is one;
-   change any to **a new Spotify playlist** or **Don't sync**.
-2. Choose which side wins where they differ now:
-   - **Spotify**: Playlister's playlists become what Spotify has (tracks Spotify can't have stay).
+   change any to **a new Spotify playlist** or **Don't sync**. *Make them on Spotify* does it for
+   all those without one at once.
+2. **Where they differ**: choose which side wins where they differ now:
+   - **Go by Spotify**: Playlister's playlists become what Spotify has (tracks Spotify can't
+     have stay).
      Changes you made here since, tests for instance, are undone;
-   - **Playlister**: Spotify's become what you have here; changes made on Spotify since are undone;
-   - **Both, kept together**: each gets what the other has; nothing is removed.
+   - **Go by Playlister**: Spotify's become what you have here; changes made on Spotify since
+     are undone;
+   - **Keep both**: each gets what the other has; nothing is removed.
 
    Then sync all, private or public, and what happens to ones deleted on Spotify.
-3. **See what changes**: for each playlist, what would be added and removed, here and on Spotify,
+3. **Review**: what changes in all, then for each playlist what would be added and removed, here
+   and on Spotify,
    by name, before anything is. **Turn on sync** does it.
 
 Your playlists stay where they are (no folder is made).
