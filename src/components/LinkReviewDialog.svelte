@@ -73,8 +73,8 @@
       const data = await api('/autolink/review');
       job = data.job;
       const rows = data.proposals.map((p) => ({ ...p, pick: p.candidates[0]?.id, on: p.kind !== 'weak' }));
-      clear = rows.filter((p) => p.kind === 'clear');
-      unsure = rows.filter((p) => p.kind !== 'clear').sort((a, b) => (ORDER[a.kind] ?? 3) - (ORDER[b.kind] ?? 3)); // very close first
+      clear = together(rows.filter((p) => p.kind === 'clear'));
+      unsure = together(rows.filter((p) => p.kind !== 'clear').sort((a, b) => (ORDER[a.kind] ?? 3) - (ORDER[b.kind] ?? 3))); // very close first
       tickers.clear.reset();
       tickers.unsure.reset();
       tab = clear.length || !unsure.length ? 'clear' : 'unsure';
@@ -84,6 +84,18 @@
       loading = false;
     }
   }
+
+  /** Copies of the same song next to each other, where the first of them is. */
+  function together(list) {
+    const songs = new Map();
+    for (const p of list) {
+      const key = p.song ?? p.id;
+      songs.set(key, [...(songs.get(key) ?? []), p]);
+    }
+    return [...songs.values()].flat();
+  }
+  /** How many rows of the list are the same song as `p`. */
+  const copies = (list, p) => (p.song ? list.filter((o) => o.song === p.song).length : 1);
 
   const close = () => (ui.review = false);
 
@@ -181,7 +193,7 @@
     {#each list as p, i (p.id)}
       <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
       <li
-        class={['row', { skip: !p.on }]}
+        class={['row', { skip: !p.on, joined: p.song && list[i - 1]?.song === p.song }]}
         onclick={(e) => !onControl(e) && tick(list, i, !p.on, e)}
         onmousedown={(e) => e.shiftKey && e.preventDefault()}
       >
@@ -191,6 +203,11 @@
           <small>{[p.artist, p.album].filter(Boolean).join(' · ')}</small>
           {#if p.kind !== 'clear'}
             <span class={['kind', p.kind]}>{KINDS[p.kind] ?? p.kind}</span>
+          {/if}
+          {#if copies(list, p) > 1}
+            <span class="kind copy" title="These are copies of one song, so they get the same suggestions. Each has its own tick.">
+              Same song, {copies(list, p)} copies
+            </span>
           {/if}
           {#if p.replaces}
             <span
@@ -494,6 +511,9 @@
   .row + .row {
     border-top: 1px solid var(--border);
   }
+  .row.joined {
+    border-top-style: dashed;
+  }
   .row.skip > :not(input) {
     opacity: 0.45;
   }
@@ -535,6 +555,10 @@
   .kind.close {
     background: rgb(139 123 255 / 0.15);
     color: var(--accent-2);
+  }
+  .kind.copy {
+    background: var(--panel-2);
+    color: var(--text-2);
   }
   .kind.replaces {
     background: color-mix(in srgb, var(--warn) 14%, transparent);

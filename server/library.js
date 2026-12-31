@@ -1226,6 +1226,35 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, musicM
     (memory[source] ??= {})[t.id] = { key: memoKey(source, t), at: Date.now(), kind: verdict.kind, candidates: verdict.candidates ?? [] };
     saveMemorySoon();
   }
+  /** A verdict without what this track can't use: links its user removed, and its own link that won't play here. */
+  function usableFor(verdict, t, source) {
+    const v = withoutUnlinked(verdict, t, source);
+    if (source === 'youtube') return ytBlocked(t) ? withoutVideo(v, videoId(t.youtube)) : v;
+    if (source === 'bandcamp') return bcBlocked(t) ? withoutVideo(v, bandcampUrl(t.bandcamp)) : v;
+    return withoutVideo(v, spotifyTrackId(t.spotify));
+  }
+  /**
+   * What a search for another copy of the song (`twins`, see twinIndex) found, for a track that
+   * wasn't searched itself: one search does for every copy. `since`: only searches from then on.
+   * "Nothing found" only counts for a copy that would be searched with the same words.
+   */
+  function recallTwin(source, t, twins, since = 0) {
+    if (source === 'spotify' && t.spotify && !t.spotify_status) return null; // (its own link is checked first)
+    for (const o of twins) {
+      const m = recall(source, o);
+      if (!m || m.at < since) continue;
+      if (!m.candidates.length) {
+        if (norm(o.title) === norm(t.title) && norm(o.artist) === norm(t.artist)) return m;
+        continue;
+      }
+      const v = usableFor(m, t, source);
+      if (!v.candidates.length) continue;
+      if (norm(o.album) === norm(t.album)) return v;
+      // (On another album: "same album" was about the copy searched for.)
+      return { ...v, candidates: v.candidates.map((c) => ({ ...c, by: (c.by ?? []).filter((x) => x !== 'album' && x !== 'same album') })) };
+    }
+    return null;
+  }
   const forgotten = new Set(); // `source|id` forgotten since the last save (so a merge doesn't bring them back)
   function forget(source, ids) {
     for (const id of ids) {
@@ -1500,11 +1529,12 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, musicM
 
   /** Other copies of a track's song in the library (identical links first). */
   let twinsCache = { rows: null, index: null };
-  async function twinsOf(row) {
-    const rows = (await db.load())?.tracks.rows ?? [];
+  function twinsIn(rows) {
     if (twinsCache.rows !== rows) twinsCache = { rows, index: twinIndex(rows) };
-    return [...twinsCache.index.same(row), ...twinsCache.index.alike(row)];
+    const { index } = twinsCache;
+    return (row) => [...index.same(row), ...index.alike(row)];
   }
+  const twinsOf = async (row) => twinsIn((await db.load())?.tracks.rows ?? [])(row);
 
   const health = createHealth({
     db,
@@ -2345,7 +2375,7 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, musicM
 
   // ── Quiet YouTube linking (when a playlist is opened) ──────────────────
   // Tracks with nothing to play get a YouTube link straight away when there's a clear match:
-  // no prompts, nothing to review. Each track is searched once (see memory); unsure results wait
+  // no prompts, nothing to review. Each song is searched once (see memory); unsure results wait
   // for a manual Auto-link YouTube, which then reuses them.
   let quiet = null;
   const quietView = () =>
@@ -2374,13 +2404,16 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, musicM
           while (job?.status === 'running' && job.source === 'youtube' && !q.cancel) await sleep(1000); // the user's own search first
           if (q.cancel) break;
           const t = q.queue.shift();
-          if (t.afterCheck && (await copyFromTwins([t.id])).size) {
-            // Spotify won't play it, but another copy of the song in the library will.
+          const rows = (await db.load())?.tracks.rows ?? [];
+          const row = rows.find((r) => r.id === t.id);
+          const twins = row ? twinsIn(rows)(row) : [];
+          if ((t.afterCheck || twins.some((o) => q.linkedIds.has(o.id))) && (await copyFromTwins([t.id])).size) {
+            // Spotify won't play it, but another copy of the song in the library will (or one was just linked).
             q.copied++;
             q.done++;
             continue;
           }
-          let verdict = recall('youtube', t);
+          let verdict = recall('youtube', t) ?? recallTwin('youtube', t, twins);
           // (A remembered answer that is the video it has now, which won't play: search again.)
           if (verdict && ytBlocked(t) && verdict.candidates?.[0]?.id === videoId(t.youtube)) verdict = null;
           const searched = !verdict;
@@ -2582,6 +2615,7 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, musicM
     publish(t.id, patch);
     health.linked(t.id, 'youtube', patch.youtube, 'search');
     q.linked++;
+    q.linkedIds.add(t.id);
     forget('youtube', [t.id]);
     const pending = job?.source === 'youtube' && job.proposals.find((p) => p.id === t.id && !p.linked);
     if (pending) {
@@ -2615,7 +2649,8 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, musicM
     try {
       for (let i = 0; i < todo.length && !j.cancel; i++) {
         const t = todo[i];
-        const known = j.fresh ? null : recall(j.source, t); // "search again" ignores earlier results
+        // Searched before, itself or another copy of the song ("search again": only in this run).
+        const known = (j.fresh ? null : recall(j.source, t)) ?? recallTwin(j.source, t, t.twins, j.fresh ? j.startedAt : 0);
         if (!known && !t.fromCopy && j.blocked) {
           // The service asked for a long wait: don't search, just use what's remembered.
           j.unsearched = (j.unsearched ?? 0) + 1;
@@ -2634,9 +2669,7 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, musicM
             verdict = await searcher.find(t, creds, statuses);
             if (verdict.kind !== 'skip') remember(j.source, t, verdict);
           }
-          verdict = withoutUnlinked(verdict, t, j.source);
-          if (j.source === 'youtube' && ytBlocked(t)) verdict = withoutVideo(verdict, videoId(t.youtube));
-          if (j.source === 'bandcamp' && bcBlocked(t)) verdict = withoutVideo(verdict, bandcampUrl(t.bandcamp));
+          verdict = usableFor(verdict, t, j.source);
           if (verdict.kind === 'skip') j.fine = (j.fine ?? 0) + 1;
           else if (verdict.kind === 'none') j.none++;
           else {
@@ -2645,6 +2678,7 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, musicM
               title: t.title,
               artist: t.artist,
               album: t.album,
+              song: t.song, // the same for copies of one song, shown together in the review
               ...verdict,
               replaces:
                 j.source === 'spotify' && t.spotify
@@ -4299,9 +4333,15 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, musicM
       // Another copy of the song in the library already has the link: a clear match, no search.
       const twins = twinIndex(data.tracks.rows);
       const rowById = new Map(data.tracks.rows.map((r) => [r.id, r]));
+      const todoById = new Map(todo.map((t) => [t.id, t]));
       for (const t of todo) {
-        const v = copyVerdict(source, rowById.get(t.id), twins);
+        const row = rowById.get(t.id);
+        const v = copyVerdict(source, row, twins);
         if (v) t.fromCopy = v;
+        // Copies of one song: searched once (see recallTwin), and reviewed next to each other.
+        t.twins = [...twins.same(row), ...twins.alike(row)];
+        const others = t.twins.map((o) => todoById.get(o.id)).filter(Boolean);
+        if (others.length) t.song = others.find((o) => o.song)?.song ?? t.id;
       }
       if (source === 'spotify') await checkCredentials(creds); // fail now, not one track at a time
       job = {
@@ -4318,6 +4358,7 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, musicM
         error: '',
         cancel: false,
         fresh: input.fresh === true,
+        startedAt: Date.now(),
       };
       runJob(job, todo, creds);
       return jobView();
@@ -4406,8 +4447,13 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, musicM
           .map((id) => byId.get(id))
           .filter((t) => t && (!t.youtube || ytBlocked(t)) && t.title && !removedBefore(t, 'youtube'));
       // Searched before? Skip it, unless that search found a clear match (then just link it).
+      // (Another copy of the song searched before counts too.)
+      const rows = (await requireDb()).tracks.rows; // (copyFromTwins may have changed them)
+      const twins = twinsIn(rows);
+      const now = new Map(rows.map((r) => [r.id, r]));
       const fresh = (t) => {
-        const m = recall('youtube', t);
+        const row = now.get(t.id);
+        const m = recall('youtube', t) ?? (row && recallTwin('youtube', row, twins(row)));
         return !m || m.kind === 'clear';
       };
       const search = pick(input?.trackIds).filter(fresh);
@@ -4448,6 +4494,7 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, musicM
         checked: 0,
         done: copied.size,
         linked: 0,
+        linkedIds: new Set(),
         copied: copied.size,
         status: 'running',
         error: '',
@@ -4559,10 +4606,12 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, musicM
       return { ...base, changes };
     },
 
-    /** Track ids whose `source` search results are remembered (auto-link reuses them). */
-    async rememberedIds(source) {
-      const data = await requireDb();
-      return { ids: data.tracks.rows.filter((t) => recall(String(source), t)).map((t) => t.id) };
+    /** Track ids whose `source` search results are remembered, or another copy's (auto-link reuses them). */
+    async rememberedIds(input) {
+      const source = String(input);
+      const { rows } = (await requireDb()).tracks;
+      const twins = twinsIn(rows);
+      return { ids: rows.filter((t) => recall(source, t) ?? recallTwin(source, t, twins(t))).map((t) => t.id) };
     },
 
     /** Spotify search results for the in-page search window (needs the Spotify API key). */

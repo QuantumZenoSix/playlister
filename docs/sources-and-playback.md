@@ -288,7 +288,9 @@ When it's done, **Review** shows:
 Click a row to tick it, **Shift-click** to tick or untick everything since the last row you clicked,
 use *Invert* or *Only …* to pick by kind, or Ctrl/⌘+A for all. **Nothing is saved until you link
 it.** A track whose other copy in your library already has the link gets that as a clear match
-("another copy in your library"), without searching.
+("another copy in your library"), without searching. When none of a song's copies has a link yet (the
+album version and a compilation's, say), it's searched once: every copy gets the same suggestions, next
+to each other in the review and marked *Same song*, each with its own tick.
 
 What counts as clear:
 
@@ -310,7 +312,7 @@ What counts as clear:
 Good to know:
 
 - **Searches are remembered** for 30 days, per service and per track (until the track's
-  title/artist/album change). Auto-linking the same tracks again asks first: *Review them* if matches
+  title/artist/album change), and used for the song's other copies too, in any playlist. Auto-linking the same tracks again asks first: *Review them* if matches
   are still waiting, or *Use previous results* (instant) / *Search again* if they were searched
   before.
 - **Closing the chip (✕) only hides it**: the matches stay (⋯ → *Review … matches*), and they
