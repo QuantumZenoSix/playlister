@@ -142,7 +142,7 @@ is *All tracks* narrowed to them:
 ## Organizing
 
 - **Drag and drop** (with a mouse; on a touch screen, a press and hold gives much the same in its
-  menu: *Add to playlist*, *Move to top* / *bottom*, *Move to folder*, and
+  menu: *Add to playlist*, *Move to playlist*, *Move to top* / *bottom*, *Move to folder*, and
   [*Reorder tracks*](#reordering-a-playlist)):
   - tracks onto a playlist in the sidebar to add them (or onto the empty space below the list to
     make a new playlist with them);
@@ -164,7 +164,10 @@ is *All tracks* narrowed to them:
   these…* to group them in one go. *Sort A–Z* tidies a folder.
 - **Which playlists is a track in?** Right-click it → *In N playlists*: click one to go there, or
   its **✕** to take the track out of that playlist.
-- **Undo:** removing, reordering and adding tracks to a playlist, removing links and changing covers
+- **Move tracks to another playlist:** right-click a track (or several selected ones) in a playlist →
+  *Move to playlist*, and pick one or make a new one. They go to its end and leave the playlist
+  you're in; any that are already there aren't added twice.
+- **Undo:** adding, moving, removing and reordering tracks in playlists, removing links and changing covers
   can be undone from the notification or with Ctrl/⌘+Z.
 - **The sidebar:** drag its right edge to resize it (double-click the edge to reset). Hide it with
   the button at the top left, or Ctrl/⌘+B, to give the list the whole width; it's remembered, and

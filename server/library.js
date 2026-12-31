@@ -4081,6 +4081,35 @@ export function createLibrary({ root, dataDir, musicDir: defaultMusicDir, musicM
     },
 
     /**
+     * Moves the entries at 0-based `positions` to the end of playlist `to`, in one save: never in
+     * neither playlist. Tracks already there aren't added twice, but still leave this one. `from`
+     * is the list the positions are in; if the playlist has changed since, nothing is saved.
+     */
+    async moveToPlaylist(id, input) {
+      const { positions, from } = input ?? {};
+      const to = String(input?.to ?? '');
+      if (!Array.isArray(positions) || !positions.length || !Array.isArray(from)) throw new HttpError(400, 'No tracks given');
+      if (to === id) throw new HttpError(400, 'The tracks are already in this playlist');
+      return db.mutate(['entries', 'removed'], (d) => {
+        findItem(d, 'playlist', id);
+        findItem(d, 'playlist', to);
+        const known = new Set(d.tracks.rows.map((t) => t.id));
+        const own = d.entries.rows.filter((e) => e.playlist_id === id && known.has(e.track_id));
+        if (own.map((e) => e.track_id).join('\n') !== from.map(String).join('\n')) {
+          throw new HttpError(409, 'The playlist changed in the meantime. Refresh and try again.');
+        }
+        const picked = new Set(positions);
+        const moving = own.filter((_, i) => picked.has(i));
+        if (!moving.length) throw new HttpError(400, 'No tracks given');
+        const leaving = new Set(moving);
+        d.entries.rows = d.entries.rows.filter((e) => !leaving.has(e));
+        const still = new Set(own.filter((e) => !leaving.has(e)).map((e) => e.track_id)); // (another copy stays)
+        noteRemoved(d, moving.filter((e) => !still.has(e.track_id)).map((e) => [id, e.track_id]));
+        return { moved: moving.length, added: appendToPlaylist(d, to, moving.map((e) => e.track_id)) };
+      });
+    },
+
+    /**
      * Replaces a playlist's tracks (reorder, remove, undo). `from` is the list the change was based
      * on; if the playlist has changed since, nothing is saved.
      */

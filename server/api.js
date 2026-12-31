@@ -84,6 +84,7 @@
  *   POST   /api/playlists/delete             { ids }
  *   PATCH  /api/playlists/:id                { name?, description? }
  *   POST   /api/playlists/:id/add            { trackIds } (appends, skips ones already in it)
+ *   POST   /api/playlists/:id/move           { positions, from, to } moves entries to the end of playlist `to`
  *   PUT    /api/playlists/:id/tracks         { trackIds, from? } replace the order (reorder/remove/undo)
  *   POST   /api/playlists/:id/duplicate
  *   GET    /api/playlists/:id/share         its shared page: { storage, share, counts } (sharing.js)
@@ -251,6 +252,7 @@ export function createApi({ password = '', open = false, ...options }) {
     ['POST', 'playlists/delete', ({ json }) => json().then(library.deletePlaylists)],
     ['PATCH', 'playlists/:id', ({ id, json }) => json().then((b) => library.updatePlaylist(id, b))],
     ['POST', 'playlists/:id/add', ({ id, json }) => json().then((b) => library.addToPlaylist(id, b))],
+    ['POST', 'playlists/:id/move', ({ id, json }) => json().then((b) => library.moveToPlaylist(id, b))],
     ['PUT', 'playlists/:id/tracks', ({ id, json }) => json().then((b) => library.setEntries(id, b))],
     ['POST', 'playlists/:id/duplicate', ({ id }) => library.duplicatePlaylist(id)],
     ['GET', 'playlists/:id/share', ({ id }) => library.shareView(id)],

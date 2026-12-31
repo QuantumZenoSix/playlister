@@ -357,6 +357,8 @@ class Store {
   deletePlaylists = (ids) => this.#write('/playlists/delete', 'POST', { ids });
   duplicatePlaylist = (id) => this.#write(`/playlists/${enc(id)}/duplicate`, 'POST');
   addToPlaylist = (id, trackIds) => this.#write(`/playlists/${enc(id)}/add`, 'POST', { trackIds });
+  /** Moves the entries at 0-based `positions` (in the order `from`) to the end of another playlist. → { moved, added } */
+  moveToPlaylist = (id, to, positions, from) => this.#write(`/playlists/${enc(id)}/move`, 'POST', { to, positions, from });
 
   /**
    * Replaces a playlist's track order (reorder / remove / undo). The list updates right away;

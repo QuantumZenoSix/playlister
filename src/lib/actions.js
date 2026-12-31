@@ -501,6 +501,30 @@ export async function removeAt(playlistId, positions) {
   }
 }
 
+/** Moves the entries at 0-based `positions` to the end of another playlist (tracks already there just leave this one). */
+export async function moveToPlaylist(playlistId, positions, target) {
+  const idsOf = (id) => [...(store.listById.get(id)?.ids ?? [])];
+  const from = idsOf(playlistId);
+  const before = idsOf(target);
+  selection.clear();
+  try {
+    const { moved, added } = await store.moveToPlaylist(playlistId, target, positions, from);
+    const left = idsOf(playlistId);
+    const after = idsOf(target);
+    const skipped = moved - added;
+    undoable(
+      [`Moved ${plural(moved, 'track')} to `, ...listLink(target), skipped ? ` (${fmtCount(skipped)} already there)` : ''],
+      async () => {
+        // (Back here first: if the other playlist has changed since, the tracks are in both, not lost.)
+        await store.setEntries(playlistId, from, left);
+        if (added) await store.setEntries(target, before, after);
+      },
+    );
+  } catch (err) {
+    report(err);
+  }
+}
+
 /** Takes a track out of a playlist (every copy of it there), with 10 s to undo. */
 export async function removeFromPlaylist(playlistId, trackId) {
   const ids = [...(store.listById.get(playlistId)?.ids ?? [])];
@@ -610,13 +634,17 @@ export async function confirmDeleteTracks(tracks) {
 
 // ── Playlists ────────────────────────────────────────────────────────────
 
-/** Creates a playlist (optionally in a folder, with tracks). Navigates to it unless tracks were added. */
-export async function promptNewPlaylist({ trackIds = null, folderId = '' } = {}) {
+/**
+ * Creates a playlist (optionally in a folder, with tracks, or with entries moved out of another:
+ * `move`: { from, positions }). Navigates to it unless tracks were put in it.
+ */
+export async function promptNewPlaylist({ trackIds = null, move = null, folderId = '' } = {}) {
   const name = await ask({ title: 'New playlist', value: '', placeholder: 'Playlist name', confirm: 'Create' });
   if (!name) return null;
   try {
     const { id } = await store.createPlaylist({ name, folderId });
-    if (trackIds?.length) await addTracks(id, trackIds);
+    if (move) await moveToPlaylist(move.from, move.positions, id);
+    else if (trackIds?.length) await addTracks(id, trackIds);
     else location.hash = playlistHref(id);
     return id;
   } catch (err) {
@@ -1065,7 +1093,7 @@ function removeLinkItems(tracks) {
   return items.length ? [{ label: 'Remove link', icon: 'unlink', items }] : [];
 }
 
-/** "Add to playlist" submenu: folders as submenus, plus search. */
+/** "Add to playlist" and "Move to playlist" submenus: folders as submenus, plus search. */
 export function playlistTargets(onPick, { checked = new Set(), exclude = null } = {}) {
   const build = (nodes) =>
     nodes.map((n) =>
@@ -1380,6 +1408,9 @@ export function trackMenuItems(rows, { reorder = false } = {}) {
     items: () => playlistTargets(pick, { checked: inAll ?? new Set(), exclude: here }),
   });
   if (here) {
+    const move = (target) =>
+      target ? moveToPlaylist(here, positions, target) : promptNewPlaylist({ move: { from: here, positions } });
+    items.push({ label: 'Move to playlist', icon: 'list-move', search: true, items: () => playlistTargets(move, { exclude: here }) });
     items.push({ label: 'Remove from this playlist', icon: 'x', kbd: 'Del', run: () => removeAt(here, positions) });
     if (store.canReorder) items.push(...moveEndItems(here, positions));
     if (reorder) items.push({ label: 'Reorder tracks', icon: 'grip', run: () => startReorder(here) });
